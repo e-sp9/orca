@@ -1,0 +1,179 @@
+// PodChat's own view of bots and chats. The UI reads only these types, so it never depends on the
+// host's wire shapes; adapters translate the official RPC replies into them.
+
+export type PodGlyphShape =
+  | 'circle'
+  | 'diamond'
+  | 'squircle'
+  | 'hex'
+  | 'pill'
+  | 'arch'
+  | 'clover'
+  | 'tri'
+  | 'drop'
+
+export type PodGlyph = { shape: PodGlyphShape; color: string }
+
+export type PodBot = {
+  id: string
+  name: string
+  /** The Home Chat's session; null until the host has made one. */
+  homeChatId: string | null
+  /** Visible Needs you count, as the host's `bots.list` reports it. */
+  needsYou: number
+  /** A chat of the bot is replying right now. */
+  working: boolean
+  paused: boolean
+  /** The last line said, for the list row. */
+  preview: string | null
+  lastActiveAt: number | null
+  /** The host's chosen colour, when it set one; the glyph falls back to a palette colour. */
+  avatarColor: string | null
+}
+
+export type PodThreadLive = 'replying' | 'needs-you' | 'idle'
+
+export type PodThread = {
+  chatId: string
+  title: string
+  home: boolean
+  live: PodThreadLive
+  lastActiveAt: number
+  preview: string | null
+  closed: boolean
+}
+
+export type PodAskOptionIntent = 'allow' | 'deny' | 'neutral'
+
+export type PodAskOption = {
+  id: string
+  label: string
+  description: string | null
+  /** The agent marked it as its suggestion, or it is the first allow of an approval. */
+  recommended: boolean
+  intent: PodAskOptionIntent
+}
+
+export type PodPromptState = 'pending' | 'answered' | 'cancelled'
+
+export type PodTextMessage = {
+  kind: 'text'
+  id: string
+  role: 'user' | 'assistant'
+  text: string
+  at: number | null
+  /** The assistant is still writing this row. */
+  streaming: boolean
+}
+
+export type PodImageMessage = {
+  kind: 'image'
+  id: string
+  role: 'user' | 'assistant'
+  /** Host path of the image, when the journal names one. */
+  path: string | null
+  /** A local preview (data: or file: URI) for images this phone just sent. */
+  previewUri: string | null
+  at: number | null
+}
+
+export type PodVisualMessage = {
+  kind: 'visual'
+  id: string
+  /** Bare file name in the chat's folder, as `::orca-visual{file=…}` named it. */
+  file: string
+  title: string | null
+  at: number | null
+}
+
+export type PodAskQuestion = {
+  id: string
+  question: string
+  header: string | null
+  options: PodAskOption[]
+  multiSelect: boolean
+  /** The agent also takes a typed answer (`freeTextQuestionId`). */
+  allowsFreeText: boolean
+  skippable: boolean
+}
+
+export type PodAskMessage = {
+  kind: 'ask'
+  id: string
+  /** Journal item id and revision: the compare-and-set the host checks on answer. */
+  itemId: string
+  revision: number
+  questions: PodAskQuestion[]
+  state: PodPromptState
+  /** Option ids picked, per question id, once answered. */
+  answered: Readonly<Record<string, readonly string[]>>
+  at: number | null
+}
+
+export type PodApprovalMessage = {
+  kind: 'approval'
+  id: string
+  itemId: string
+  revision: number
+  title: string
+  toolName: string | null
+  detail: string | null
+  options: PodAskOption[]
+  /** The decline option also carries words to the agent. */
+  declineTakesFeedback: boolean
+  state: PodPromptState
+  selectedOptionId: string | null
+  at: number | null
+}
+
+export type PodPromptMessage = PodAskMessage | PodApprovalMessage
+
+export type PodMessage = PodTextMessage | PodImageMessage | PodVisualMessage | PodPromptMessage
+
+export type PodTranscript = {
+  chatId: string
+  /** The runtime fence from the latest snapshot; writes need it. Null until the first snapshot. */
+  fence: number | null
+  messages: PodMessage[]
+  /** A turn is running. */
+  replying: boolean
+  /** The host ended the stream (session closed or replaced). */
+  ended: boolean
+}
+
+export type PodConnectionPath = 'direct' | 'relay' | 'mock' | 'unknown'
+
+export type PodHostLink = {
+  hostId: string
+  name: string
+  path: PodConnectionPath
+  state: 'connected' | 'connecting' | 'disconnected'
+}
+
+export type PodImageDraft = {
+  id: string
+  name: string
+  /** Raw base64 without a data: prefix. */
+  base64: string
+  previewUri: string | null
+}
+
+/** What the person picked on a prompt card. */
+export type PodPromptPick = {
+  /** Option ids per question id for an ask; the single decision for an approval under `decision`. */
+  optionIds: Readonly<Record<string, readonly string[]>>
+  /** Typed answer per question id, for questions that take one. */
+  freeText?: Readonly<Record<string, string>>
+  /** Words sent with a decline. */
+  feedback?: string
+}
+
+export type PodWriteOutcome =
+  | { status: 'accepted' }
+  | { status: 'rejected'; message: string }
+  /** The host may or may not have applied it (delivery unknown). */
+  | { status: 'unknown' }
+
+export type PodVisualRead =
+  | { kind: 'ready'; html: string }
+  | { kind: 'unavailable'; reason: 'refused' | 'unreachable' }

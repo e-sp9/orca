@@ -1,0 +1,100 @@
+// Wires PodChat into the official app: the first paired desktop through the shared host client
+// (Direct / Relay, E2EE, reconnect all upstream's), the official pairing screens, and the official
+// photo picker. `?demo=1` runs the same screens on the in-memory host.
+import { useCallback, useMemo, useState } from 'react'
+import { ActivityIndicator, View } from 'react-native'
+import * as Clipboard from 'expo-clipboard'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { loadHosts } from '../../host-catalog/host-store'
+import type { HostProfile } from '../../host-catalog/host-profile'
+import { handOffPastedPairingCode } from '../../pairing/pasted-pairing-code'
+import { fitMobileAgentImages } from '../../files/attachments/mobile-agent-image-fit'
+import { useMediaPicker } from '../../platform/media-picking/media-picker'
+import { useHostClient } from '../../transport/connection/host-client-hooks'
+import { createMockPodChat } from '../adapters/mock-pod-chat'
+import { createRpcPodChat } from '../adapters/rpc-pod-chat'
+import type { PodImageDraft } from '../core/pod-chat-model'
+import { PodChatApp } from '../ui/PodChatApp'
+
+let picked = 0
+
+export function PodChatRoute() {
+  const router = useRouter()
+  const insets = useSafeAreaInsets()
+  const params = useLocalSearchParams<{ demo?: string }>()
+  const demo = params.demo === '1'
+  const [hosts, setHosts] = useState<HostProfile[] | null>(null)
+  const picker = useMediaPicker()
+
+  // Re-read on focus: coming back from the pairing screens adds a host.
+  useFocusEffect(
+    useCallback(() => {
+      let live = true
+      void loadHosts()
+        .then((list) => live && setHosts(list))
+        .catch(() => live && setHosts([]))
+      return () => {
+        live = false
+      }
+    }, [])
+  )
+
+  const host = hosts?.[0] ?? null
+  const { client } = useHostClient(demo ? undefined : host?.id)
+  const mock = useMemo(() => (demo ? createMockPodChat() : null), [demo])
+  const rpc = useMemo(
+    () =>
+      client && host
+        ? createRpcPodChat({ client, host: { id: host.id, name: host.personalName ?? host.name } })
+        : null,
+    [client, host]
+  )
+
+  const pickImages = useCallback(async (): Promise<PodImageDraft[]> => {
+    const drafts: PodImageDraft[] = []
+    for await (const image of picker.pickImages('library')) {
+      // The official fitter shrinks each photo to what the host's chat takes.
+      for (const fitted of await fitMobileAgentImages(image)) {
+        picked += 1
+        drafts.push({
+          id: `pick-${picked}`,
+          name: fitted.fileName ?? `screenshot-${picked}.jpg`,
+          base64: fitted.base64,
+          previewUri: fitted.uri ?? `data:${fitted.mime ?? 'image/jpeg'};base64,${fitted.base64}`
+        })
+      }
+    }
+    return drafts
+  }, [picker])
+
+  const pairScan = useCallback(() => router.push('/pair-scan'), [router])
+  const pairPaste = useCallback(() => {
+    void Clipboard.getStringAsync()
+      .catch(() => '')
+      .then((text) => {
+        if (text.trim().length > 0) {
+          handOffPastedPairingCode(text.trim())
+        }
+        router.push('/pair-scan')
+      })
+  }, [router])
+
+  const facade = mock ?? rpc
+  if (!demo && (hosts === null || (host !== null && rpc === null))) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator />
+      </View>
+    )
+  }
+  return (
+    <PodChatApp
+      facade={facade}
+      onPairScan={pairScan}
+      onPairPaste={pairPaste}
+      pickImages={pickImages}
+      insets={{ top: insets.top, bottom: insets.bottom }}
+    />
+  )
+}

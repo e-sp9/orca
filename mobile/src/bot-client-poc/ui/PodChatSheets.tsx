@@ -1,0 +1,155 @@
+// The chat's sheets: switch or start a chat, the … menu, the host this phone talks to, and the
+// near full-screen viewer for an inline HTML document.
+import { StyleSheet, Text } from 'react-native'
+import type {
+  PodBot,
+  PodHostLink,
+  PodThread,
+  PodVisualMessage,
+  PodVisualRead
+} from '../core/pod-chat-model'
+import { podRelativeTime } from '../core/pod-bot-list'
+import { PodSheet, PodSheetRow } from './PodSheet'
+import { PodVisualFrame } from './PodVisualFrame'
+import { usePodTheme, type PodThemeMode } from './pod-theme'
+
+export type PodChatSheet =
+  | { kind: 'threads' }
+  | { kind: 'menu' }
+  | { kind: 'host' }
+  | { kind: 'attach' }
+  | { kind: 'visual'; chatId: string; visual: PodVisualMessage; read: PodVisualRead | null }
+
+export function PodChatSheets(props: {
+  sheet: PodChatSheet
+  bot: PodBot | null
+  botPinned: boolean
+  threads: readonly PodThread[]
+  host: PodHostLink
+  mode: PodThemeMode
+  now: number
+  onClose: () => void
+  onPickThread: (chatId: string) => void
+  onNewThread: () => void
+  onToggleMode: () => void
+  onTogglePin: () => void
+  onRefresh: () => void
+  onRepair: () => void
+}) {
+  const theme = usePodTheme()
+  const { sheet, bot, threads, host, now } = props
+  return (
+    <>
+      {sheet.kind === 'threads' && bot ? (
+        <PodSheet
+          title={`${bot.name} のチャット`}
+          onClose={props.onClose}
+          testID="pod-sheet-threads"
+        >
+          {threads.map((each) => (
+            <PodSheetRow
+              key={each.chatId}
+              testID={`pod-thread-${each.chatId}`}
+              label={each.home ? 'Home' : each.title}
+              detail={each.preview}
+              trailing={
+                each.live === 'needs-you'
+                  ? '要確認'
+                  : each.live === 'replying'
+                    ? '返信中'
+                    : podRelativeTime(each.lastActiveAt, now)
+              }
+              onPress={() => props.onPickThread(each.chatId)}
+            />
+          ))}
+          <PodSheetRow
+            label="＋ 新しいチャット"
+            onPress={props.onNewThread}
+            testID="pod-thread-new"
+          />
+        </PodSheet>
+      ) : null}
+
+      {sheet.kind === 'menu' ? (
+        <PodSheet title="メニュー" onClose={props.onClose} testID="pod-sheet-menu">
+          <PodSheetRow
+            label={props.mode === 'light' ? 'ダークモードにする' : 'ライトモードにする'}
+            onPress={props.onToggleMode}
+            testID="pod-menu-theme"
+          />
+          {bot ? (
+            <PodSheetRow
+              label={props.botPinned ? 'ピン留めを外す' : '上部にピン留め'}
+              onPress={props.onTogglePin}
+            />
+          ) : null}
+          <PodSheetRow label="新しいチャット" onPress={props.onNewThread} />
+          <PodSheetRow label="一覧を更新" onPress={props.onRefresh} />
+        </PodSheet>
+      ) : null}
+
+      {sheet.kind === 'host' ? (
+        <PodSheet title="接続先" onClose={props.onClose} testID="pod-sheet-host">
+          <PodSheetRow label={host.name} detail={`ホスト ID: ${host.hostId}`} />
+          <PodSheetRow
+            label="接続経路"
+            trailing={
+              host.path === 'relay'
+                ? 'Relay（E2EE）'
+                : host.path === 'direct'
+                  ? 'Direct（LAN / Tailscale）'
+                  : host.path === 'mock'
+                    ? 'デモ（モック）'
+                    : '不明'
+            }
+          />
+          <PodSheetRow
+            label="状態"
+            trailing={
+              host.state === 'connected'
+                ? '接続中'
+                : host.state === 'connecting'
+                  ? '接続処理中'
+                  : '切断'
+            }
+          />
+          <PodSheetRow label="ペアリングをやり直す" onPress={props.onRepair} />
+        </PodSheet>
+      ) : null}
+
+      {sheet.kind === 'attach' ? (
+        <PodSheet title="添付" onClose={props.onClose}>
+          <PodSheetRow
+            label="この環境では写真ピッカーが未接続です"
+            detail="アプリ版では端末の写真・スクショを選べます"
+          />
+        </PodSheet>
+      ) : null}
+
+      {sheet.kind === 'visual' ? (
+        <PodSheet
+          full
+          title={sheet.visual.title ?? sheet.visual.file}
+          onClose={props.onClose}
+          testID="pod-sheet-visual"
+        >
+          {sheet.read === null ? (
+            <Text style={[styles.sheetNotice, { color: theme.ink3 }]}>資料を読み込み中…</Text>
+          ) : sheet.read.kind === 'ready' ? (
+            <PodVisualFrame html={sheet.read.html} mode={props.mode} />
+          ) : (
+            <Text style={[styles.sheetNotice, { color: theme.ink3 }]}>
+              {sheet.read.reason === 'refused'
+                ? 'この資料はホストで開けませんでした'
+                : 'ホストに接続できないため資料を開けません'}
+            </Text>
+          )}
+        </PodSheet>
+      ) : null}
+    </>
+  )
+}
+
+const styles = StyleSheet.create({
+  sheetNotice: { fontSize: 13, textAlign: 'center', paddingVertical: 24 }
+})

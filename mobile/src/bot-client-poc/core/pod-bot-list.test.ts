@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest'
+import type { PodBot, PodThread } from './pod-chat-model'
+import {
+  POD_PINNED_MAX,
+  orderPodThreads,
+  podGlyphFor,
+  podListedBots,
+  podNeedsYouTotal,
+  podPinnedBots,
+  podRelativeTime,
+  togglePodPin
+} from './pod-bot-list'
+
+function bot(id: string, extra: Partial<PodBot> = {}): PodBot {
+  return {
+    id,
+    name: id,
+    homeChatId: `${id}:home`,
+    needsYou: 0,
+    working: false,
+    paused: false,
+    preview: null,
+    lastActiveAt: null,
+    avatarColor: null,
+    ...extra
+  }
+}
+
+describe('podNeedsYouTotal', () => {
+  it('sums every bot and ignores negative or fractional counts', () => {
+    expect(
+      podNeedsYouTotal([
+        bot('a', { needsYou: 2 }),
+        bot('b', { needsYou: -1 }),
+        bot('c', { needsYou: 1.7 })
+      ])
+    ).toBe(3)
+  })
+})
+
+describe('podPinnedBots', () => {
+  const bots = [
+    bot('old', { lastActiveAt: 1 }),
+    bot('new', { lastActiveAt: 30 }),
+    bot('mid', { lastActiveAt: 20 }),
+    bot('newest', { lastActiveAt: 40 })
+  ]
+
+  it('keeps explicit pins first, in the order the person pinned them', () => {
+    expect(podPinnedBots(bots, ['old', 'mid']).map((each) => each.id)).toEqual([
+      'old',
+      'mid',
+      'newest'
+    ])
+  })
+
+  it('fills an empty pin row with the three most recent bots', () => {
+    expect(podPinnedBots(bots, []).map((each) => each.id)).toEqual(['newest', 'new', 'mid'])
+  })
+
+  it('drops pins of bots the host no longer lists', () => {
+    expect(podPinnedBots(bots, ['gone', 'old']).map((each) => each.id)[0]).toBe('old')
+  })
+})
+
+describe('togglePodPin', () => {
+  it('unpins a pinned bot', () => {
+    expect(togglePodPin(['a', 'b'], 'a')).toEqual(['b'])
+  })
+
+  it('drops the oldest pin when a fourth is added', () => {
+    expect(togglePodPin(['a', 'b', 'c'], 'd')).toEqual(['b', 'c', 'd'])
+    expect(togglePodPin(['a', 'b', 'c'], 'd')).toHaveLength(POD_PINNED_MAX)
+  })
+})
+
+describe('podListedBots', () => {
+  const bots = [
+    bot('pinned', { lastActiveAt: 50, needsYou: 1 }),
+    bot('busy', { lastActiveAt: 10, needsYou: 3, name: 'Release Manager' }),
+    bot('quiet', { lastActiveAt: 30, preview: 'ＣＨＥＣＫＬＩＳＴ ready' })
+  ]
+  const pinned = [bots[0]!]
+
+  it('leaves pinned bots out of the plain list', () => {
+    expect(
+      podListedBots(bots, { filter: 'all', query: '', pinned }).map((each) => each.id)
+    ).toEqual(['quiet', 'busy'])
+  })
+
+  it('shows only waiting bots under 要確認, most waiting first, pinned included', () => {
+    expect(
+      podListedBots(bots, { filter: 'needs-you', query: '', pinned }).map((each) => each.id)
+    ).toEqual(['busy', 'pinned'])
+  })
+
+  it('searches names and previews across every bot, width-insensitively', () => {
+    expect(
+      podListedBots(bots, { filter: 'all', query: 'checklist', pinned }).map((each) => each.id)
+    ).toEqual(['quiet'])
+    expect(
+      podListedBots(bots, { filter: 'all', query: 'release', pinned }).map((each) => each.id)
+    ).toEqual(['busy'])
+  })
+})
+
+describe('podGlyphFor', () => {
+  it('gives a bot the same glyph every time', () => {
+    expect(podGlyphFor({ id: 'abc', avatarColor: null })).toEqual(
+      podGlyphFor({ id: 'abc', avatarColor: null })
+    )
+  })
+
+  it("uses the host's hex colour and ignores anything else", () => {
+    expect(podGlyphFor({ id: 'abc', avatarColor: '#123456' }).color).toBe('#123456')
+    expect(podGlyphFor({ id: 'abc', avatarColor: 'blue' }).color).toMatch(/^#[0-9a-f]{6}$/i)
+  })
+})
+
+describe('orderPodThreads', () => {
+  const thread = (chatId: string, extra: Partial<PodThread>): PodThread => ({
+    chatId,
+    title: chatId,
+    home: false,
+    live: 'idle',
+    lastActiveAt: 0,
+    preview: null,
+    closed: false,
+    ...extra
+  })
+
+  it('orders Home, needs-you, replying, newest, then closed', () => {
+    const ordered = orderPodThreads([
+      thread('closed', { closed: true, lastActiveAt: 99 }),
+      thread('idle-new', { lastActiveAt: 9 }),
+      thread('replying', { live: 'replying' }),
+      thread('home', { home: true }),
+      thread('waiting', { live: 'needs-you' }),
+      thread('idle-old', { lastActiveAt: 1 })
+    ])
+    expect(ordered.map((each) => each.chatId)).toEqual([
+      'home',
+      'waiting',
+      'replying',
+      'idle-new',
+      'idle-old',
+      'closed'
+    ])
+  })
+})
+
+describe('podRelativeTime', () => {
+  const now = new Date(2026, 11, 6, 9, 30).getTime()
+
+  it('shows the clock today, 昨日 yesterday and M/D before that', () => {
+    expect(podRelativeTime(new Date(2026, 11, 6, 1, 5).getTime(), now)).toBe('01:05')
+    expect(podRelativeTime(new Date(2026, 11, 5, 23, 0).getTime(), now)).toBe('昨日')
+    expect(podRelativeTime(new Date(2026, 11, 2, 12, 0).getTime(), now)).toBe('12/2')
+    expect(podRelativeTime(null, now)).toBe('')
+  })
+})

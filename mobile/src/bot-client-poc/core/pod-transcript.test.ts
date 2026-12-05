@@ -1,0 +1,219 @@
+import { describe, expect, it } from 'vitest'
+import type { AgentSessionSubscribeEvent } from '../../../../src/shared/agent-session/agent-session-wire'
+import type {
+  AgentJournalItemBody,
+  AgentJournalRenderItem
+} from '../../../../src/shared/agent-session/journal/agent-session-journal-types'
+import {
+  emptyPodTranscriptState,
+  podTranscriptView,
+  reducePodTranscript,
+  type PodTranscriptState
+} from './pod-transcript'
+
+function item(
+  itemId: string,
+  sequence: number,
+  body: AgentJournalItemBody,
+  revision = 1
+): AgentJournalRenderItem {
+  return { itemId, revision, sequence, observedAt: 1000 + sequence, body }
+}
+
+const say = (role: 'user' | 'assistant', text: string): AgentJournalItemBody => ({
+  kind: 'message',
+  role,
+  blocks: [{ type: 'text', text }]
+})
+
+const turn = (state: 'running' | 'completed'): AgentJournalItemBody => ({
+  kind: 'turn',
+  turnId: 't1',
+  state
+})
+
+const pending = {
+  state: 'pending' as const,
+  selectedOptionId: null,
+  resolvedBy: null,
+  resolvedAt: null
+}
+
+// The view reads only items, fence and the event type; the other page fields are irrelevant here.
+function snapshot(items: AgentJournalRenderItem[], fence = 5): AgentSessionSubscribeEvent {
+  return {
+    type: 'snapshot',
+    sessionId: 's',
+    fence,
+    page: { items, removedItemIds: [] }
+  } as unknown as AgentSessionSubscribeEvent
+}
+
+function batch(
+  items: AgentJournalRenderItem[],
+  removedItemIds: string[] = [],
+  fence?: number
+): AgentSessionSubscribeEvent {
+  return {
+    type: 'batch',
+    sessionId: 's',
+    ...(fence !== undefined ? { fence } : {}),
+    batch: { items, removedItemIds, submissions: [] }
+  } as unknown as AgentSessionSubscribeEvent
+}
+
+function run(...events: AgentSessionSubscribeEvent[]): PodTranscriptState {
+  return events.reduce(reducePodTranscript, emptyPodTranscriptState('s'))
+}
+
+describe('reducePodTranscript', () => {
+  it('shows user and assistant text in journal order and keeps the fence for writes', () => {
+    const view = podTranscriptView(
+      run(snapshot([item('b', 2, say('assistant', 'hello')), item('a', 1, say('user', 'hi'))], 9))
+    )
+    expect(view.fence).toBe(9)
+    expect(view.messages.map((message) => message.kind === 'text' && message.text)).toEqual([
+      'hi',
+      'hello'
+    ])
+  })
+
+  it('grows a streamed reply from later revisions and marks it streaming while the turn runs', () => {
+    const state = run(
+      snapshot([item('u', 1, say('user', 'go')), item('t', 2, turn('running'))]),
+      batch([item('r', 3, say('assistant', 'Wor'), 1)]),
+      batch([item('r', 3, say('assistant', 'Working on it'), 2)])
+    )
+    const view = podTranscriptView(state)
+    expect(view.replying).toBe(true)
+    expect(view.messages.at(-1)).toMatchObject({ text: 'Working on it', streaming: true })
+    const done = podTranscriptView(
+      reducePodTranscript(state, batch([item('t', 2, turn('completed'), 2)]))
+    )
+    expect(done.replying).toBe(false)
+    expect(done.messages.at(-1)).toMatchObject({ streaming: false })
+  })
+
+  it('never rolls a row back to an older revision, and applies removals', () => {
+    const state = run(
+      snapshot([item('r', 1, say('assistant', 'new'), 4), item('x', 2, say('user', 'gone'))]),
+      batch([item('r', 1, say('assistant', 'old'), 3)], ['x'], 6)
+    )
+    const view = podTranscriptView(state)
+    expect(view.fence).toBe(6)
+    expect(view.messages).toHaveLength(1)
+    expect(view.messages[0]).toMatchObject({ text: 'new' })
+  })
+
+  it('lifts ::orca-visual lines out of a reply into document cards', () => {
+    const view = podTranscriptView(
+      run(
+        snapshot([
+          item(
+            'r',
+            1,
+            say(
+              'assistant',
+              'Here is the summary.\n::orca-visual{file="cost.html" title="Cost"}\nDone.'
+            )
+          )
+        ])
+      )
+    )
+    expect(view.messages).toEqual([
+      expect.objectContaining({ kind: 'text', text: 'Here is the summary.\nDone.' }),
+      expect.objectContaining({ kind: 'visual', file: 'cost.html', title: 'Cost' })
+    ])
+  })
+
+  it('turns a question into an A/B/C card with its recommended option marked', () => {
+    const view = podTranscriptView(
+      run(
+        snapshot([
+          item(
+            'q',
+            1,
+            {
+              kind: 'question',
+              question: 'Next?',
+              options: [
+                { id: 'a', label: 'Ship it (Recommended)' },
+                { id: 'b', label: 'Wait' }
+              ],
+              resolution: pending
+            },
+            2
+          )
+        ])
+      )
+    )
+    expect(view.messages[0]).toMatchObject({
+      kind: 'ask',
+      itemId: 'q',
+      revision: 2,
+      state: 'pending',
+      questions: [
+        {
+          id: 'q1',
+          question: 'Next?',
+          options: [
+            { id: 'a', label: 'Ship it', recommended: true },
+            { id: 'b', label: 'Wait', recommended: false }
+          ]
+        }
+      ]
+    })
+  })
+
+  it('reads an answered question and an approval with its allow and deny options', () => {
+    const view = podTranscriptView(
+      run(
+        snapshot([
+          item('q', 1, {
+            kind: 'question',
+            question: 'Next?',
+            options: [{ id: 'a', label: 'A' }],
+            resolution: { ...pending, state: 'resolved', selectedOptionId: 'a' }
+          }),
+          item('p', 2, {
+            kind: 'approval',
+            title: 'Run command',
+            toolName: 'Bash',
+            detail: 'npm test',
+            declineFeedback: true,
+            options: [
+              { id: 'y', label: 'Allow', intent: 'allow_once' },
+              { id: 'n', label: 'Deny', intent: 'reject_once' }
+            ],
+            resolution: pending
+          })
+        ])
+      )
+    )
+    expect(view.messages[0]).toMatchObject({
+      kind: 'ask',
+      state: 'answered',
+      answered: { q1: ['a'] }
+    })
+    expect(view.messages[1]).toMatchObject({
+      kind: 'approval',
+      title: 'Run command',
+      detail: 'npm test',
+      declineTakesFeedback: true,
+      options: [
+        { id: 'y', intent: 'allow', recommended: true },
+        { id: 'n', intent: 'deny', recommended: false }
+      ]
+    })
+  })
+
+  it('hides subagent rows and marks the stream ended', () => {
+    const state = run(
+      snapshot([{ ...item('s', 1, say('assistant', 'inner')), agentId: 'sub-1' }]),
+      { type: 'end' }
+    )
+    const view = podTranscriptView(state)
+    expect(view.messages).toHaveLength(0)
+    expect(view.ended).toBe(true)
+  })
+})

@@ -1,0 +1,167 @@
+// The talk list's rules, kept pure so they are tested without a renderer: Needs you totals, the
+// three pinned bots, the "要確認" filter, search, and each bot's original geometric glyph.
+import type { PodBot, PodGlyph, PodGlyphShape, PodThread } from './pod-chat-model'
+
+export const POD_PINNED_MAX = 3
+
+export type PodListFilter = 'all' | 'needs-you'
+
+const GLYPH_SHAPES: readonly PodGlyphShape[] = [
+  'circle',
+  'squircle',
+  'hex',
+  'diamond',
+  'clover',
+  'arch',
+  'tri',
+  'pill',
+  'drop'
+]
+
+// Mid-saturation colours that keep white glyph marks readable in both themes.
+const GLYPH_COLORS: readonly string[] = [
+  '#141414',
+  '#c97a2b',
+  '#1f7aec',
+  '#16a34a',
+  '#7c3aed',
+  '#0d9488',
+  '#e11d48',
+  '#059669',
+  '#4f46e5',
+  '#ea580c',
+  '#52525b'
+]
+
+function stableHash(value: string): number {
+  // FNV-1a: stable across platforms and runs, so a bot keeps its glyph.
+  let hash = 0x811c9dc5
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return hash >>> 0
+}
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i
+
+export function podGlyphFor(bot: Pick<PodBot, 'id' | 'avatarColor'>): PodGlyph {
+  const hash = stableHash(bot.id)
+  const shape = GLYPH_SHAPES[hash % GLYPH_SHAPES.length] ?? 'circle'
+  const color =
+    bot.avatarColor && HEX_COLOR.test(bot.avatarColor)
+      ? bot.avatarColor
+      : (GLYPH_COLORS[(hash >>> 8) % GLYPH_COLORS.length] ?? '#141414')
+  return { shape, color }
+}
+
+export function podNeedsYouTotal(bots: readonly Pick<PodBot, 'needsYou'>[]): number {
+  return bots.reduce((sum, bot) => sum + Math.max(0, Math.floor(bot.needsYou)), 0)
+}
+
+/** Newest activity first; a bot with no recorded activity sorts last, then by name. */
+export function comparePodBots(a: PodBot, b: PodBot): number {
+  const activity = (b.lastActiveAt ?? -1) - (a.lastActiveAt ?? -1)
+  return activity !== 0 ? activity : a.name.localeCompare(b.name)
+}
+
+/** The pinned row: the person's pins in their order, topped up with the most recent bots. */
+export function podPinnedBots(bots: readonly PodBot[], pinnedIds: readonly string[]): PodBot[] {
+  const byId = new Map(bots.map((bot) => [bot.id, bot]))
+  const pinned: PodBot[] = []
+  for (const id of pinnedIds) {
+    const bot = byId.get(id)
+    if (bot && !pinned.includes(bot) && pinned.length < POD_PINNED_MAX) {
+      pinned.push(bot)
+    }
+  }
+  if (pinned.length < POD_PINNED_MAX) {
+    for (const bot of [...bots].sort(comparePodBots)) {
+      if (pinned.length >= POD_PINNED_MAX) {
+        break
+      }
+      if (!pinned.includes(bot)) {
+        pinned.push(bot)
+      }
+    }
+  }
+  return pinned
+}
+
+/** Pins or unpins a bot; a fourth pin drops the oldest so the row stays three wide. */
+export function togglePodPin(pinnedIds: readonly string[], botId: string): string[] {
+  if (pinnedIds.includes(botId)) {
+    return pinnedIds.filter((id) => id !== botId)
+  }
+  return [...pinnedIds, botId].slice(-POD_PINNED_MAX)
+}
+
+function normalizeQuery(value: string): string {
+  return value.normalize('NFKC').trim().toLowerCase()
+}
+
+export function podBotMatches(bot: PodBot, query: string): boolean {
+  const needle = normalizeQuery(query)
+  if (needle.length === 0) {
+    return true
+  }
+  return [bot.name, bot.preview ?? ''].some((text) => normalizeQuery(text).includes(needle))
+}
+
+/**
+ * The compact list under the pinned row. Plain "すべて" leaves the pinned bots out (they are on
+ * screen already); search and "要確認" look across every bot. "要確認" puts the most waiting first.
+ */
+export function podListedBots(
+  bots: readonly PodBot[],
+  options: { filter: PodListFilter; query: string; pinned: readonly PodBot[] }
+): PodBot[] {
+  const searching = normalizeQuery(options.query).length > 0
+  const pinnedIds = new Set(options.pinned.map((bot) => bot.id))
+  const matching = bots.filter((bot) => podBotMatches(bot, options.query))
+  if (options.filter === 'needs-you') {
+    return matching
+      .filter((bot) => bot.needsYou > 0)
+      .sort((a, b) => b.needsYou - a.needsYou || comparePodBots(a, b))
+  }
+  return matching.filter((bot) => searching || !pinnedIds.has(bot.id)).sort(comparePodBots)
+}
+
+/** Home first, then waiting on the person, replying, newest; closed last (the host's own order). */
+export function orderPodThreads(threads: readonly PodThread[]): PodThread[] {
+  const rank = (thread: PodThread): number =>
+    thread.closed
+      ? 4
+      : thread.home
+        ? 0
+        : thread.live === 'needs-you'
+          ? 1
+          : thread.live === 'replying'
+            ? 2
+            : 3
+  return [...threads].sort(
+    (a, b) => rank(a) - rank(b) || b.lastActiveAt - a.lastActiveAt || a.title.localeCompare(b.title)
+  )
+}
+
+/** "HH:MM" today, "昨日", or "M/D" — the list's compact time. */
+export function podRelativeTime(at: number | null, now: number): string {
+  if (at === null || !Number.isFinite(at) || at <= 0) {
+    return ''
+  }
+  const when = new Date(at)
+  const today = new Date(now)
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  if (sameDay(when, today)) {
+    return `${String(when.getHours()).padStart(2, '0')}:${String(when.getMinutes()).padStart(2, '0')}`
+  }
+  const yesterday = new Date(today)
+  yesterday.setDate(today.getDate() - 1)
+  if (sameDay(when, yesterday)) {
+    return '昨日'
+  }
+  return `${when.getMonth() + 1}/${when.getDate()}`
+}
