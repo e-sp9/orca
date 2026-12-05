@@ -29,12 +29,19 @@ export type PodBot = {
   lastActiveAt: number | null
   /** The host's chosen colour, when it set one; the glyph falls back to a palette colour. */
   avatarColor: string | null
+  /** The bot's home folder workspace: where its chats' host-side images are read. */
+  workspaceId: string | null
+  /** When the bot was made, so glyphs are handed out oldest first and stay put as bots are added. */
+  createdAt: number | null
 }
 
 export type PodThreadLive = 'replying' | 'needs-you' | 'idle'
 
 export type PodThread = {
+  /** The session to open: the chat's live session when a /clear moved it past the chat's id. */
   chatId: string
+  /** The chat's own id in the bot's chat tree, which its Bot items name. */
+  itemsChatId: string
   title: string
   home: boolean
   live: PodThreadLive
@@ -126,7 +133,36 @@ export type PodApprovalMessage = {
   at: number | null
 }
 
-export type PodPromptMessage = PodAskMessage | PodApprovalMessage
+/** One of the bot's items waiting on the owner (Needs you), answered with a comment on the item. */
+export type PodItemAskMessage = {
+  kind: 'item-ask'
+  id: string
+  itemUid: string
+  itemNumber: number
+  itemTitle: string
+  /** The chat the item sits in (its `itemsChatId`), null when the host didn't say. */
+  chatId: string | null
+  /** The ask's event id: the comment names it (`questionId`), so a newer ask refuses a stale answer. */
+  askId: string
+  /** The ask's context above its questions. */
+  context: string | null
+  /** Every question line of the ask, in order; `openLines` are the ones still unanswered. */
+  lines: {
+    question: string
+    replies: { label: string; detail: string | null; recommended: boolean }[]
+    multi: boolean
+  }[]
+  openLines: number[]
+  /** The open lines as cards draw them: question id = the line's index, option id = the reply's index. */
+  questions: PodAskQuestion[]
+  /** Images the ask's comment carries, by host path. */
+  images: { path: string; name: string }[]
+  state: PodPromptState
+  answered: Readonly<Record<string, readonly string[]>>
+  at: number | null
+}
+
+export type PodPromptMessage = PodAskMessage | PodApprovalMessage | PodItemAskMessage
 
 export type PodMessage = PodTextMessage | PodImageMessage | PodVisualMessage | PodPromptMessage
 

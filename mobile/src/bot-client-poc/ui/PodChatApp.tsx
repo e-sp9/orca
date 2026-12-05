@@ -4,18 +4,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type {
-  PodImageDraft,
-  PodPromptMessage,
-  PodPromptPick,
-  PodVisualMessage,
-  PodVisualRead
-} from '../core/pod-chat-model'
-import { podPinnedBots, togglePodPin, type PodListFilter } from '../core/pod-bot-list'
-import { podPromptAnsweredLocally } from '../core/pod-ask-answer'
+import type { PodBot, PodImageDraft, PodVisualMessage, PodVisualRead } from '../core/pod-chat-model'
+import {
+  podGlyphAssignments,
+  podGlyphFor,
+  podPinnedBots,
+  type PodListFilter
+} from '../core/pod-bot-list'
+import type { PodPinnedStore } from '../core/pod-pinned-store'
+import { podShownMessages } from '../core/pod-shown-messages'
 import { PodChatPane } from './PodChatPane'
-import { PodPairingWelcome } from './PodPairingWelcome'
 import { PodChatSheets, type PodChatSheet } from './PodChatSheets'
+import { PodPairingWelcome } from './PodPairingWelcome'
 import { PodTalkList } from './PodTalkList'
 import {
   POD_LIST_PANE_WIDTH,
@@ -25,7 +25,15 @@ import {
   usePodTheme,
   type PodThemeMode
 } from './pod-theme'
-import { usePodBots, usePodHost, usePodThreads, usePodTranscript } from './use-pod-chat-data'
+import { usePodChatActions } from './use-pod-chat-actions'
+import {
+  usePodBots,
+  usePodHost,
+  usePodItemAsks,
+  usePodThreads,
+  usePodTranscript
+} from './use-pod-chat-data'
+import { podAsyncPinnedStore, usePodPinned } from './use-pod-pinned'
 
 export type PodChatAppProps = {
   /** Null until a desktop is paired: the welcome screen shows instead. */
@@ -38,8 +46,10 @@ export type PodChatAppProps = {
   initialBotId?: string
   initialView?: 'list' | 'chat'
   insets?: { top: number; bottom: number }
-  /** Pinned bot ids to start with (a store would persist these). */
+  /** Pinned bot ids until the saved ones load (or when none were saved). */
   initialPinnedIds?: readonly string[]
+  /** Where pins persist; AsyncStorage by default. */
+  pinnedStore?: PodPinnedStore
 }
 
 export function PodChatApp(props: PodChatAppProps) {
@@ -69,11 +79,6 @@ export function PodChatApp(props: PodChatAppProps) {
   )
 }
 
-type Sheet = PodChatSheet
-
-type Draft = { text: string; images: PodImageDraft[] }
-const EMPTY_DRAFT: Draft = { text: '', images: [] }
-
 function PodChatShell(
   props: PodChatAppProps & {
     facade: PodChatFacade
@@ -88,18 +93,20 @@ function PodChatShell(
   const wide = width >= POD_TWO_PANE_MIN_WIDTH
   const host = usePodHost(facade)
   const { bots, loading, error, reload: reloadBots } = usePodBots(facade)
-  const [pinnedIds, setPinnedIds] = useState<readonly string[]>(props.initialPinnedIds ?? [])
+  const { pinnedIds, toggle: togglePin } = usePodPinned(
+    props.pinnedStore ?? podAsyncPinnedStore,
+    props.initialPinnedIds
+  )
   const pinned = useMemo(() => podPinnedBots(bots, pinnedIds), [bots, pinnedIds])
+  const glyphs = useMemo(() => podGlyphAssignments(bots), [bots])
+  const glyphOf = useCallback((bot: PodBot) => glyphs.get(bot.id) ?? podGlyphFor(bot), [glyphs])
   const [selectedBotId, setSelectedBotId] = useState<string | null>(props.initialBotId ?? null)
   const [chatChoice, setChatChoice] = useState<{ botId: string; chatId: string } | null>(null)
   const [mobileView, setMobileView] = useState<'list' | 'chat'>(props.initialView ?? 'list')
   const [filter, setFilter] = useState<PodListFilter>('all')
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
-  const [sheet, setSheet] = useState<Sheet | null>(null)
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
-  const [sending, setSending] = useState(false)
-  const [answered, setAnswered] = useState<ReadonlyMap<string, PodPromptMessage>>(new Map())
+  const [sheet, setSheet] = useState<PodChatSheet | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -133,24 +140,33 @@ function PodChatShell(
     bot?.homeChatId ??
     null
   const thread = threads.find((each) => each.chatId === chatId) ?? null
+  const itemsChatId = thread?.itemsChatId ?? null
   const { transcript, error: transcriptError } = usePodTranscript(facade, chatId)
-
-  // A card answered here reads as answered until the host's echo agrees.
-  const shownTranscript = useMemo(() => {
-    if (!transcript || answered.size === 0) {
-      return transcript
+  const { itemAsks, reload: reloadItems } = usePodItemAsks(facade, selectedBotId, itemsChatId)
+  const actions = usePodChatActions({
+    facade,
+    chatId,
+    showToast,
+    pickImages: props.pickImages,
+    onNoPicker: () => setSheet({ kind: 'attach' }),
+    onAnswered: () => {
+      reloadBots()
+      reloadThreads()
+      reloadItems()
     }
-    return {
-      ...transcript,
-      messages: transcript.messages.map((message) =>
-        (message.kind === 'ask' || message.kind === 'approval') && message.state === 'pending'
-          ? (answered.get(message.id) ?? message)
-          : message
-      )
-    }
-  }, [transcript, answered])
+  })
 
-  // Counts and previews follow what the open chat shows.
+  // The transcript, then the chat's waiting items; cards answered here read as answered.
+  const shownTranscript = useMemo(
+    () =>
+      transcript && {
+        ...transcript,
+        messages: podShownMessages(transcript.messages, itemAsks, actions.answered, itemsChatId)
+      },
+    [transcript, itemAsks, actions.answered, itemsChatId]
+  )
+
+  // Counts, previews and items follow what the open chat shows.
   const pendingInChat =
     transcript?.messages.filter(
       (message) =>
@@ -159,16 +175,18 @@ function PodChatShell(
   const lastId = transcript?.messages.at(-1)?.id
   const replying = transcript?.replying
   useEffect(() => {
-    const later = setTimeout(reloadBots, 400)
+    const later = setTimeout(() => {
+      reloadBots()
+      reloadItems()
+    }, 400)
     return () => clearTimeout(later)
-  }, [pendingInChat, lastId, replying, reloadBots])
+  }, [pendingInChat, lastId, replying, reloadBots, reloadItems])
 
-  const draft = (chatId && drafts[chatId]) || EMPTY_DRAFT
-  const setDraft = (next: (previous: Draft) => Draft) => {
-    if (chatId) {
-      setDrafts((previous) => ({ ...previous, [chatId]: next(previous[chatId] ?? EMPTY_DRAFT) }))
-    }
-  }
+  const workspaceId = bot?.workspaceId ?? null
+  const loadImage = useCallback(
+    (path: string) => facade.readImage(path, workspaceId),
+    [facade, workspaceId]
+  )
 
   const selectBot = (botId: string) => {
     setSelectedBotId(botId)
@@ -194,54 +212,6 @@ function PodChatShell(
     }
   }
 
-  const send = async () => {
-    if (!chatId || sending) {
-      return
-    }
-    const sent = draft
-    setSending(true)
-    setDraft(() => EMPTY_DRAFT)
-    try {
-      const imagePaths: string[] = []
-      for (const image of sent.images) {
-        imagePaths.push(await facade.uploadImage(chatId, image))
-      }
-      const outcome = await facade.send(chatId, { text: sent.text, imagePaths })
-      if (outcome.status === 'rejected') {
-        setDraft(() => sent)
-        showToast(outcome.message)
-      } else if (outcome.status === 'unknown') {
-        showToast('送信結果を確認中です（再接続後に反映されます）')
-      }
-    } catch (failure) {
-      setDraft(() => sent)
-      showToast(failure instanceof Error ? failure.message : '送信できませんでした')
-    } finally {
-      setSending(false)
-    }
-  }
-
-  const answer = async (prompt: PodPromptMessage, pick: PodPromptPick) => {
-    if (!chatId) {
-      return
-    }
-    setAnswered((previous) =>
-      new Map(previous).set(prompt.id, podPromptAnsweredLocally(prompt, pick))
-    )
-    const outcome = await facade.answer(chatId, prompt, pick)
-    if (outcome.status === 'rejected') {
-      setAnswered((previous) => {
-        const next = new Map(previous)
-        next.delete(prompt.id)
-        return next
-      })
-      showToast(outcome.message)
-      return
-    }
-    reloadBots()
-    reloadThreads()
-  }
-
   const openVisual = (visual: PodVisualMessage) => {
     if (!chatId) {
       return
@@ -259,24 +229,10 @@ function PodChatShell(
       )
   }
 
-  const attach = async () => {
-    if (!props.pickImages) {
-      setSheet({ kind: 'attach' })
-      return
-    }
-    try {
-      const picked = await props.pickImages()
-      if (picked.length > 0) {
-        setDraft((previous) => ({ ...previous, images: [...previous.images, ...picked] }))
-      }
-    } catch (failure) {
-      showToast(failure instanceof Error ? failure.message : '画像を読み込めませんでした')
-    }
-  }
-
   const list = (
     <PodTalkList
       bots={bots}
+      glyphOf={glyphOf}
       pinned={pinned}
       selectedBotId={wide || mobileView === 'chat' ? selectedBotId : null}
       filter={filter}
@@ -288,7 +244,7 @@ function PodChatShell(
       now={now}
       onSelectBot={selectBot}
       onTogglePin={(botId) => {
-        setPinnedIds((previous) => togglePodPin(previous, botId))
+        togglePin(botId)
         showToast(pinnedIds.includes(botId) ? 'ピン留めを外しました' : 'ピン留めしました')
       }}
       onFilter={setFilter}
@@ -305,24 +261,20 @@ function PodChatShell(
   const chat = (
     <PodChatPane
       bot={bot}
+      glyphOf={glyphOf}
       thread={thread}
       transcript={shownTranscript}
       error={transcriptError}
       wide={wide}
       topInset={props.insets.top}
       bottomInset={props.insets.bottom}
-      draftText={draft.text}
-      draftImages={draft.images}
-      sending={sending}
-      onDraftText={(text) => setDraft((previous) => ({ ...previous, text }))}
-      onRemoveImage={(id) =>
-        setDraft((previous) => ({
-          ...previous,
-          images: previous.images.filter((image) => image.id !== id)
-        }))
-      }
-      onSend={() => void send()}
-      onAttach={() => void attach()}
+      draftText={actions.draft.text}
+      draftImages={actions.draft.images}
+      sending={actions.sending}
+      onDraftText={actions.setDraftText}
+      onRemoveImage={actions.removeImage}
+      onSend={() => void actions.send()}
+      onAttach={() => void actions.attach()}
       onMic={() => showToast('音声入力は PoC では未接続です')}
       onBack={() => setMobileView('list')}
       onOpenThreads={() => {
@@ -330,7 +282,12 @@ function PodChatShell(
         setSheet({ kind: 'threads' })
       }}
       onOpenMenu={() => setSheet({ kind: 'menu' })}
-      handlers={{ onAnswer: (prompt, pick) => void answer(prompt, pick), onOpenVisual: openVisual }}
+      handlers={{
+        onAnswer: (prompt, pick) => void actions.answer(prompt, pick),
+        onOpenVisual: openVisual,
+        loadImage,
+        onOpenImage: (uri, name) => setSheet({ kind: 'image', uri, name })
+      }}
     />
   )
 
@@ -372,13 +329,14 @@ function PodChatShell(
           }}
           onTogglePin={() => {
             if (bot) {
-              setPinnedIds((previous) => togglePodPin(previous, bot.id))
+              togglePin(bot.id)
             }
             setSheet(null)
           }}
           onRefresh={() => {
             reloadBots()
             reloadThreads()
+            reloadItems()
             setSheet(null)
           }}
           onRepair={props.onPairScan}

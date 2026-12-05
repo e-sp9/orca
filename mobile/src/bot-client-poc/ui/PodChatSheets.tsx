@@ -1,6 +1,6 @@
 // The chat's sheets: switch or start a chat, the … menu, the host this phone talks to, and the
-// near full-screen viewer for an inline HTML document.
-import { StyleSheet, Text } from 'react-native'
+// near full-screen viewers for an inline HTML document and a host image.
+import { Image, StyleSheet, Text } from 'react-native'
 import type {
   PodBot,
   PodHostLink,
@@ -19,6 +19,7 @@ export type PodChatSheet =
   | { kind: 'host' }
   | { kind: 'attach' }
   | { kind: 'visual'; chatId: string; visual: PodVisualMessage; read: PodVisualRead | null }
+  | { kind: 'image'; uri: string; name: string }
 
 export function PodChatSheets(props: {
   sheet: PodChatSheet
@@ -81,6 +82,7 @@ export function PodChatSheets(props: {
             <PodSheetRow
               label={props.botPinned ? 'ピン留めを外す' : '上部にピン留め'}
               onPress={props.onTogglePin}
+              testID="pod-menu-pin"
             />
           ) : null}
           <PodSheetRow label="新しいチャット" onPress={props.onNewThread} />
@@ -146,10 +148,17 @@ export function PodChatSheets(props: {
           )}
         </PodSheet>
       ) : null}
+
+      {sheet.kind === 'image' ? (
+        <PodSheet full title={sheet.name} onClose={props.onClose} testID="pod-sheet-image">
+          <Image source={{ uri: sheet.uri }} style={styles.image} resizeMode="contain" />
+        </PodSheet>
+      ) : null}
     </>
   )
 }
 
 const styles = StyleSheet.create({
-  sheetNotice: { fontSize: 13, textAlign: 'center', paddingVertical: 24 }
+  sheetNotice: { fontSize: 13, textAlign: 'center', paddingVertical: 24 },
+  image: { flex: 1, width: '100%' }
 })

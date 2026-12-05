@@ -1,13 +1,14 @@
 // What a chat draws: grey bot bubbles on the left, black pills on the right, and the cards the bot
 // asks through (A/B/C choices, an approval draft, an HTML document) right inside the conversation.
-import { Image, Pressable, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import type {
   PodImageMessage,
   PodMessage,
   PodTextMessage,
   PodVisualMessage
 } from '../core/pod-chat-model'
-import { DocIcon, ImageIcon } from './PodIcons'
+import { PodHostImage, type PodImageLoader } from './PodHostImage'
+import { DocIcon } from './PodIcons'
 import { PodApprovalCard, PodAskCard, type PodAnswerHandler } from './PodPromptCards'
 import { usePodMessageStyles } from './pod-message-styles'
 import { usePodTheme } from './pod-theme'
@@ -15,6 +16,9 @@ import { usePodTheme } from './pod-theme'
 export type PodMessageHandlers = {
   onAnswer: PodAnswerHandler
   onOpenVisual: (visual: PodVisualMessage) => void
+  /** Reads a host image for the open chat (its workspace is the adapter's business). */
+  loadImage: PodImageLoader
+  onOpenImage: (uri: string, name: string) => void
 }
 
 export function PodMessageView({
@@ -28,11 +32,12 @@ export function PodMessageView({
     case 'text':
       return <TextBubble message={message} />
     case 'image':
-      return <ImageBubble message={message} />
+      return <ImageBubble message={message} handlers={handlers} />
     case 'visual':
       return <VisualCard message={message} onOpen={handlers.onOpenVisual} />
     case 'ask':
-      return <PodAskCard message={message} onAnswer={handlers.onAnswer} />
+    case 'item-ask':
+      return <PodAskCard message={message} handlers={handlers} />
     case 'approval':
       return <PodApprovalCard message={message} onAnswer={handlers.onAnswer} />
   }
@@ -60,26 +65,23 @@ export function PodTypingBubble() {
   )
 }
 
-function basename(path: string | null): string {
-  return path ? (path.split('/').pop() ?? path) : '画像'
-}
-
-function ImageBubble({ message }: { message: PodImageMessage }) {
+function ImageBubble({
+  message,
+  handlers
+}: {
+  message: PodImageMessage
+  handlers: PodMessageHandlers
+}) {
   const styles = usePodMessageStyles()
-  const theme = usePodTheme()
-  const user = message.role === 'user'
   return (
-    <View style={[styles.imageWrap, user ? styles.alignEnd : styles.alignStart]}>
-      {message.previewUri ? (
-        <Image source={{ uri: message.previewUri }} style={styles.image} resizeMode="cover" />
-      ) : (
-        <View style={styles.imagePlaceholder}>
-          <ImageIcon color={theme.ink2} />
-          <Text numberOfLines={1} style={styles.imageName}>
-            {basename(message.path)}
-          </Text>
-        </View>
-      )}
+    <View style={message.role === 'user' ? styles.alignEnd : styles.alignStart}>
+      <PodHostImage
+        testID={`pod-image-${message.id}`}
+        path={message.path}
+        previewUri={message.previewUri}
+        loadImage={handlers.loadImage}
+        onOpen={handlers.onOpenImage}
+      />
     </View>
   )
 }

@@ -21,7 +21,8 @@ describe('createMockPodChat', () => {
 
   it('answers an A/B/C card and clears the bot from 要確認', async () => {
     const pod = createMockPodChat({ streamDelayMs: 0 })
-    expect((await pod.listBots()).find((bot) => bot.id === 'release')?.needsYou).toBe(1)
+    const before = (await pod.listBots()).find((bot) => bot.id === 'release')?.needsYou ?? 0
+    expect(before).toBeGreaterThan(0)
     let ask: PodAskMessage | undefined
     pod.openTranscript(
       'release:home',
@@ -33,7 +34,7 @@ describe('createMockPodChat', () => {
     expect(ask?.state).toBe('pending')
     await pod.answer('release:home', ask!, podTapPick(ask!, 'a'))
     expect(ask?.state).toBe('answered')
-    expect((await pod.listBots()).find((bot) => bot.id === 'release')?.needsYou).toBe(0)
+    expect((await pod.listBots()).find((bot) => bot.id === 'release')?.needsYou).toBe(before - 1)
   })
 
   it('shows an uploaded screenshot in the chat it was sent to', async () => {
@@ -49,7 +50,9 @@ describe('createMockPodChat', () => {
       base64: 'iVBORw0KGgo='
     })
     await pod.send('research:home', { text: '', imagePaths: [path] })
-    const image = views.flatMap((view) => view.messages).find((message) => message.kind === 'image')
+    const image = views
+      .flatMap((view) => view.messages)
+      .find((message) => message.kind === 'image' && message.role === 'user')
     expect(image).toMatchObject({
       role: 'user',
       path,
@@ -61,5 +64,26 @@ describe('createMockPodChat', () => {
     const pod = createMockPodChat({ streamDelayMs: 0 })
     const chatId = await pod.startThread('budget')
     expect((await pod.listThreads('budget')).map((thread) => thread.chatId)).toContain(chatId)
+  })
+
+  it('lists a Bot item waiting in Home, answers it, and drops it from 要確認', async () => {
+    const pod = createMockPodChat({ streamDelayMs: 0 })
+    const before = (await pod.listBots()).find((bot) => bot.id === 'release')?.needsYou ?? 0
+    const [item] = await pod.listItemAsks('release', 'release:home')
+    expect(item).toMatchObject({ kind: 'item-ask', itemNumber: 12, state: 'pending' })
+    expect(await pod.listItemAsks('release', 'release:t2')).toEqual([])
+    await expect(pod.answer('release:home', item!, podTapPick(item!, '0'))).resolves.toEqual({
+      status: 'accepted'
+    })
+    expect(await pod.listItemAsks('release', 'release:home')).toEqual([])
+    expect((await pod.listBots()).find((bot) => bot.id === 'release')?.needsYou).toBe(before - 1)
+  })
+
+  it('reads the demo host images and nothing else', async () => {
+    const pod = createMockPodChat({ streamDelayMs: 0 })
+    expect(await pod.readImage('/demo/research/hosting-chart.png', 'ws-research')).toMatch(
+      /^data:image\/svg\+xml/
+    )
+    expect(await pod.readImage('/demo/research/missing-export.png', 'ws-research')).toBeNull()
   })
 })

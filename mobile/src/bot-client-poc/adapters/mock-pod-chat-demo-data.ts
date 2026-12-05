@@ -16,6 +16,7 @@ export function demoBots(now: number): MockBot[] {
   ): PodMessage => ({ kind: 'text', id, role, text: body, at: at(minutesAgo), streaming: false })
   const home = (botId: string, minutesAgo: number, preview: string): PodThread => ({
     chatId: `${botId}:home`,
+    itemsChatId: `${botId}:home`,
     title: 'Home',
     home: true,
     live: 'idle',
@@ -40,19 +41,19 @@ export function demoBots(now: number): MockBot[] {
     preview,
     lastActiveAt: at(minutesAgo),
     avatarColor,
+    workspaceId: `ws-${id}`,
+    createdAt: null,
     ...extra
   })
   return [
     {
+      // Needs you counts are worked out from the chats and items when the demo host starts.
       bot: bot(
         'release',
         'Release Manager',
         '#141414',
         2,
-        'リリース前チェックの進め方を確認させてください',
-        {
-          needsYou: 1
-        }
+        'リリース前チェックの進め方を確認させてください'
       ),
       chats: [
         {
@@ -123,6 +124,7 @@ export function demoBots(now: number): MockBot[] {
         {
           thread: {
             chatId: 'release:t2',
+            itemsChatId: 'release:t2',
             title: '依存パッケージ更新の影響調査',
             home: false,
             live: 'idle',
@@ -148,10 +150,7 @@ export function demoBots(now: number): MockBot[] {
         'Design Review',
         '#c97a2b',
         25,
-        '要確認: ナビゲーション変更の PR を承認してください',
-        {
-          needsYou: 1
-        }
+        '要確認: ナビゲーション変更の PR を承認してください'
       ),
       chats: [
         {
@@ -215,6 +214,23 @@ export function demoBots(now: number): MockBot[] {
               id: 's2v',
               file: 'hosting-cost.html',
               title: 'ホスティング月額比較',
+              at: at(60 * 9)
+            },
+            // Host-side images: one the demo host can read, one it can't (the fallback).
+            {
+              kind: 'image',
+              id: 's3',
+              role: 'assistant',
+              path: '/demo/research/hosting-chart.png',
+              previewUri: null,
+              at: at(60 * 9)
+            },
+            {
+              kind: 'image',
+              id: 's4',
+              role: 'assistant',
+              path: '/demo/research/missing-export.png',
+              previewUri: null,
               at: at(60 * 9)
             }
           ]
@@ -281,18 +297,3 @@ export function demoBots(now: number): MockBot[] {
     }
   ]
 }
-
-export const DEMO_VISUAL = (
-  title: string
-) => `<!doctype html><html lang="ja"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
-<style>body{font-family:system-ui,sans-serif;margin:0;padding:20px;color:#111;background:#fff}
-h1{font-size:18px;margin:0 0 12px}.bars{display:flex;gap:14px;align-items:flex-end;height:140px;border-bottom:1px solid #ddd;padding:0 8px}
-.bar{width:44px;border-radius:6px 6px 0 0}.labels{display:flex;gap:14px;padding:6px 8px;font-size:11px;color:#666}
-.labels span{width:44px;text-align:center}table{margin-top:16px;border-collapse:collapse;font-size:13px;width:100%}
-td,th{border-bottom:1px solid #eee;padding:6px 4px;text-align:left}</style></head><body>
-<h1>${title}</h1><div class="bars"><div class="bar" style="height:40%;background:#d4d4d0"></div>
-<div class="bar" style="height:70%;background:#18181b"></div><div class="bar" style="height:90%;background:#1f7aec"></div>
-<div class="bar" style="height:55%;background:#e86f1c"></div></div><div class="labels"><span>A</span><span>B</span><span>C</span><span>D</span></div>
-<table><tr><th>項目</th><th>状態</th></tr><tr><td>テスト</td><td>完了</td></tr><tr><td>文面</td><td>確認待ち</td></tr></table>
-</body></html>`

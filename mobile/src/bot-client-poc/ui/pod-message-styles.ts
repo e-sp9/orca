@@ -94,6 +94,10 @@ export function createPodMessageStyles(theme: PodTheme) {
       marginBottom: 4
     },
     cardRef: { fontSize: 10.5, color: theme.ink3 },
+    itemHead: { gap: 6, marginBottom: 6 },
+    itemTitle: { fontSize: 12, fontWeight: '600', color: theme.ink2 },
+    itemContext: { fontSize: 12.5, lineHeight: 18, color: theme.ink2 },
+    itemImages: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     tagRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
     tagDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.accent },
     tagPending: { fontSize: 10.5, fontWeight: '600', color: theme.accent },

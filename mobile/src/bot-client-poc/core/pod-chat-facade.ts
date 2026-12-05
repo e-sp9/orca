@@ -6,6 +6,7 @@ import type {
   PodBot,
   PodHostLink,
   PodImageDraft,
+  PodItemAskMessage,
   PodPromptMessage,
   PodPromptPick,
   PodThread,
@@ -38,6 +39,12 @@ export interface PodChatFacade {
     chatId: string,
     message: { text: string; imagePaths: readonly string[] }
   ): Promise<PodWriteOutcome>
+  /** The bot's items waiting on the owner with an open ask, scoped to one chat when `itemsChatId` is set. */
+  listItemAsks(botId: string, itemsChatId: string | null): Promise<PodItemAskMessage[]>
+  /** Answers a chat's question or approval, or an item's ask (a comment naming the ask). */
   answer(chatId: string, prompt: PodPromptMessage, pick: PodPromptPick): Promise<PodWriteOutcome>
+  /** An image on the host as a data URI; null when it can't be read (the bubble keeps a placeholder).
+   *  `workspaceId`: the chat's workspace, for images outside the attachment store. */
+  readImage(path: string, workspaceId: string | null): Promise<string | null>
   readVisual(chatId: string, file: string): Promise<PodVisualRead>
 }

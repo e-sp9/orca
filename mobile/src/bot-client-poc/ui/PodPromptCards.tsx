@@ -1,10 +1,12 @@
-// The cards a bot asks through, inside the chat: A/B/C choices (one tap answers a single question)
-// and an approval draft with its allow / send-back decision.
+// The cards a bot asks through, inside the chat: A/B/C choices (one tap answers a single question),
+// the same card for a Bot item waiting on the owner, and an approval draft with its allow /
+// send-back decision.
 import { useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import type {
   PodApprovalMessage,
   PodAskMessage,
+  PodItemAskMessage,
   PodPromptMessage,
   PodPromptPick
 } from '../core/pod-chat-model'
@@ -14,11 +16,53 @@ import {
   podChoiceKey,
   podTapPick
 } from '../core/pod-ask-answer'
+import { PodHostImage, type PodImageLoader } from './PodHostImage'
 import { DocIcon } from './PodIcons'
 import { usePodMessageStyles } from './pod-message-styles'
 import { usePodTheme } from './pod-theme'
 
 export type PodAnswerHandler = (prompt: PodPromptMessage, pick: PodPromptPick) => void
+
+export type PodAskCardHandlers = {
+  onAnswer: PodAnswerHandler
+  loadImage: PodImageLoader
+  onOpenImage: (uri: string, name: string) => void
+}
+
+/** A Bot item's line above its questions: which item, its context, and the images its ask carries. */
+function ItemAskHead({
+  message,
+  handlers
+}: {
+  message: PodItemAskMessage
+  handlers: PodAskCardHandlers
+}) {
+  const styles = usePodMessageStyles()
+  return (
+    <View style={styles.itemHead}>
+      <Text numberOfLines={1} style={styles.itemTitle}>
+        Bot item #{message.itemNumber} · {message.itemTitle}
+      </Text>
+      {message.context ? <Text style={styles.itemContext}>{message.context}</Text> : null}
+      {message.images.length > 0 ? (
+        <View style={styles.itemImages}>
+          {message.images.map((image) => (
+            <PodHostImage
+              key={image.path}
+              testID={`pod-item-image-${message.itemUid}`}
+              path={image.path}
+              previewUri={null}
+              loadImage={handlers.loadImage}
+              onOpen={handlers.onOpenImage}
+              width={150}
+              height={90}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  )
+}
 
 function CardTag({ state, label }: { state: PodPromptMessage['state']; label?: string }) {
   const styles = usePodMessageStyles()
@@ -41,11 +85,12 @@ function CardTag({ state, label }: { state: PodPromptMessage['state']; label?: s
 
 export function PodAskCard({
   message,
-  onAnswer
+  handlers
 }: {
-  message: PodAskMessage
-  onAnswer: PodAnswerHandler
+  message: PodAskMessage | PodItemAskMessage
+  handlers: PodAskCardHandlers
 }) {
+  const { onAnswer } = handlers
   const styles = usePodMessageStyles()
   const [picks, setPicks] = useState<Record<string, string[]>>({})
   const [freeText, setFreeText] = useState<Record<string, string>>({})
@@ -75,7 +120,11 @@ export function PodAskCard({
     <View style={styles.card} testID={`pod-ask-${message.id}`}>
       <View style={styles.cardMeta}>
         <CardTag state={message.state} />
+        {message.kind === 'item-ask' ? (
+          <Text style={styles.cardRef}>#{message.itemNumber}</Text>
+        ) : null}
       </View>
+      {message.kind === 'item-ask' ? <ItemAskHead message={message} handlers={handlers} /> : null}
       {message.questions.map((question) => {
         const chosen = pending ? (picks[question.id] ?? []) : (message.answered[question.id] ?? [])
         return (

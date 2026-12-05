@@ -13,8 +13,13 @@ import {
   View,
   type ScrollViewInstance
 } from 'react-native'
-import type { PodBot, PodImageDraft, PodThread, PodTranscript } from '../core/pod-chat-model'
-import { podGlyphFor } from '../core/pod-bot-list'
+import type {
+  PodBot,
+  PodGlyph,
+  PodImageDraft,
+  PodThread,
+  PodTranscript
+} from '../core/pod-chat-model'
 import { PodBotGlyph } from './PodBotGlyph'
 import { ArrowUpIcon, BackIcon, CloseIcon, MicIcon, MoreIcon, PlusIcon } from './PodIcons'
 import { PodMessageView, PodTypingBubble, type PodMessageHandlers } from './PodMessageViews'
@@ -22,6 +27,7 @@ import { podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
 
 export type PodChatPaneProps = {
   bot: PodBot | null
+  glyphOf: (bot: PodBot) => PodGlyph
   thread: PodThread | null
   transcript: PodTranscript | null
   error: string | null
@@ -111,7 +117,7 @@ export function PodChatPane(props: PodChatPaneProps) {
             onPress={props.onOpenThreads}
             style={[styles.botPill, podFloatShadow(theme)]}
           >
-            <PodBotGlyph glyph={podGlyphFor(props.bot)} size={26} ringColor={theme.glass} />
+            <PodBotGlyph glyph={props.glyphOf(props.bot)} size={26} ringColor={theme.glass} />
             <View style={styles.botPillText}>
               <Text numberOfLines={1} style={styles.botPillName}>
                 {props.bot.name}

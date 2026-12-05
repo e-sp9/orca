@@ -1,5 +1,6 @@
 import { shouldPresentNotificationOptIn } from '../notifications/delivery-policy/notification-opt-in-gate'
 import { shouldPresentSessionViewOptIn } from '../session/session-view-opt-in-gate'
+import { POD_CHAT_ENTRY_ENABLED } from '../bot-client-poc/entry/pod-chat-entry-flag'
 
 export const MOBILE_ONBOARDING_STEPS = ['session-view', 'notifications'] as const
 export type MobileOnboardingStep = (typeof MOBILE_ONBOARDING_STEPS)[number]
@@ -28,6 +29,10 @@ export function mobileOnboardingDestination(
   steps: readonly MobileOnboardingStep[],
   hostId?: string
 ): MobileOnboardingDestination {
+  // PodChat builds skip the official onboarding: home redirects them to /podchat.
+  if (POD_CHAT_ENTRY_ENABLED) {
+    return '/'
+  }
   if (steps.length === 0) {
     return hostId ? `/h/${hostId}` : '/'
   }

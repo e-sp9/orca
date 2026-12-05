@@ -6,7 +6,7 @@ export const POD_PINNED_MAX = 3
 
 export type PodListFilter = 'all' | 'needs-you'
 
-const GLYPH_SHAPES: readonly PodGlyphShape[] = [
+const GLYPH_SHAPES: readonly [PodGlyphShape, ...PodGlyphShape[]] = [
   'circle',
   'squircle',
   'hex',
@@ -19,7 +19,7 @@ const GLYPH_SHAPES: readonly PodGlyphShape[] = [
 ]
 
 // Mid-saturation colours that keep white glyph marks readable in both themes.
-const GLYPH_COLORS: readonly string[] = [
+const GLYPH_COLORS: readonly [string, ...string[]] = [
   '#141414',
   '#c97a2b',
   '#1f7aec',
@@ -45,6 +45,7 @@ function stableHash(value: string): number {
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
 
+/** One bot's glyph on its own (no spread); lists use podGlyphAssignments. */
 export function podGlyphFor(bot: Pick<PodBot, 'id' | 'avatarColor'>): PodGlyph {
   const hash = stableHash(bot.id)
   const shape = GLYPH_SHAPES[hash % GLYPH_SHAPES.length] ?? 'circle'
@@ -53,6 +54,49 @@ export function podGlyphFor(bot: Pick<PodBot, 'id' | 'avatarColor'>): PodGlyph {
       ? bot.avatarColor
       : (GLYPH_COLORS[(hash >>> 8) % GLYPH_COLORS.length] ?? '#141414')
   return { shape, color }
+}
+
+/** Least used first, then nearest to the bot's own hash pick: a stable spread with no early repeats. */
+function spreadPick<T>(choices: readonly [T, ...T[]], used: Map<T, number>, preferred: number): T {
+  let best: T = choices[0]
+  let bestScore = Number.POSITIVE_INFINITY
+  choices.forEach((choice, index) => {
+    const distance = (index - preferred + choices.length) % choices.length
+    const score = (used.get(choice) ?? 0) * choices.length + distance
+    if (score < bestScore) {
+      best = choice
+      bestScore = score
+    }
+  })
+  used.set(best, (used.get(best) ?? 0) + 1)
+  return best
+}
+
+/**
+ * Every bot's glyph, spread so no shape (or palette colour) repeats until all have been used. Bots are
+ * taken oldest first (then by id), so adding a bot leaves the glyphs of the ones before it alone.
+ */
+export function podGlyphAssignments(
+  bots: readonly Pick<PodBot, 'id' | 'avatarColor' | 'createdAt'>[]
+): Map<string, PodGlyph> {
+  const ordered = [...bots].sort(
+    (a, b) =>
+      (a.createdAt ?? Number.POSITIVE_INFINITY) - (b.createdAt ?? Number.POSITIVE_INFINITY) ||
+      a.id.localeCompare(b.id)
+  )
+  const shapes = new Map<PodGlyphShape, number>()
+  const colors = new Map<string, number>()
+  const glyphs = new Map<string, PodGlyph>()
+  for (const bot of ordered) {
+    const hash = stableHash(bot.id)
+    const shape = spreadPick(GLYPH_SHAPES, shapes, hash % GLYPH_SHAPES.length)
+    const color =
+      bot.avatarColor && HEX_COLOR.test(bot.avatarColor)
+        ? bot.avatarColor
+        : spreadPick(GLYPH_COLORS, colors, (hash >>> 8) % GLYPH_COLORS.length)
+    glyphs.set(bot.id, { shape, color })
+  }
+  return glyphs
 }
 
 export function podNeedsYouTotal(bots: readonly Pick<PodBot, 'needsYou'>[]): number {

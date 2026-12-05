@@ -2,7 +2,13 @@
 // the screen moved on, so a slow host never paints a stale bot or chat.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodBot, PodHostLink, PodThread, PodTranscript } from '../core/pod-chat-model'
+import type {
+  PodBot,
+  PodHostLink,
+  PodItemAskMessage,
+  PodThread,
+  PodTranscript
+} from '../core/pod-chat-model'
 import { orderPodThreads } from '../core/pod-bot-list'
 
 export function usePodHost(facade: PodChatFacade): PodHostLink {
@@ -103,4 +109,37 @@ export function usePodTranscript(
   return state.chatId === chatId
     ? { transcript: state.transcript, error: state.error }
     : { transcript: null, error: null }
+}
+
+/** The bot's items waiting on the owner in one chat; nothing until that chat is known. */
+export function usePodItemAsks(
+  facade: PodChatFacade,
+  botId: string | null,
+  itemsChatId: string | null
+): { itemAsks: PodItemAskMessage[]; reload: () => void } {
+  const [state, setState] = useState<{ key: string | null; asks: PodItemAskMessage[] }>({
+    key: null,
+    asks: []
+  })
+  const key = botId && itemsChatId ? `${botId}\u0000${itemsChatId}` : null
+  const ask = useRef(0)
+  const reload = useCallback(() => {
+    if (!botId || !itemsChatId || !key) {
+      return
+    }
+    const mine = ++ask.current
+    void facade
+      .listItemAsks(botId, itemsChatId)
+      .then((asks) => {
+        if (ask.current === mine) {
+          setState({ key, asks })
+        }
+      })
+      // A failed read keeps the cards already shown; the next reload tries again.
+      .catch(() => {})
+  }, [facade, botId, itemsChatId, key])
+  useEffect(() => {
+    reload()
+  }, [reload])
+  return { itemAsks: state.key === key ? state.asks : [], reload }
 }

@@ -28,6 +28,7 @@ import type {
   PodThread,
   PodWriteOutcome
 } from '../core/pod-chat-model'
+import { answerPodItemAsk, readPodHostImage, readPodItemAsks } from './rpc-pod-chat-items'
 import {
   emptyPodTranscriptState,
   podTranscriptView,
@@ -70,13 +71,16 @@ export function podBotFromListing(
     paused: bot.paused,
     preview: null,
     lastActiveAt: bot.updatedAt ?? null,
-    avatarColor: typeof bot.avatarColor === 'string' ? bot.avatarColor : null
+    avatarColor: typeof bot.avatarColor === 'string' ? bot.avatarColor : null,
+    workspaceId: bot.folderWorkspaceId,
+    createdAt: bot.createdAt ?? null
   }
 }
 
 export function podThreadFromChat(chat: BotChatTreeChat): PodThread {
   return {
     chatId: chat.liveSessionId ?? chat.chatId,
+    itemsChatId: chat.chatId,
     title: chat.title,
     home: chat.origin === 'home',
     live: chat.live,
@@ -108,8 +112,11 @@ const NOT_OPEN: PodWriteOutcome = {
 export function createRpcPodChat(deps: {
   client: RpcClient
   host: { id: string; name: string }
+  /** The host's runtime capabilities (`useHostStatusGates`), read at each write. */
+  capabilities?: () => readonly string[]
 }): PodChatFacade {
   const { client, host } = deps
+  const capabilities = deps.capabilities ?? (() => [])
   // The latest state of each open chat: writes need its runtime fence.
   const open = new Map<string, PodTranscriptState>()
 
@@ -259,6 +266,9 @@ export function createRpcPodChat(deps: {
             build.reason === 'not-pending' ? 'この質問は回答済みです' : '選択内容を確認してください'
         }
       }
+      if (build.request.method === 'bots.items.owner.comment') {
+        return answerPodItemAsk(client, build.request.fields, capabilities())
+      }
       const fence = open.get(chatId)?.fence
       if (fence === undefined || fence === null) {
         return NOT_OPEN
@@ -274,6 +284,8 @@ export function createRpcPodChat(deps: {
         })
       )
     },
+    listItemAsks: (botId, itemsChatId) => readPodItemAsks(client, botId, itemsChatId),
+    readImage: (path, workspaceId) => readPodHostImage(client, path, workspaceId),
     async readVisual(chatId, file) {
       const read = await readMobileNativeChatVisual({ client, sessionId: chatId }, file)
       return read.kind === 'ready'

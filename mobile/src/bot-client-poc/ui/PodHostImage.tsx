@@ -1,0 +1,106 @@
+// An image the host keeps (a bot's screenshot, an item's attachment): read through the facade, with
+// a quiet loading box, a named fallback when it can't be read, and a tap to see it large.
+import { useEffect, useState } from 'react'
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ImageIcon } from './PodIcons'
+import { usePodTheme } from './pod-theme'
+
+export type PodImageLoader = (path: string) => Promise<string | null>
+
+function basename(path: string | null): string {
+  return path ? (path.split('/').pop() ?? path) : '画像'
+}
+
+export function PodHostImage({
+  path,
+  previewUri,
+  loadImage,
+  onOpen,
+  width = 220,
+  height = 140,
+  testID
+}: {
+  path: string | null
+  /** Already on the phone (a screenshot just sent): no host read. */
+  previewUri: string | null
+  loadImage: PodImageLoader
+  onOpen: (uri: string, name: string) => void
+  width?: number
+  height?: number
+  testID?: string
+}) {
+  const theme = usePodTheme()
+  const [state, setState] = useState<
+    { kind: 'loading' } | { kind: 'ready'; uri: string } | { kind: 'failed' }
+  >(() =>
+    previewUri
+      ? { kind: 'ready', uri: previewUri }
+      : path
+        ? { kind: 'loading' }
+        : { kind: 'failed' }
+  )
+
+  useEffect(() => {
+    if (previewUri) {
+      setState({ kind: 'ready', uri: previewUri })
+      return
+    }
+    if (!path) {
+      setState({ kind: 'failed' })
+      return
+    }
+    let live = true
+    setState({ kind: 'loading' })
+    loadImage(path)
+      .catch(() => null)
+      .then((uri) => {
+        if (live) {
+          setState(uri ? { kind: 'ready', uri } : { kind: 'failed' })
+        }
+      })
+    return () => {
+      live = false
+    }
+  }, [path, previewUri, loadImage])
+
+  const name = basename(path)
+  const box = {
+    width,
+    height,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: theme.border,
+    backgroundColor: theme.surfaceSoft
+  }
+  if (state.kind === 'ready') {
+    return (
+      <Pressable
+        testID={testID ? `${testID}-ready` : undefined}
+        accessibilityRole="imagebutton"
+        accessibilityLabel={`${name} を拡大`}
+        onPress={() => onOpen(state.uri, name)}
+        style={[box, styles.clip]}
+      >
+        <Image source={{ uri: state.uri }} style={{ width, height }} resizeMode="cover" />
+      </Pressable>
+    )
+  }
+  return (
+    <View testID={testID ? `${testID}-${state.kind}` : undefined} style={[box, styles.placeholder]}>
+      <ImageIcon color={theme.ink3} />
+      <Text numberOfLines={1} style={[styles.name, { color: theme.ink2 }]}>
+        {name}
+      </Text>
+      <Text style={[styles.note, { color: theme.ink3 }]}>
+        {state.kind === 'loading' ? '読み込み中…' : '画像を表示できません'}
+      </Text>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  clip: { overflow: 'hidden' },
+  placeholder: { alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 12 },
+  name: { fontSize: 12, maxWidth: '100%' },
+  note: { fontSize: 11 }
+})

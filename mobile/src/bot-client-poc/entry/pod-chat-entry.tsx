@@ -2,8 +2,9 @@
 // so an official build (flag unset) gets the home screen back unchanged, with no PodChat code run.
 import type { ComponentType } from 'react'
 import { Redirect } from 'expo-router'
+import { POD_CHAT_ENTRY_ENABLED } from './pod-chat-entry-flag'
 
-export const POD_CHAT_ENTRY_ENABLED = process.env.EXPO_PUBLIC_ORCA_POD_CHAT === '1'
+export { POD_CHAT_ENTRY_ENABLED }
 
 function PodChatEntryRedirect() {
   return <Redirect href="/podchat" />

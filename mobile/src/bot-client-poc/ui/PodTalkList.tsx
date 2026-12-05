@@ -2,9 +2,8 @@
 // compact list, and the host this phone talks to at the bottom. No bottom tab bar.
 import { useMemo } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import type { PodBot, PodHostLink } from '../core/pod-chat-model'
+import type { PodBot, PodGlyph, PodHostLink } from '../core/pod-chat-model'
 import {
-  podGlyphFor,
   podListedBots,
   podNeedsYouTotal,
   podRelativeTime,
@@ -16,6 +15,7 @@ import { podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
 
 export type PodTalkListProps = {
   bots: PodBot[]
+  glyphOf: (bot: PodBot) => PodGlyph
   pinned: PodBot[]
   selectedBotId: string | null
   filter: PodListFilter
@@ -109,7 +109,7 @@ export function PodTalkList(props: PodTalkListProps) {
                   style={[styles.pinnedItem, selected && styles.pinnedSelected]}
                 >
                   <PodBotGlyph
-                    glyph={podGlyphFor(bot)}
+                    glyph={props.glyphOf(bot)}
                     size={54}
                     badge={bot.needsYou}
                     working={bot.working}
@@ -171,7 +171,7 @@ export function PodTalkList(props: PodTalkListProps) {
               style={[styles.row, selected && styles.rowSelected]}
             >
               <PodBotGlyph
-                glyph={podGlyphFor(bot)}
+                glyph={props.glyphOf(bot)}
                 size={40}
                 working={bot.working}
                 ringColor={selected ? theme.surfaceSoft : theme.sidebar}

@@ -3,6 +3,7 @@ import type { PodBot, PodThread } from './pod-chat-model'
 import {
   POD_PINNED_MAX,
   orderPodThreads,
+  podGlyphAssignments,
   podGlyphFor,
   podListedBots,
   podNeedsYouTotal,
@@ -22,6 +23,8 @@ function bot(id: string, extra: Partial<PodBot> = {}): PodBot {
     preview: null,
     lastActiveAt: null,
     avatarColor: null,
+    workspaceId: null,
+    createdAt: null,
     ...extra
   }
 }
@@ -120,6 +123,7 @@ describe('podGlyphFor', () => {
 describe('orderPodThreads', () => {
   const thread = (chatId: string, extra: Partial<PodThread>): PodThread => ({
     chatId,
+    itemsChatId: chatId,
     title: chatId,
     home: false,
     live: 'idle',
@@ -157,5 +161,31 @@ describe('podRelativeTime', () => {
     expect(podRelativeTime(new Date(2026, 11, 5, 23, 0).getTime(), now)).toBe('昨日')
     expect(podRelativeTime(new Date(2026, 11, 2, 12, 0).getTime(), now)).toBe('12/2')
     expect(podRelativeTime(null, now)).toBe('')
+  })
+})
+
+describe('podGlyphAssignments', () => {
+  const nine = Array.from({ length: 9 }, (_, index) => bot(`bot-${index}`, { createdAt: index }))
+
+  it('gives nine bots nine different shapes and different palette colours', () => {
+    const glyphs = podGlyphAssignments(nine)
+    expect(new Set([...glyphs.values()].map((glyph) => glyph.shape)).size).toBe(9)
+    expect(new Set([...glyphs.values()].map((glyph) => glyph.color)).size).toBe(9)
+  })
+
+  it('keeps the older bots glyphs when a newer bot arrives', () => {
+    const before = podGlyphAssignments(nine.slice(0, 5))
+    const after = podGlyphAssignments([...nine.slice(0, 5), bot('newcomer', { createdAt: 99 })])
+    for (const [id, glyph] of before) {
+      expect(after.get(id)).toEqual(glyph)
+    }
+    const shapes = new Set([...before.values()].map((glyph) => glyph.shape))
+    expect(shapes.has(after.get('newcomer')!.shape)).toBe(false)
+  })
+
+  it('keeps a hex colour the host chose', () => {
+    expect(podGlyphAssignments([bot('a', { avatarColor: '#123456' })]).get('a')?.color).toBe(
+      '#123456'
+    )
   })
 })

@@ -1,7 +1,7 @@
 // Wires PodChat into the official app: the first paired desktop through the shared host client
 // (Direct / Relay, E2EE, reconnect all upstream's), the official pairing screens, and the official
 // photo picker. `?demo=1` runs the same screens on the in-memory host.
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
@@ -12,6 +12,7 @@ import { handOffPastedPairingCode } from '../../pairing/pasted-pairing-code'
 import { fitMobileAgentImages } from '../../files/attachments/mobile-agent-image-fit'
 import { useMediaPicker } from '../../platform/media-picking/media-picker'
 import { useHostClient } from '../../transport/connection/host-client-hooks'
+import { useHostStatusGates } from '../../transport/connection/host-status-gates'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { createRpcPodChat } from '../adapters/rpc-pod-chat'
 import type { PodImageDraft } from '../core/pod-chat-model'
@@ -41,12 +42,22 @@ export function PodChatRoute() {
   )
 
   const host = hosts?.[0] ?? null
-  const { client } = useHostClient(demo ? undefined : host?.id)
+  const { client, state } = useHostClient(demo ? undefined : host?.id)
+  // The host's capabilities decide which optional fields an item answer may carry.
+  const gates = useHostStatusGates({ hostId: host?.id, client, connState: state })
+  const capabilities = useRef<readonly string[]>([])
+  useEffect(() => {
+    capabilities.current = gates.hostCapabilities
+  }, [gates.hostCapabilities])
   const mock = useMemo(() => (demo ? createMockPodChat() : null), [demo])
   const rpc = useMemo(
     () =>
       client && host
-        ? createRpcPodChat({ client, host: { id: host.id, name: host.personalName ?? host.name } })
+        ? createRpcPodChat({
+            client,
+            host: { id: host.id, name: host.personalName ?? host.name },
+            capabilities: () => capabilities.current
+          })
         : null,
     [client, host]
   )

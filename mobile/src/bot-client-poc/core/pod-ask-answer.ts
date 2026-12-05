@@ -1,6 +1,7 @@
 // Turns a tap on an in-chat A/B/C card (or an approval card) into the exact fields the host's
-// `agentSession.respondToQuestion` / `agentSession.respondToApproval` take. Validation is the
-// shared rule the desktop and the official phone use, so PodChat never sends an answer they'd refuse.
+// `agentSession.respondToQuestion` / `agentSession.respondToApproval` / `bots.items.owner.comment`
+// take. Validation is the shared rule the desktop and the official phone use, so PodChat never sends
+// an answer they'd refuse.
 import {
   isValidAgentSessionQuestionAnswers,
   type AgentSessionQuestionAnswer
@@ -10,10 +11,12 @@ import type {
   PodApprovalMessage,
   PodAskMessage,
   PodAskQuestion,
+  PodItemAskMessage,
   PodMessage,
   PodPromptMessage,
   PodPromptPick
 } from './pod-chat-model'
+import { podItemAnswerComment, type PodItemComment } from './pod-item-ask'
 
 /** The key an approval's single decision is picked under in `PodPromptPick.optionIds`. */
 export const POD_APPROVAL_DECISION = 'decision'
@@ -27,6 +30,7 @@ export type PodAnswerRequest =
       method: 'agentSession.respondToApproval'
       fields: { itemId: string; expectedRevision: number; optionId: string; feedback?: string }
     }
+  | { method: 'bots.items.owner.comment'; fields: PodItemComment }
 
 export type PodAnswerBuild =
   | { ok: true; request: PodAnswerRequest }
@@ -44,7 +48,7 @@ export function podChoiceKey(index: number): string {
 }
 
 /** One tap answers it: a single, single-select question with no required typed answer. */
-export function podAskAnswersOnTap(prompt: PodAskMessage): boolean {
+export function podAskAnswersOnTap(prompt: PodAskMessage | PodItemAskMessage): boolean {
   const only = prompt.questions.length === 1 ? prompt.questions[0] : undefined
   return only !== undefined && !only.multiSelect && only.options.length > 0
 }
@@ -111,6 +115,12 @@ export function podAnswerRequest(prompt: PodPromptMessage, pick: PodPromptPick):
   if (prompt.kind === 'approval') {
     return approvalRequest(prompt, pick)
   }
+  if (prompt.kind === 'item-ask') {
+    const built = podItemAnswerComment(prompt, pick)
+    return built.ok
+      ? { ok: true, request: { method: 'bots.items.owner.comment', fields: built.comment } }
+      : built
+  }
   const answers = askAnswers(prompt, pick)
   if (!isValidAgentSessionQuestionAnswers(prompt.questions.map(journalQuestion), answers)) {
     return { ok: false, reason: 'invalid-pick' }
@@ -127,7 +137,8 @@ export function podAnswerRequest(prompt: PodPromptMessage, pick: PodPromptPick):
 export function podPendingPrompts(messages: readonly PodMessage[]): PodPromptMessage[] {
   return messages.filter(
     (message): message is PodPromptMessage =>
-      (message.kind === 'ask' || message.kind === 'approval') && message.state === 'pending'
+      (message.kind === 'ask' || message.kind === 'approval' || message.kind === 'item-ask') &&
+      message.state === 'pending'
   )
 }
 

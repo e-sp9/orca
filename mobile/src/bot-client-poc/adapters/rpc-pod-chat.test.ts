@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { PodAskMessage, PodTranscript } from '../core/pod-chat-model'
 import { podTapPick } from '../core/pod-ask-answer'
+import { fakeRpcClient as fakeClient } from './pod-fake-rpc-client.test-fixture'
 import { createRpcPodChat, podConnectionPath, podHostState } from './rpc-pod-chat'
-
-type Call = { method: string; params: unknown }
-type Replies = Record<string, (params: unknown) => unknown>
 
 const bot = (id: string, name: string, chatSessionId: string | null) => ({
   id,
@@ -46,36 +43,6 @@ const mutationOk = {
   fence: 5,
   cursor: { epoch: 'e', sequence: 9 },
   value: {}
-}
-
-function fakeClient(replies: Replies) {
-  const calls: Call[] = []
-  const streams: Array<(raw: unknown) => void> = []
-  let next = 0
-  const port = {
-    sendRequest: async (method: string, params?: unknown) => {
-      calls.push({ method, params })
-      next += 1
-      const reply = replies[method]
-      return reply
-        ? { id: String(next), ok: true as const, result: reply(params) }
-        : {
-            id: String(next),
-            ok: false as const,
-            error: { code: 'method_not_found', message: method }
-          }
-    },
-    subscribe: (method: string, params: unknown, onData: (raw: unknown) => void) => {
-      calls.push({ method, params })
-      streams.push(onData)
-      return () => {}
-    },
-    getState: () => 'connected' as const,
-    getActivePath: () => 'relay' as const,
-    onStateChange: () => () => {}
-  }
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the adapter uses only these members.
-  return { client: port as unknown as RpcClient, calls, streams }
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))

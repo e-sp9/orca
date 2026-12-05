@@ -7,7 +7,13 @@ import {
   podPromptAnsweredLocally
 } from '../core/pod-ask-answer'
 import type { PodHostLink, PodTranscript } from '../core/pod-chat-model'
-import { DEMO_VISUAL, demoBots, type MockBot, type MockChat } from './mock-pod-chat-demo-data'
+import { demoBots, type MockBot, type MockChat } from './mock-pod-chat-demo-data'
+import {
+  DEMO_HOST_IMAGES,
+  DEMO_ITEM_CHATS,
+  DEMO_VISUAL,
+  demoItemAsks
+} from './mock-pod-chat-demo-extras'
 
 export type MockPodChatOptions = {
   now?: () => number
@@ -29,6 +35,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       }
     })
   const bots = demoBots(now())
+  const itemAsks = demoItemAsks(now())
   const listeners = new Map<string, Set<PodTranscriptListener>>()
   const uploads = new Map<string, string>()
   let nextId = 1
@@ -50,6 +57,19 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     return null
   }
 
+  /** What the host's bots.list would count: open chat prompts plus open item asks. */
+  const recount = (bot: MockBot): void => {
+    const prompts = bot.chats.flatMap((chat) =>
+      chat.messages.filter(
+        (message) =>
+          (message.kind === 'ask' || message.kind === 'approval') && message.state === 'pending'
+      )
+    )
+    const items = (itemAsks[bot.bot.id] ?? []).filter((ask) => ask.state === 'pending')
+    bot.bot = { ...bot.bot, needsYou: prompts.length + items.length }
+  }
+  bots.forEach(recount)
+
   const view = (chatId: string, chat: MockChat): PodTranscript => ({
     chatId,
     fence: 1,
@@ -64,17 +84,9 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       return
     }
     found.chat.thread = { ...found.chat.thread, lastActiveAt: now() }
+    recount(found.bot)
     found.bot.bot = {
       ...found.bot.bot,
-      needsYou: found.bot.chats.reduce(
-        (sum, chat) =>
-          sum +
-          chat.messages.filter(
-            (message) =>
-              (message.kind === 'ask' || message.kind === 'approval') && message.state === 'pending'
-          ).length,
-        0
-      ),
       working: found.bot.chats.some((chat) => chat.replying),
       lastActiveAt: now()
     }
@@ -145,6 +157,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       bot.chats.push({
         thread: {
           chatId,
+          itemsChatId: chatId,
           title: '新しいチャット',
           home: false,
           live: 'idle',
@@ -210,10 +223,38 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       )
       return { status: 'accepted' }
     },
+    async listItemAsks(botId, itemsChatId) {
+      return (itemAsks[botId] ?? []).filter(
+        (ask) =>
+          ask.state === 'pending' &&
+          (itemsChatId === null || DEMO_ITEM_CHATS[ask.itemUid] === itemsChatId)
+      )
+    },
     async answer(chatId, prompt, pick) {
       const build = podAnswerRequest(prompt, pick)
       if (!build.ok) {
         return { status: 'rejected', message: '選択内容を確認してください' }
+      }
+      if (prompt.kind === 'item-ask' && build.request.method === 'bots.items.owner.comment') {
+        const asks = Object.values(itemAsks).find((list) =>
+          list.some((ask) => ask.id === prompt.id)
+        )
+        const at = asks?.findIndex((ask) => ask.id === prompt.id) ?? -1
+        if (!asks || at === -1 || asks[at]?.state !== 'pending') {
+          return { status: 'rejected', message: 'この項目は回答前に変わりました' }
+        }
+        const answered = podPromptAnsweredLocally(prompt, pick)
+        if (answered.kind === 'item-ask') {
+          asks[at] = answered
+        }
+        const itemChat = DEMO_ITEM_CHATS[prompt.itemUid] ?? chatId
+        publish(itemChat)
+        const words = build.request.fields.text
+        streamReply(
+          itemChat,
+          `#${prompt.itemNumber} の回答「${words}」を受け取りました。この内容で進めます。`
+        )
+        return { status: 'accepted' }
       }
       const found = findChat(chatId)
       const index = found?.chat.messages.findIndex((message) => message.id === prompt.id) ?? -1
@@ -233,6 +274,12 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
             )
       streamReply(chatId, `「${picked?.label ?? '選択'}」で進めます。完了したら報告します。`)
       return { status: 'accepted' }
+    },
+    readImage(path) {
+      // A short wait, as a host read takes, so the bubble's loading state shows.
+      return new Promise((resolve) =>
+        schedule(() => resolve(DEMO_HOST_IMAGES[path] ?? uploads.get(path) ?? null), delay * 4)
+      )
     },
     async readVisual(_chatId, file) {
       return { kind: 'ready', html: DEMO_VISUAL(file.replace(/\.html$/, '')) }
