@@ -29,8 +29,8 @@ export type PodAskCardHandlers = {
   onOpenImage: (uri: string, name: string) => void
 }
 
-/** A Bot item's line above its questions: which item, its context, and the images its ask carries. */
-function ItemAskHead({
+/** A Bot item's context and the images its ask carries, above its questions. */
+function ItemAskBody({
   message,
   handlers
 }: {
@@ -39,10 +39,7 @@ function ItemAskHead({
 }) {
   const styles = usePodMessageStyles()
   return (
-    <View style={styles.itemHead}>
-      <Text numberOfLines={1} style={styles.itemTitle}>
-        Bot item #{message.itemNumber} · {message.itemTitle}
-      </Text>
+    <>
       {message.context ? <Text style={styles.itemContext}>{message.context}</Text> : null}
       {message.images.length > 0 ? (
         <View style={styles.itemImages}>
@@ -54,30 +51,35 @@ function ItemAskHead({
               previewUri={null}
               loadImage={handlers.loadImage}
               onOpen={handlers.onOpenImage}
-              width={150}
-              height={90}
+              width={168}
+              height={104}
             />
           ))}
         </View>
       ) : null}
-    </View>
+    </>
   )
 }
 
-function CardTag({ state, label }: { state: PodPromptMessage['state']; label?: string }) {
+/** The card's state on its top-right: orange while it waits on the owner, quiet grey once settled. */
+function StatusPill({ state, label }: { state: PodPromptMessage['state']; label?: string }) {
   const styles = usePodMessageStyles()
-  if (state === 'pending') {
-    return (
-      <View style={styles.tagRow}>
-        <View style={styles.tagDot} />
-        <Text style={styles.tagPending}>{label ?? '要確認'}</Text>
-      </View>
-    )
-  }
+  const theme = usePodTheme()
+  const pending = state === 'pending'
+  const color = pending ? theme.accent : theme.answeredText
+  const text = pending
+    ? (label ?? '要確認')
+    : state === 'answered'
+      ? (label ?? '回答済み')
+      : '取り消し'
   return (
-    <View style={styles.tagAnswered}>
-      <Text style={styles.tagAnsweredText}>
-        {state === 'answered' ? (label ?? '回答済み') : '取り消し'}
+    <View
+      style={[styles.statusPill, pending ? styles.statusPending : styles.statusDone]}
+      accessibilityLabel={text}
+    >
+      <View style={[styles.statusDot, { backgroundColor: color }]} />
+      <Text numberOfLines={1} style={[styles.statusText, { color }]}>
+        {text}
       </Text>
     </View>
   )
@@ -118,17 +120,22 @@ export function PodAskCard({
 
   return (
     <View style={styles.card} testID={`pod-ask-${message.id}`}>
-      <View style={styles.cardMeta}>
-        <CardTag state={message.state} />
+      <View style={styles.cardHead}>
         {message.kind === 'item-ask' ? (
-          <Text style={styles.cardRef}>#{message.itemNumber}</Text>
+          <Text numberOfLines={1} style={styles.cardHeadTitle}>
+            #{message.itemNumber} {message.itemTitle}
+          </Text>
         ) : null}
+        <StatusPill state={message.state} />
       </View>
-      {message.kind === 'item-ask' ? <ItemAskHead message={message} handlers={handlers} /> : null}
-      {message.questions.map((question) => {
+      {message.kind === 'item-ask' ? <ItemAskBody message={message} handlers={handlers} /> : null}
+      {message.questions.map((question, questionIndex) => {
         const chosen = pending ? (picks[question.id] ?? []) : (message.answered[question.id] ?? [])
         return (
-          <View key={question.id} style={styles.question}>
+          <View
+            key={question.id}
+            style={[styles.question, questionIndex > 0 && styles.questionGap]}
+          >
             {question.header ? <Text style={styles.cardHeader}>{question.header}</Text> : null}
             <Text style={styles.cardQuestion}>{question.question}</Text>
             <View style={styles.choices}>
@@ -139,10 +146,13 @@ export function PodAskCard({
                   <Pressable
                     key={option.id}
                     testID={`pod-choice-${message.id}-${podChoiceKey(index)}`}
+                    accessibilityRole={question.multiSelect ? 'checkbox' : 'radio'}
+                    accessibilityState={{ checked: picked, disabled: !pending }}
                     disabled={!pending}
                     onPress={() => toggle(question.id, option.id, question.multiSelect)}
-                    style={[
+                    style={({ pressed }) => [
                       styles.choice,
+                      pressed && styles.choicePressed,
                       picked && styles.choicePicked,
                       dimmed && styles.choiceDimmed
                     ]}
@@ -153,10 +163,16 @@ export function PodAskCard({
                       </Text>
                     </View>
                     <View style={styles.choiceBody}>
-                      <Text style={[styles.choiceLabel, picked && styles.choiceLabelPicked]}>
-                        {option.label}
-                        {option.recommended ? <Text style={styles.recommended}> 推奨</Text> : null}
-                      </Text>
+                      <View style={styles.choiceLine}>
+                        <Text style={[styles.choiceLabel, picked && styles.choiceLabelPicked]}>
+                          {option.label}
+                        </Text>
+                        {option.recommended ? (
+                          <View style={styles.recommended}>
+                            <Text style={styles.recommendedText}>推奨</Text>
+                          </View>
+                        ) : null}
+                      </View>
                       {option.description ? (
                         <Text style={styles.choiceDesc}>{option.description}</Text>
                       ) : null}
@@ -182,6 +198,7 @@ export function PodAskCard({
       {pending && (!oneTap || message.questions.some((question) => question.allowsFreeText)) ? (
         <Pressable
           testID={`pod-ask-submit-${message.id}`}
+          accessibilityRole="button"
           onPress={() => onAnswer(message, { optionIds: picks, freeText })}
           style={styles.primaryPill}
         >
@@ -216,16 +233,20 @@ export function PodApprovalCard({
 
   return (
     <View style={styles.card} testID={`pod-approval-${message.id}`}>
-      <View style={styles.cardMeta}>
-        <CardTag
+      <View style={styles.cardHead}>
+        <View style={styles.draftKind}>
+          <DocIcon color={theme.ink2} size={15} />
+          <Text style={styles.draftKindText}>承認ドラフト</Text>
+          {message.toolName ? (
+            <Text numberOfLines={1} style={styles.draftTool}>
+              {message.toolName}
+            </Text>
+          ) : null}
+        </View>
+        <StatusPill
           state={message.state}
           label={pending ? '承認待ち' : selected?.intent === 'deny' ? '差し戻し済み' : '承認済み'}
         />
-        {message.toolName ? <Text style={styles.cardRef}>{message.toolName}</Text> : null}
-      </View>
-      <View style={styles.draftHead}>
-        <DocIcon color={theme.ink2} size={15} />
-        <Text style={styles.draftHeadText}>承認ドラフト</Text>
       </View>
       <Text style={styles.draftTitle}>{message.title}</Text>
       {message.detail ? (
@@ -244,11 +265,16 @@ export function PodApprovalCard({
             style={styles.freeText}
           />
           <View style={styles.actionsRow}>
-            <Pressable onPress={() => setDeclining(false)} style={styles.secondaryPill}>
-              <Text style={styles.secondaryPillText}>やめる</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setDeclining(false)}
+              style={styles.textButton}
+            >
+              <Text style={styles.textButtonText}>やめる</Text>
             </Pressable>
             <Pressable
               testID={`pod-approval-decline-send-${message.id}`}
+              accessibilityRole="button"
               onPress={() => deny && decide(deny.id, feedback)}
               style={styles.primaryPill}
             >
@@ -262,6 +288,7 @@ export function PodApprovalCard({
           {others.map((option) => (
             <Pressable
               key={option.id}
+              accessibilityRole="button"
               onPress={() => decide(option.id)}
               style={styles.secondaryPill}
             >
@@ -271,15 +298,17 @@ export function PodApprovalCard({
           {deny ? (
             <Pressable
               testID={`pod-approval-deny-${message.id}`}
+              accessibilityRole="button"
               onPress={() => (message.declineTakesFeedback ? setDeclining(true) : decide(deny.id))}
-              style={styles.secondaryPill}
+              style={styles.textButton}
             >
-              <Text style={styles.secondaryPillText}>{deny.label}</Text>
+              <Text style={styles.textButtonText}>{deny.label}</Text>
             </Pressable>
           ) : null}
           {allow ? (
             <Pressable
               testID={`pod-approval-allow-${message.id}`}
+              accessibilityRole="button"
               onPress={() => decide(allow.id)}
               style={styles.primaryPill}
             >

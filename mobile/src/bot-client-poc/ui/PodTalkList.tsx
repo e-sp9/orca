@@ -1,5 +1,6 @@
-// The talk list: search and ＋ as floating circles, three pinned bots large, the 要確認 filter, a
-// compact list, and the host this phone talks to at the bottom. No bottom tab bar.
+// The talk list: the すべて / 要確認 filter beside search and ＋ as floating circles, three pinned bots
+// large, a compact list, and the host this phone talks to at the bottom. No title bar, no bottom tab
+// bar: white on a phone, a soft grey sidebar beside an open chat.
 import { useMemo } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { PodBot, PodGlyph, PodHostLink } from '../core/pod-chat-model'
@@ -11,9 +12,12 @@ import {
 } from '../core/pod-bot-list'
 import { PodBotGlyph } from './PodBotGlyph'
 import { PlusIcon, SearchIcon } from './PodIcons'
-import { podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
+import { POD_TOUCH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
 
 export type PodTalkListProps = {
+  /** Beside an open chat (two panes): the list takes the sidebar's grey. */
+  wide: boolean
+  bottomInset: number
   bots: PodBot[]
   glyphOf: (bot: PodBot) => PodGlyph
   pinned: PodBot[]
@@ -43,7 +47,8 @@ const PATH_LABEL: Record<PodHostLink['path'], string> = {
 
 export function PodTalkList(props: PodTalkListProps) {
   const theme = usePodTheme()
-  const styles = useMemo(() => createStyles(theme), [theme])
+  const canvas = props.wide ? theme.sidebar : theme.bg
+  const styles = useMemo(() => createStyles(theme, canvas), [theme, canvas])
   const needsTotal = podNeedsYouTotal(props.bots)
   const listed = podListedBots(props.bots, {
     filter: props.filter,
@@ -57,11 +62,38 @@ export function PodTalkList(props: PodTalkListProps) {
       : props.host.state === 'connecting'
         ? theme.accent
         : theme.ink3
+  const needsActive = props.filter === 'needs-you'
 
   return (
     <View style={styles.pane} testID="pod-talk-list">
       <View style={styles.top}>
-        <Text style={styles.brand}>Bots</Text>
+        <View style={styles.filterRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: props.filter === 'all' }}
+            hitSlop={6}
+            onPress={() => props.onFilter('all')}
+            style={[styles.chip, props.filter === 'all' && styles.chipActive]}
+          >
+            <Text style={[styles.chipText, props.filter === 'all' && styles.chipTextActive]}>
+              すべて
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="pod-filter-needs-you"
+            accessibilityRole="button"
+            accessibilityState={{ selected: needsActive }}
+            accessibilityLabel={`要確認 ${needsTotal} 件`}
+            hitSlop={6}
+            onPress={() => props.onFilter('needs-you')}
+            style={[styles.chip, needsActive && styles.chipActive]}
+          >
+            {needsTotal > 0 ? <View style={styles.chipDot} /> : null}
+            <Text style={[styles.chipText, needsActive && styles.chipTextActive]}>
+              要確認 {needsTotal}
+            </Text>
+          </Pressable>
+        </View>
         <View style={styles.topActions}>
           <Pressable
             accessibilityRole="button"
@@ -69,15 +101,15 @@ export function PodTalkList(props: PodTalkListProps) {
             onPress={props.onToggleSearch}
             style={[styles.circle, podFloatShadow(theme)]}
           >
-            <SearchIcon color={theme.ink} />
+            <SearchIcon color={theme.ink} size={18} />
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="新規スレッド"
+            accessibilityLabel="新しいチャット"
             onPress={props.onNewThread}
             style={[styles.circle, podFloatShadow(theme)]}
           >
-            <PlusIcon color={theme.ink} />
+            <PlusIcon color={theme.ink} size={19} />
           </Pressable>
         </View>
       </View>
@@ -88,15 +120,19 @@ export function PodTalkList(props: PodTalkListProps) {
             autoFocus
             value={props.query}
             onChangeText={props.onQuery}
-            placeholder="Bot や会話を検索..."
+            placeholder="Bot や会話を検索"
             placeholderTextColor={theme.ink3}
             style={styles.search}
           />
         </View>
       ) : null}
 
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-        {showPinned ? (
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
+        {showPinned && props.pinned.length > 0 ? (
           <View style={styles.pinnedGrid}>
             {props.pinned.map((bot) => {
               const selected = bot.id === props.selectedBotId
@@ -104,16 +140,23 @@ export function PodTalkList(props: PodTalkListProps) {
                 <Pressable
                   key={bot.id}
                   testID={`pod-pinned-${bot.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    bot.needsYou > 0 ? `${bot.name}（要確認 ${bot.needsYou} 件）` : bot.name
+                  }
                   onPress={() => props.onSelectBot(bot.id)}
                   onLongPress={() => props.onTogglePin(bot.id)}
-                  style={[styles.pinnedItem, selected && styles.pinnedSelected]}
+                  style={({ pressed }) => [
+                    styles.pinnedItem,
+                    (selected || pressed) && styles.pinnedSelected
+                  ]}
                 >
                   <PodBotGlyph
                     glyph={props.glyphOf(bot)}
-                    size={54}
+                    size={56}
                     badge={bot.needsYou}
                     working={bot.working}
-                    ringColor={theme.sidebar}
+                    ringColor={selected ? theme.surfaceHover : canvas}
                   />
                   <Text
                     numberOfLines={1}
@@ -127,36 +170,13 @@ export function PodTalkList(props: PodTalkListProps) {
           </View>
         ) : null}
 
-        <View style={styles.filterRow}>
-          <Pressable
-            onPress={() => props.onFilter('all')}
-            style={[styles.chip, props.filter === 'all' && styles.chipActive]}
-          >
-            <Text style={[styles.chipText, props.filter === 'all' && styles.chipTextActive]}>
-              すべて
-            </Text>
-          </Pressable>
-          <Pressable
-            testID="pod-filter-needs-you"
-            onPress={() => props.onFilter('needs-you')}
-            style={[styles.chip, props.filter === 'needs-you' && styles.chipActive]}
-          >
-            <View style={styles.chipDot} />
-            <Text style={[styles.chipText, props.filter === 'needs-you' && styles.chipTextActive]}>
-              要確認 {needsTotal}
-            </Text>
-          </Pressable>
-        </View>
-
         {props.error ? <Text style={styles.notice}>{props.error}</Text> : null}
         {props.loading && props.bots.length === 0 ? (
           <Text style={styles.notice}>読み込み中…</Text>
         ) : null}
         {!props.loading && listed.length === 0 ? (
           <Text style={styles.notice}>
-            {props.filter === 'needs-you'
-              ? '要確認の項目はありません'
-              : '該当する Bot はありません'}
+            {needsActive ? '要確認の項目はありません' : '該当する Bot はありません'}
           </Text>
         ) : null}
 
@@ -166,22 +186,28 @@ export function PodTalkList(props: PodTalkListProps) {
             <Pressable
               key={bot.id}
               testID={`pod-bot-row-${bot.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={
+                bot.needsYou > 0 ? `${bot.name}（要確認 ${bot.needsYou} 件）` : bot.name
+              }
               onPress={() => props.onSelectBot(bot.id)}
               onLongPress={() => props.onTogglePin(bot.id)}
-              style={[styles.row, selected && styles.rowSelected]}
+              style={({ pressed }) => [styles.row, (selected || pressed) && styles.rowSelected]}
             >
               <PodBotGlyph
                 glyph={props.glyphOf(bot)}
-                size={40}
+                size={props.wide ? 40 : 44}
                 working={bot.working}
-                ringColor={selected ? theme.surfaceSoft : theme.sidebar}
+                ringColor={selected ? theme.surfaceHover : canvas}
               />
               <View style={styles.rowBody}>
                 <View style={styles.rowTop}>
                   <Text numberOfLines={1} style={styles.rowName}>
                     {bot.name}
                   </Text>
-                  <Text style={styles.rowTime}>{podRelativeTime(bot.lastActiveAt, props.now)}</Text>
+                  <Text numberOfLines={1} style={styles.rowTime}>
+                    {podRelativeTime(bot.lastActiveAt, props.now)}
+                  </Text>
                 </View>
                 <View style={styles.rowTop}>
                   <Text numberOfLines={1} style={styles.rowPreview}>
@@ -199,7 +225,13 @@ export function PodTalkList(props: PodTalkListProps) {
         })}
       </ScrollView>
 
-      <Pressable testID="pod-host-row" onPress={props.onOpenHost} style={styles.footer}>
+      <Pressable
+        testID="pod-host-row"
+        accessibilityRole="button"
+        accessibilityLabel={`接続先 ${props.host.name}`}
+        onPress={props.onOpenHost}
+        style={[styles.footer, { paddingBottom: 10 + props.bottomInset }]}
+      >
         <View style={styles.hostChip}>
           <View style={[styles.hostDot, { backgroundColor: hostDot }]} />
           <Text numberOfLines={1} style={styles.hostLabel}>
@@ -214,116 +246,122 @@ export function PodTalkList(props: PodTalkListProps) {
   )
 }
 
-function createStyles(theme: PodTheme) {
+function createStyles(theme: PodTheme, canvas: string) {
   return StyleSheet.create({
-    pane: { flex: 1, backgroundColor: theme.sidebar },
+    pane: { flex: 1, backgroundColor: canvas },
     top: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 16,
-      paddingTop: 10,
-      paddingBottom: 8
+      gap: 8,
+      paddingLeft: 16,
+      paddingRight: 12,
+      paddingTop: 8,
+      paddingBottom: 6
     },
-    brand: { fontSize: 22, fontWeight: '700', letterSpacing: -0.4, color: theme.ink },
     topActions: { flexDirection: 'row', gap: 8 },
     circle: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      backgroundColor: theme.glass,
+      width: POD_TOUCH,
+      height: POD_TOUCH,
+      borderRadius: POD_TOUCH / 2,
       alignItems: 'center',
       justifyContent: 'center'
     },
-    searchWrap: { paddingHorizontal: 14, paddingBottom: 8 },
+    searchWrap: { paddingHorizontal: 14, paddingTop: 4, paddingBottom: 6 },
     search: {
-      height: 38,
-      borderRadius: 19,
-      paddingHorizontal: 14,
+      height: POD_TOUCH,
+      borderRadius: POD_TOUCH / 2,
+      paddingHorizontal: 16,
       backgroundColor: theme.surfaceSoft,
       color: theme.ink,
-      fontSize: 14
+      fontSize: 15
     },
     scroll: { flex: 1 },
     scrollContent: { paddingBottom: 12 },
     pinnedGrid: {
       flexDirection: 'row',
-      gap: 8,
-      paddingHorizontal: 14,
-      paddingTop: 6,
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingTop: 8,
       paddingBottom: 10
     },
     pinnedItem: {
       flex: 1,
+      minWidth: 0,
       alignItems: 'center',
-      gap: 6,
-      paddingTop: 8,
-      paddingBottom: 7,
+      gap: 7,
+      paddingTop: 10,
+      paddingBottom: 9,
       paddingHorizontal: 4,
-      borderRadius: 16
+      borderRadius: 18
     },
-    pinnedSelected: { backgroundColor: theme.surfaceSoft },
-    pinnedName: { fontSize: 11, fontWeight: '500', color: theme.ink2, maxWidth: '100%' },
+    pinnedSelected: { backgroundColor: theme.surfaceHover },
+    pinnedName: { fontSize: 12, fontWeight: '500', color: theme.ink2, maxWidth: '100%' },
     pinnedNameSelected: { color: theme.ink, fontWeight: '600' },
-    filterRow: { flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingBottom: 8 },
+    filterRow: { flexDirection: 'row', gap: 6, flexShrink: 1 },
     chip: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 5,
+      gap: 6,
+      height: 32,
       borderWidth: 1,
-      borderColor: theme.border,
-      borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 4
+      borderColor: theme.borderStrong,
+      borderRadius: 16,
+      paddingHorizontal: 12
     },
     chipActive: { backgroundColor: theme.pillButton, borderColor: theme.pillButton },
-    chipText: { fontSize: 11, fontWeight: '500', color: theme.ink2 },
+    chipText: { fontSize: 12.5, fontWeight: '500', color: theme.ink2 },
     chipTextActive: { color: theme.pillButtonText, fontWeight: '600' },
     chipDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.accent },
-    notice: { color: theme.ink3, fontSize: 12, paddingHorizontal: 18, paddingVertical: 8 },
+    notice: { color: theme.ink3, fontSize: 13, paddingHorizontal: 20, paddingVertical: 10 },
     row: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 11,
+      gap: 12,
+      minHeight: 64,
       marginHorizontal: 6,
       paddingHorizontal: 10,
-      paddingVertical: 9,
-      borderRadius: 14
+      paddingVertical: 10,
+      borderRadius: 16
     },
-    rowSelected: { backgroundColor: theme.surfaceSoft },
-    rowBody: { flex: 1, minWidth: 0, gap: 2 },
+    rowSelected: { backgroundColor: theme.surfaceHover },
+    rowBody: { flex: 1, minWidth: 0, gap: 3 },
     rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-    rowName: { flex: 1, fontSize: 14, fontWeight: '600', color: theme.ink },
-    rowTime: { fontSize: 11, color: theme.ink3 },
-    rowPreview: { flex: 1, fontSize: 12.5, color: theme.ink2 },
+    rowName: { flex: 1, fontSize: 15.5, fontWeight: '600', color: theme.ink, letterSpacing: -0.1 },
+    rowTime: { flexShrink: 0, fontSize: 12, color: theme.ink3, fontVariant: ['tabular-nums'] },
+    rowPreview: { flex: 1, fontSize: 13.5, color: theme.ink2 },
     needsBadge: {
+      flexShrink: 0,
+      minWidth: 20,
+      height: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
       backgroundColor: theme.accent,
-      borderRadius: 999,
-      paddingHorizontal: 6,
-      paddingVertical: 1
+      borderRadius: 10,
+      paddingHorizontal: 6
     },
-    needsBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
+    needsBadgeText: { color: theme.onAccent, fontSize: 11, fontWeight: '700' },
     footer: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 8,
-      borderTopWidth: 1,
+      minHeight: 52,
+      borderTopWidth: StyleSheet.hairlineWidth * 2,
       borderTopColor: theme.border,
-      paddingHorizontal: 14,
-      paddingTop: 9,
-      paddingBottom: 12,
-      backgroundColor: theme.sidebar
+      paddingHorizontal: 16,
+      paddingTop: 10,
+      backgroundColor: canvas
     },
     hostChip: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 },
     hostDot: { width: 8, height: 8, borderRadius: 4 },
-    hostLabel: { fontSize: 12, fontWeight: '500', color: theme.ink2, flexShrink: 1 },
+    hostLabel: { fontSize: 13, fontWeight: '500', color: theme.ink2, flexShrink: 1 },
     hostMode: {
       backgroundColor: theme.badgeBg,
       borderRadius: 999,
-      paddingHorizontal: 7,
+      paddingHorizontal: 8,
       paddingVertical: 2
     },
-    hostModeText: { fontSize: 10.5, color: theme.ink3 }
+    hostModeText: { fontSize: 11, color: theme.ink2 }
   })
 }

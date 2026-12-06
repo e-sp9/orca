@@ -2,7 +2,7 @@
 // (rpc-pod-chat) or the in-memory demo (mock-pod-chat). Narrow screens show one pane at a time;
 // from POD_TWO_PANE_MIN_WIDTH (an unfolded Fold) the list and the chat sit side by side.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { StyleSheet, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot, PodImageDraft, PodVisualMessage, PodVisualRead } from '../core/pod-chat-model'
 import {
@@ -16,6 +16,7 @@ import { podShownMessages } from '../core/pod-shown-messages'
 import { PodChatPane } from './PodChatPane'
 import { PodChatSheets, type PodChatSheet } from './PodChatSheets'
 import { PodPairingWelcome } from './PodPairingWelcome'
+import { PodStatusBar } from './PodStatusBar'
 import { PodTalkList } from './PodTalkList'
 import {
   POD_LIST_PANE_WIDTH,
@@ -42,6 +43,7 @@ export type PodChatAppProps = {
   onPairPaste: () => void
   /** Picks screenshots or photos; absent where the platform has no picker wired. */
   pickImages?: () => Promise<PodImageDraft[]>
+  /** A fixed starting theme (previews); without it PodChat follows the system's Light / Dark. */
   initialThemeMode?: PodThemeMode
   initialBotId?: string
   initialView?: 'list' | 'chat'
@@ -53,12 +55,16 @@ export type PodChatAppProps = {
 }
 
 export function PodChatApp(props: PodChatAppProps) {
-  const [mode, setMode] = useState<PodThemeMode>(props.initialThemeMode ?? 'light')
+  const system = useColorScheme()
+  // The system's appearance until the menu picks one for PodChat.
+  const [picked, setMode] = useState<PodThemeMode | null>(props.initialThemeMode ?? null)
+  const mode: PodThemeMode = picked ?? (system === 'dark' ? 'dark' : 'light')
   const theme = podTheme(mode)
   const insets = props.insets ?? { top: 0, bottom: 0 }
   return (
     <PodThemeContext.Provider value={theme}>
       <View style={[styles.root, { backgroundColor: theme.bg }]}>
+        <PodStatusBar mode={mode} />
         {props.facade ? (
           <PodChatShell
             {...props}
@@ -231,6 +237,8 @@ function PodChatShell(
 
   const list = (
     <PodTalkList
+      wide={wide}
+      bottomInset={props.insets.bottom}
       bots={bots}
       glyphOf={glyphOf}
       pinned={pinned}
@@ -266,6 +274,7 @@ function PodChatShell(
       transcript={shownTranscript}
       error={transcriptError}
       wide={wide}
+      now={now}
       topInset={props.insets.top}
       bottomInset={props.insets.bottom}
       draftText={actions.draft.text}
@@ -293,11 +302,22 @@ function PodChatShell(
 
   return (
     <View
-      style={[styles.root, { paddingTop: wide || mobileView === 'list' ? props.insets.top : 0 }]}
+      style={[styles.root, { paddingTop: !wide && mobileView === 'list' ? props.insets.top : 0 }]}
     >
       {wide ? (
         <View style={styles.twoPane}>
-          <View style={[styles.listPane, { borderRightColor: theme.border }]}>{list}</View>
+          <View
+            style={[
+              styles.listPane,
+              {
+                borderRightColor: theme.border,
+                backgroundColor: theme.sidebar,
+                paddingTop: props.insets.top
+              }
+            ]}
+          >
+            {list}
+          </View>
           <View style={styles.chatPane}>{chat}</View>
         </View>
       ) : mobileView === 'list' ? (
@@ -310,11 +330,13 @@ function PodChatShell(
         <PodChatSheets
           sheet={sheet}
           bot={bot}
+          chatId={chatId}
           botPinned={bot ? pinnedIds.includes(bot.id) : false}
           threads={threads}
           host={host}
           mode={props.mode}
           now={now}
+          bottomInset={props.insets.bottom}
           onClose={() => setSheet(null)}
           onPickThread={(picked) => {
             if (bot) {
@@ -343,10 +365,15 @@ function PodChatShell(
         />
       ) : null}
       {toast ? (
-        <View pointerEvents="none" style={[styles.toastWrap, { bottom: 92 + props.insets.bottom }]}>
-          <Pressable style={[styles.toast, { backgroundColor: theme.pillButton }]}>
-            <Text style={[styles.toastText, { color: theme.pillButtonText }]}>{toast}</Text>
-          </Pressable>
+        <View pointerEvents="none" style={[styles.toastWrap, { bottom: 96 + props.insets.bottom }]}>
+          <View style={[styles.toast, { backgroundColor: theme.pillButton }]}>
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.toastText, { color: theme.pillButtonText }]}
+            >
+              {toast}
+            </Text>
+          </View>
         </View>
       ) : null}
     </View>
@@ -356,9 +383,9 @@ function PodChatShell(
 const styles = StyleSheet.create({
   root: { flex: 1 },
   twoPane: { flex: 1, flexDirection: 'row' },
-  listPane: { width: POD_LIST_PANE_WIDTH, borderRightWidth: 1 },
+  listPane: { width: POD_LIST_PANE_WIDTH, borderRightWidth: StyleSheet.hairlineWidth * 2 },
   chatPane: { flex: 1 },
   toastWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 50 },
-  toast: { borderRadius: 999, paddingHorizontal: 16, paddingVertical: 9, maxWidth: '86%' },
-  toastText: { fontSize: 12.5, fontWeight: '500' }
+  toast: { borderRadius: 999, paddingHorizontal: 18, paddingVertical: 11, maxWidth: '86%' },
+  toastText: { fontSize: 13.5, fontWeight: '500', textAlign: 'center' }
 })

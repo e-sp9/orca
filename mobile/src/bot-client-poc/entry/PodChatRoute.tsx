@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { loadHosts } from '../../host-catalog/host-store'
 import type { HostProfile } from '../../host-catalog/host-profile'
@@ -19,6 +19,9 @@ import type { PodImageDraft } from '../core/pod-chat-model'
 import { PodChatApp } from '../ui/PodChatApp'
 
 let picked = 0
+
+// PodChat draws its own floating chrome, so the official stack's title bar stays hidden here.
+const NO_HEADER = { headerShown: false } as const
 
 export function PodChatRoute() {
   const router = useRouter()
@@ -95,17 +98,21 @@ export function PodChatRoute() {
   if (!demo && (hosts === null || (host !== null && rpc === null))) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <Stack.Screen options={NO_HEADER} />
         <ActivityIndicator />
       </View>
     )
   }
   return (
-    <PodChatApp
-      facade={facade}
-      onPairScan={pairScan}
-      onPairPaste={pairPaste}
-      pickImages={pickImages}
-      insets={{ top: insets.top, bottom: insets.bottom }}
-    />
+    <>
+      <Stack.Screen options={NO_HEADER} />
+      <PodChatApp
+        facade={facade}
+        onPairScan={pairScan}
+        onPairPaste={pairPaste}
+        pickImages={pickImages}
+        insets={{ top: insets.top, bottom: insets.bottom }}
+      />
+    </>
   )
 }

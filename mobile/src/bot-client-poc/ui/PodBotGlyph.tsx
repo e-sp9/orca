@@ -3,10 +3,10 @@
 import { Text, View } from 'react-native'
 import Svg, { Circle, Path, Rect } from 'react-native-svg'
 import type { PodGlyph } from '../core/pod-chat-model'
+import { podGlyphColors } from '../core/pod-glyph-contrast'
+import { usePodTheme } from './pod-theme'
 
-function Shape({ glyph }: { glyph: PodGlyph }) {
-  const fill = glyph.color
-  const mark = '#FFFFFF'
+function Shape({ glyph, fill, mark }: { glyph: PodGlyph; fill: string; mark: string }) {
   switch (glyph.shape) {
     case 'diamond':
       return (
@@ -107,31 +107,36 @@ export function PodBotGlyph({
   /** Needs you count on the glyph's corner. */
   badge?: number
   working?: boolean
+  /** The colour right behind the glyph: its badge rings cut out of it, and a glyph too close to
+   *  it (black in Dark) flips to the canvas's ink. */
   ringColor: string
 }) {
+  const theme = usePodTheme()
+  const { fill, mark } = podGlyphColors(glyph.color, ringColor)
+  const badgeSize = size >= 48 ? 19 : 17
   return (
     <View style={{ width: size, height: size }}>
       <Svg width={size} height={size} viewBox="0 0 40 40">
-        <Shape glyph={glyph} />
+        <Shape glyph={glyph} fill={fill} mark={mark} />
       </Svg>
       {badge !== undefined && badge > 0 ? (
         <View
           style={{
             position: 'absolute',
-            top: -2,
-            right: -4,
-            minWidth: 17,
-            height: 17,
-            borderRadius: 9,
+            top: -3,
+            right: -5,
+            minWidth: badgeSize,
+            height: badgeSize,
+            borderRadius: badgeSize / 2,
             paddingHorizontal: 4,
-            backgroundColor: '#E86F1C',
+            backgroundColor: theme.accent,
             borderWidth: 2,
             borderColor: ringColor,
             alignItems: 'center',
             justifyContent: 'center'
           }}
         >
-          <BadgeText count={badge} />
+          <BadgeText count={badge} color={theme.onAccent} />
         </View>
       ) : null}
       {working ? (
@@ -140,10 +145,10 @@ export function PodBotGlyph({
             position: 'absolute',
             bottom: 0,
             right: 0,
-            width: 11,
-            height: 11,
+            width: 12,
+            height: 12,
             borderRadius: 6,
-            backgroundColor: '#16A34A',
+            backgroundColor: theme.online,
             borderWidth: 2,
             borderColor: ringColor
           }}
@@ -153,9 +158,12 @@ export function PodBotGlyph({
   )
 }
 
-function BadgeText({ count }: { count: number }) {
+function BadgeText({ count, color }: { count: number; color: string }) {
   return (
-    <Text style={{ color: '#FFFFFF', fontSize: 9.5, fontWeight: '700', lineHeight: 12 }}>
+    <Text
+      allowFontScaling={false}
+      style={{ color, fontSize: 10, fontWeight: '700', lineHeight: 13, includeFontPadding: false }}
+    >
       {count > 99 ? '99+' : String(count)}
     </Text>
   )

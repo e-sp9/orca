@@ -40,9 +40,9 @@ export async function readPodItemAsks(
   if (read.kind !== 'read') {
     throw new Error(read.message || 'Bot の項目を読めませんでした')
   }
-  const waiting = read.value.items
-    .filter((item) => botItemGroupOf(item, null, now) === 'needs_you')
-    .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt)
+  const waiting = read.value.items.filter((item) => botItemGroupOf(item, null, now) === 'needs_you')
+  // Sorts the filtered copy in place: Hermes (the app's engine) has no Array#toSorted.
+  waiting.sort((a, b) => b.lastActivityAt - a.lastActivityAt)
   const asks = await Promise.all(
     waiting.map(async (item, index): Promise<PodItemAskMessage | null> => {
       if (index < RPC_POD_ITEM_DETAIL_READS) {

@@ -16,8 +16,8 @@ export function PodHostImage({
   previewUri,
   loadImage,
   onOpen,
-  width = 220,
-  height = 140,
+  width = 240,
+  height = 150,
   testID
 }: {
   path: string | null
@@ -67,9 +67,9 @@ export function PodHostImage({
   const box = {
     width,
     height,
-    borderRadius: 14,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: theme.border,
+    borderColor: theme.borderStrong,
     backgroundColor: theme.surfaceSoft
   }
   if (state.kind === 'ready') {
@@ -88,7 +88,7 @@ export function PodHostImage({
   return (
     <View testID={testID ? `${testID}-${state.kind}` : undefined} style={[box, styles.placeholder]}>
       <ImageIcon color={theme.ink3} />
-      <Text numberOfLines={1} style={[styles.name, { color: theme.ink2 }]}>
+      <Text numberOfLines={1} ellipsizeMode="middle" style={[styles.name, { color: theme.ink2 }]}>
         {name}
       </Text>
       <Text style={[styles.note, { color: theme.ink3 }]}>
@@ -101,6 +101,6 @@ export function PodHostImage({
 const styles = StyleSheet.create({
   clip: { overflow: 'hidden' },
   placeholder: { alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 12 },
-  name: { fontSize: 12, maxWidth: '100%' },
-  note: { fontSize: 11 }
+  name: { fontSize: 12.5, maxWidth: '100%' },
+  note: { fontSize: 11.5 }
 })

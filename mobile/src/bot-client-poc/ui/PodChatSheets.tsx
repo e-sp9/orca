@@ -24,11 +24,14 @@ export type PodChatSheet =
 export function PodChatSheets(props: {
   sheet: PodChatSheet
   bot: PodBot | null
+  /** The chat open now, marked in the chat list. */
+  chatId: string | null
   botPinned: boolean
   threads: readonly PodThread[]
   host: PodHostLink
   mode: PodThemeMode
   now: number
+  bottomInset: number
   onClose: () => void
   onPickThread: (chatId: string) => void
   onNewThread: () => void
@@ -38,13 +41,14 @@ export function PodChatSheets(props: {
   onRepair: () => void
 }) {
   const theme = usePodTheme()
-  const { sheet, bot, threads, host, now } = props
+  const { sheet, bot, threads, host, now, bottomInset } = props
   return (
     <>
       {sheet.kind === 'threads' && bot ? (
         <PodSheet
           title={`${bot.name} のチャット`}
           onClose={props.onClose}
+          bottomInset={bottomInset}
           testID="pod-sheet-threads"
         >
           {threads.map((each) => (
@@ -53,6 +57,8 @@ export function PodChatSheets(props: {
               testID={`pod-thread-${each.chatId}`}
               label={each.home ? 'Home' : each.title}
               detail={each.preview}
+              current={each.chatId === props.chatId}
+              trailingAccent={each.live === 'needs-you'}
               trailing={
                 each.live === 'needs-you'
                   ? '要確認'
@@ -64,7 +70,7 @@ export function PodChatSheets(props: {
             />
           ))}
           <PodSheetRow
-            label="＋ 新しいチャット"
+            label="新しいチャットを始める"
             onPress={props.onNewThread}
             testID="pod-thread-new"
           />
@@ -72,7 +78,12 @@ export function PodChatSheets(props: {
       ) : null}
 
       {sheet.kind === 'menu' ? (
-        <PodSheet title="メニュー" onClose={props.onClose} testID="pod-sheet-menu">
+        <PodSheet
+          title="メニュー"
+          onClose={props.onClose}
+          bottomInset={bottomInset}
+          testID="pod-sheet-menu"
+        >
           <PodSheetRow
             label={props.mode === 'light' ? 'ダークモードにする' : 'ライトモードにする'}
             onPress={props.onToggleMode}
@@ -91,7 +102,12 @@ export function PodChatSheets(props: {
       ) : null}
 
       {sheet.kind === 'host' ? (
-        <PodSheet title="接続先" onClose={props.onClose} testID="pod-sheet-host">
+        <PodSheet
+          title="接続先"
+          onClose={props.onClose}
+          bottomInset={bottomInset}
+          testID="pod-sheet-host"
+        >
           <PodSheetRow label={host.name} detail={`ホスト ID: ${host.hostId}`} />
           <PodSheetRow
             label="接続経路"
@@ -120,7 +136,7 @@ export function PodChatSheets(props: {
       ) : null}
 
       {sheet.kind === 'attach' ? (
-        <PodSheet title="添付" onClose={props.onClose}>
+        <PodSheet title="添付" onClose={props.onClose} bottomInset={bottomInset}>
           <PodSheetRow
             label="この環境では写真ピッカーが未接続です"
             detail="アプリ版では端末の写真・スクショを選べます"
@@ -133,6 +149,7 @@ export function PodChatSheets(props: {
           full
           title={sheet.visual.title ?? sheet.visual.file}
           onClose={props.onClose}
+          bottomInset={bottomInset}
           testID="pod-sheet-visual"
         >
           {sheet.read === null ? (
@@ -150,7 +167,13 @@ export function PodChatSheets(props: {
       ) : null}
 
       {sheet.kind === 'image' ? (
-        <PodSheet full title={sheet.name} onClose={props.onClose} testID="pod-sheet-image">
+        <PodSheet
+          full
+          title={sheet.name}
+          onClose={props.onClose}
+          bottomInset={bottomInset}
+          testID="pod-sheet-image"
+        >
           <Image source={{ uri: sheet.uri }} style={styles.image} resizeMode="contain" />
         </PodSheet>
       ) : null}

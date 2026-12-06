@@ -1,6 +1,7 @@
 // The demo host's documents, host-side images and Bot item asks. Generic on purpose.
 import type { PodItemAskMessage } from '../core/pod-chat-model'
 import { podItemAskMessage } from '../core/pod-item-ask'
+import type { MockBot } from './mock-pod-chat-demo-data'
 
 // Base64 (ASCII-only drawings), which every Image implementation decodes.
 function svgDataUri(svg: string): string {
@@ -83,3 +84,50 @@ td,th{border-bottom:1px solid #eee;padding:6px 4px;text-align:left}</style></hea
 <div class="bar" style="height:55%;background:#e86f1c"></div></div><div class="labels"><span>A</span><span>B</span><span>C</span><span>D</span></div>
 <table><tr><th>項目</th><th>状態</th></tr><tr><td>テスト</td><td>完了</td></tr><tr><td>文面</td><td>確認待ち</td></tr></table>
 </body></html>`
+
+/** A bot with a very long name and preview: rows, the pill and the composer must truncate, not overflow. */
+export function demoLongNameBot(now: number): MockBot {
+  const at = now - 60 * 60_000
+  const said =
+    '来期のクラウド契約について、3 社の見積もりと過去 12 か月の利用実績を突き合わせた比較表を作成しました。'
+  return {
+    bot: {
+      id: 'vendor',
+      name: 'Quarterly Infrastructure Cost Review and Vendor Negotiation Assistant',
+      homeChatId: 'vendor:home',
+      needsYou: 0,
+      working: false,
+      paused: false,
+      preview: said,
+      lastActiveAt: at,
+      avatarColor: '#52525b',
+      workspaceId: 'ws-vendor',
+      createdAt: null
+    },
+    chats: [
+      {
+        thread: {
+          chatId: 'vendor:home',
+          itemsChatId: 'vendor:home',
+          title: 'Home',
+          home: true,
+          live: 'idle',
+          lastActiveAt: at,
+          preview: said,
+          closed: false
+        },
+        replying: false,
+        messages: [
+          {
+            kind: 'text',
+            id: 'v1',
+            role: 'assistant',
+            text: `${said}長期契約の割引条件（https://example.com/very/long/path/to/the/pricing/terms/2027/annual-commitment）も含めています。`,
+            at,
+            streaming: false
+          }
+        ]
+      }
+    ]
+  }
+}

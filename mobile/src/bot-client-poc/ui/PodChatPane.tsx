@@ -1,16 +1,16 @@
-// One conversation: a floating back circle and white bot pill (tap to switch chats) over the
-// messages, and at the bottom a separate ＋ circle beside the white-pill composer (mic / send ↑).
-import { useMemo, useRef } from 'react'
+// One conversation: a floating back circle and bot pill (tap to switch chats) over the messages, and
+// the composer at the bottom. Messages fade out under both instead of colliding with them, and the
+// composer rides up with the soft keyboard.
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Image,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ScrollViewInstance
 } from 'react-native'
 import type {
@@ -20,10 +20,20 @@ import type {
   PodThread,
   PodTranscript
 } from '../core/pod-chat-model'
+import { podTimeline } from '../core/pod-timeline'
 import { PodBotGlyph } from './PodBotGlyph'
-import { ArrowUpIcon, BackIcon, CloseIcon, MicIcon, MoreIcon, PlusIcon } from './PodIcons'
-import { PodMessageView, PodTypingBubble, type PodMessageHandlers } from './PodMessageViews'
-import { podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
+import { PodFade } from './PodFade'
+import { PodComposer } from './PodComposer'
+import { BackIcon, ChevronDownIcon, MoreIcon } from './PodIcons'
+import { PodTimelineView, PodTypingBubble, type PodMessageHandlers } from './PodMessageViews'
+import {
+  POD_CHAT_MAX_WIDTH,
+  POD_TOUCH,
+  podFloatShadow,
+  usePodTheme,
+  type PodTheme
+} from './pod-theme'
+import { usePodKeyboardHeight } from './use-pod-keyboard'
 
 export type PodChatPaneProps = {
   bot: PodBot | null
@@ -32,6 +42,7 @@ export type PodChatPaneProps = {
   transcript: PodTranscript | null
   error: string | null
   wide: boolean
+  now: number
   topInset: number
   bottomInset: number
   draftText: string
@@ -48,16 +59,33 @@ export type PodChatPaneProps = {
   handlers: PodMessageHandlers
 }
 
+const HEADER_ROW = POD_TOUCH
+/** Within this distance of the end, new rows keep the chat pinned to the bottom. */
+const STICK_TO_END = 120
+
 export function PodChatPane(props: PodChatPaneProps) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
   const scroll = useRef<ScrollViewInstance | null>(null)
-  const canSend =
-    !props.sending && (props.draftText.trim().length > 0 || props.draftImages.length > 0)
-  const messages = props.transcript?.messages ?? []
+  const nearEnd = useRef(true)
+  const keyboard = usePodKeyboardHeight()
+  const [dockHeight, setDockHeight] = useState(72)
+  const messages = useMemo(() => props.transcript?.messages ?? [], [props.transcript])
+  const entries = useMemo(() => podTimeline(messages, props.now), [messages, props.now])
   const last = messages.at(-1)
   const showTyping =
     props.transcript?.replying === true && !(last?.kind === 'text' && last.streaming)
+  const chatId = props.transcript?.chatId
+
+  // A newly opened chat starts at its end; the keyboard opening keeps the latest rows in view.
+  useEffect(() => {
+    nearEnd.current = true
+  }, [chatId])
+  useEffect(() => {
+    if (keyboard > 0) {
+      scroll.current?.scrollToEnd({ animated: true })
+    }
+  }, [keyboard])
 
   if (!props.bot) {
     return (
@@ -67,43 +95,67 @@ export function PodChatPane(props: PodChatPaneProps) {
     )
   }
 
+  const headerTop = props.topInset + 8
+  // Android (edge to edge) reports the keyboard without the navigation bar strip under it; iOS
+  // counts the home indicator in.
+  const keyboardLift =
+    keyboard > 0 ? keyboard + (Platform.OS === 'android' ? props.bottomInset : 0) : 0
+  const dockBottom = keyboardLift > 0 ? keyboardLift + 8 : props.bottomInset + 10
+  const homeThread = props.thread?.home ?? true
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
+    nearEnd.current =
+      contentSize.height - (contentOffset.y + layoutMeasurement.height) < STICK_TO_END
+  }
+
   return (
-    <KeyboardAvoidingView
-      style={styles.pane}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      testID="pod-chat-pane"
-    >
+    <View style={styles.pane} testID="pod-chat-pane">
       <ScrollView
         ref={scroll}
         style={styles.messages}
         contentContainerStyle={[
           styles.messagesContent,
-          { paddingTop: props.topInset + 64, paddingBottom: 96 + props.bottomInset }
+          { paddingTop: headerTop + HEADER_ROW + 18, paddingBottom: dockHeight + 14 }
         ]}
-        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+        onScroll={onScroll}
+        scrollEventThrottle={64}
+        onContentSizeChange={() => {
+          if (nearEnd.current) {
+            scroll.current?.scrollToEnd({ animated: false })
+          }
+        }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
       >
         {props.error ? <Text style={styles.notice}>{props.error}</Text> : null}
         {!props.transcript && !props.error ? (
           <Text style={styles.notice}>会話を読み込み中…</Text>
         ) : null}
         {props.transcript && messages.length === 0 ? (
-          <Text style={styles.notice}>{props.bot.name} に話しかけてみましょう</Text>
+          <View style={styles.hello} testID="pod-chat-empty">
+            <PodBotGlyph glyph={props.glyphOf(props.bot)} size={56} ringColor={theme.bg} />
+            <Text numberOfLines={2} style={styles.helloName}>
+              {props.bot.name}
+            </Text>
+            <Text style={styles.helloText}>話しかけると、ここで会話が始まります</Text>
+          </View>
         ) : null}
-        {messages.map((message) => (
-          <PodMessageView key={message.id} message={message} handlers={props.handlers} />
-        ))}
-        {showTyping ? <PodTypingBubble /> : null}
+        <PodTimelineView entries={entries} handlers={props.handlers} />
+        {showTyping ? (
+          <View style={styles.typingGap}>
+            <PodTypingBubble />
+          </View>
+        ) : null}
       </ScrollView>
 
-      <View pointerEvents="none" style={[styles.headerScrim, { height: props.topInset + 54 }]} />
-      <View style={[styles.header, { top: props.topInset + 6 }]} pointerEvents="box-none">
+      <PodFade color={theme.bg} edge="top" solid={headerTop + HEADER_ROW + 2} fade={16} />
+      <View style={[styles.header, { top: headerTop }]} pointerEvents="box-none">
         <View style={styles.headerLeft} pointerEvents="box-none">
           {props.wide ? null : (
             <Pressable
               testID="pod-back"
               accessibilityRole="button"
-              accessibilityLabel="戻る"
+              accessibilityLabel="一覧に戻る"
               onPress={props.onBack}
               style={[styles.circle, podFloatShadow(theme)]}
             >
@@ -113,18 +165,23 @@ export function PodChatPane(props: PodChatPaneProps) {
           <Pressable
             testID="pod-bot-pill"
             accessibilityRole="button"
-            accessibilityLabel="スレッド切替"
+            accessibilityLabel={`${props.bot.name} のチャットを切り替える`}
             onPress={props.onOpenThreads}
             style={[styles.botPill, podFloatShadow(theme)]}
           >
-            <PodBotGlyph glyph={props.glyphOf(props.bot)} size={26} ringColor={theme.glass} />
+            <PodBotGlyph glyph={props.glyphOf(props.bot)} size={28} ringColor={theme.floating} />
             <View style={styles.botPillText}>
               <Text numberOfLines={1} style={styles.botPillName}>
                 {props.bot.name}
               </Text>
-              <Text numberOfLines={1} style={styles.botPillThread}>
-                {(props.thread?.home ?? true) ? 'Home' : props.thread?.title} · タップでスレッド切替
-              </Text>
+              {homeThread ? null : (
+                <Text numberOfLines={1} style={styles.botPillThread}>
+                  {props.thread?.title}
+                </Text>
+              )}
+            </View>
+            <View style={styles.chevron}>
+              <ChevronDownIcon color={theme.ink3} />
             </View>
           </Pressable>
         </View>
@@ -139,88 +196,54 @@ export function PodChatPane(props: PodChatPaneProps) {
         </Pressable>
       </View>
 
-      <View style={[styles.dock, { paddingBottom: 12 + props.bottomInset }]}>
-        {props.draftImages.length > 0 ? (
-          <View style={styles.previewBar}>
-            {props.draftImages.map((image) => (
-              <View key={image.id} style={styles.previewChip}>
-                {image.previewUri ? (
-                  <Image source={{ uri: image.previewUri }} style={styles.previewImage} />
-                ) : null}
-                <Pressable
-                  accessibilityLabel="添付を外す"
-                  onPress={() => props.onRemoveImage(image.id)}
-                  style={styles.previewRemove}
-                >
-                  <CloseIcon color="#FFFFFF" size={10} />
-                </Pressable>
-              </View>
-            ))}
-          </View>
-        ) : null}
-        <View style={styles.composerRow}>
-          <Pressable
-            testID="pod-attach"
-            accessibilityRole="button"
-            accessibilityLabel="スクショ・写真を添付"
-            onPress={props.onAttach}
-            style={[styles.circleLg, podFloatShadow(theme)]}
-          >
-            <PlusIcon color={theme.ink} size={19} />
-          </Pressable>
-          <View style={[styles.composerPill, podFloatShadow(theme)]}>
-            <TextInput
-              testID="pod-composer-input"
-              value={props.draftText}
-              onChangeText={props.onDraftText}
-              placeholder={`${props.bot.name} に話しかける`}
-              placeholderTextColor={theme.ink3}
-              multiline
-              // One row tall until the text wraps; react-native-web reads it as the textarea's rows.
-              numberOfLines={Platform.OS === 'web' ? 1 : undefined}
-              style={styles.input}
-            />
-            <Pressable
-              testID="pod-send"
-              accessibilityRole="button"
-              accessibilityLabel={canSend ? '送信' : '音声入力'}
-              onPress={canSend ? props.onSend : props.onMic}
-              style={[styles.sendCircle, canSend && styles.sendActive]}
-            >
-              {canSend ? (
-                <ArrowUpIcon color={theme.pillButtonText} />
-              ) : (
-                <MicIcon color={theme.ink2} />
-              )}
-            </Pressable>
-          </View>
-        </View>
+      <PodFade color={theme.bg} edge="bottom" solid={dockHeight - 8} fade={22} />
+      <View
+        style={[styles.dock, { paddingBottom: dockBottom }]}
+        onLayout={(event) => setDockHeight(event.nativeEvent.layout.height)}
+      >
+        <PodComposer
+          botName={props.bot.name}
+          draftText={props.draftText}
+          draftImages={props.draftImages}
+          sending={props.sending}
+          onDraftText={props.onDraftText}
+          onRemoveImage={props.onRemoveImage}
+          onSend={props.onSend}
+          onAttach={props.onAttach}
+          onMic={props.onMic}
+        />
       </View>
-    </KeyboardAvoidingView>
+    </View>
   )
 }
 
 function createStyles(theme: PodTheme) {
   return StyleSheet.create({
     pane: { flex: 1, backgroundColor: theme.bg },
-    empty: { alignItems: 'center', justifyContent: 'center' },
-    emptyText: { color: theme.ink3, fontSize: 13 },
+    empty: { alignItems: 'center', justifyContent: 'center', padding: 24 },
+    emptyText: { color: theme.ink3, fontSize: 14 },
     messages: { flex: 1 },
-    messagesContent: { paddingHorizontal: 14, gap: 8 },
-    notice: { color: theme.ink3, fontSize: 12, textAlign: 'center', paddingVertical: 8 },
-    headerScrim: {
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      zIndex: 14,
-      backgroundColor: theme.mode === 'dark' ? 'rgba(12,12,12,0.86)' : 'rgba(255,255,255,0.86)'
+    messagesContent: {
+      paddingHorizontal: 16,
+      width: '100%',
+      maxWidth: POD_CHAT_MAX_WIDTH,
+      alignSelf: 'center'
     },
+    notice: { color: theme.ink3, fontSize: 13, textAlign: 'center', paddingVertical: 10 },
+    hello: { alignItems: 'center', paddingTop: 72, paddingHorizontal: 24, gap: 8 },
+    helloName: {
+      color: theme.ink,
+      fontSize: 18,
+      fontWeight: '600',
+      textAlign: 'center',
+      marginTop: 6
+    },
+    helloText: { color: theme.ink3, fontSize: 13.5, textAlign: 'center' },
+    typingGap: { marginTop: 4 },
     header: {
       position: 'absolute',
       left: 12,
       right: 12,
-      zIndex: 15,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
@@ -228,93 +251,27 @@ function createStyles(theme: PodTheme) {
     },
     headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
     circle: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: theme.glass,
+      width: HEADER_ROW,
+      height: HEADER_ROW,
+      borderRadius: HEADER_ROW / 2,
       alignItems: 'center',
       justifyContent: 'center'
     },
     botPill: {
-      height: 40,
+      height: HEADER_ROW,
       flexShrink: 1,
-      borderRadius: 999,
+      minWidth: 0,
+      borderRadius: HEADER_ROW / 2,
       paddingLeft: 8,
-      paddingRight: 14,
-      backgroundColor: theme.glass,
+      paddingRight: 12,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8
+      gap: 9
     },
     botPillText: { flexShrink: 1, minWidth: 0 },
-    botPillName: { fontSize: 13.5, fontWeight: '600', color: theme.ink, maxWidth: 190 },
-    botPillThread: { fontSize: 10, color: theme.ink3, maxWidth: 190 },
-    dock: {
-      position: 'absolute',
-      left: 0,
-      right: 0,
-      bottom: 0,
-      paddingHorizontal: 12,
-      paddingTop: 10,
-      gap: 8,
-      backgroundColor: theme.mode === 'dark' ? 'rgba(12,12,12,0.92)' : 'rgba(255,255,255,0.92)'
-    },
-    previewBar: { flexDirection: 'row', gap: 8, paddingLeft: 52 },
-    previewChip: {
-      width: 56,
-      height: 56,
-      borderRadius: 12,
-      overflow: 'hidden',
-      backgroundColor: theme.surfaceSoft
-    },
-    previewImage: { width: 56, height: 56 },
-    previewRemove: {
-      position: 'absolute',
-      top: 3,
-      right: 3,
-      width: 18,
-      height: 18,
-      borderRadius: 9,
-      backgroundColor: 'rgba(0,0,0,0.6)',
-      alignItems: 'center',
-      justifyContent: 'center'
-    },
-    composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-    circleLg: {
-      width: 42,
-      height: 42,
-      borderRadius: 21,
-      backgroundColor: theme.glass,
-      alignItems: 'center',
-      justifyContent: 'center'
-    },
-    composerPill: {
-      flex: 1,
-      minHeight: 42,
-      borderRadius: 21,
-      backgroundColor: theme.glass,
-      paddingLeft: 15,
-      paddingRight: 5,
-      paddingVertical: 4,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6
-    },
-    input: {
-      flex: 1,
-      color: theme.ink,
-      fontSize: 14,
-      maxHeight: 120,
-      paddingVertical: Platform.OS === 'web' ? 8 : 6
-    },
-    sendCircle: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.surfaceSoft
-    },
-    sendActive: { backgroundColor: theme.pillButton }
+    chevron: { flexShrink: 0 },
+    botPillName: { fontSize: 16, fontWeight: '600', color: theme.ink, letterSpacing: -0.2 },
+    botPillThread: { fontSize: 11, color: theme.ink3, marginTop: -1 },
+    dock: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 8 }
   })
 }

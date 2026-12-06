@@ -103,3 +103,11 @@ export function QrIcon({ color, size = 18 }: IconProps) {
     </Svg>
   )
 }
+
+export function ChevronDownIcon({ color, size = 14 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="m6 9 6 6 6-6" {...stroke(color, 2.4)} />
+    </Svg>
+  )
+}

@@ -1,16 +1,27 @@
-// PodChat's palette: a white canvas with monochrome ink (Light, the default) and its Dark twin.
-// Kept apart from the official app's theme so PodChat's look never shifts with upstream restyles.
+// PodChat's palette: a white canvas with monochrome ink (Light, the default) and its Dark twin, with
+// colour left to the bots' glyphs and the orange Needs you mark. Kept apart from the official app's
+// theme so PodChat's look never shifts with upstream restyles.
 import { createContext, useContext } from 'react'
+import { StyleSheet } from 'react-native'
 
 export type PodThemeMode = 'light' | 'dark'
 
 export type PodTheme = {
   mode: PodThemeMode
+  /** The chat canvas, and the talk list on a phone. */
   bg: string
+  /** The talk list beside a chat (two panes). */
   sidebar: string
+  /** Cards and sheets. */
   surface: string
+  /** Bot bubbles, inputs, quiet fills. */
   surfaceSoft: string
+  /** Pressed and selected rows. */
   surfaceHover: string
+  /** The floating circles, the bot pill and the composer: always opaque, so Android's elevation
+   *  shadow never shows through. */
+  floating: string
+  floatingBorder: string
   userBubble: string
   userText: string
   ink: string
@@ -18,7 +29,10 @@ export type PodTheme = {
   ink3: string
   border: string
   borderStrong: string
+  /** Needs you: the one colour the chrome itself uses. */
   accent: string
+  accentSoft: string
+  onAccent: string
   online: string
   badgeBg: string
   badgeText: string
@@ -29,65 +43,72 @@ export type PodTheme = {
   backdrop: string
   answeredBg: string
   answeredText: string
-  glass: string
   shadow: string
 }
 
 export const POD_LIGHT: PodTheme = {
   mode: 'light',
   bg: '#FFFFFF',
-  sidebar: '#F7F7F6',
+  sidebar: '#F7F7F7',
   surface: '#FFFFFF',
-  surfaceSoft: '#F2F2F0',
-  surfaceHover: '#EAEAE7',
+  surfaceSoft: '#F2F2F2',
+  surfaceHover: '#EAEAEA',
+  floating: '#FFFFFF',
+  floatingBorder: 'rgba(0,0,0,0.07)',
   userBubble: '#0E0E0E',
   userText: '#FFFFFF',
-  ink: '#111111',
-  ink2: '#5C5C58',
-  ink3: '#969691',
-  border: '#EBEBEA',
-  borderStrong: '#DEDEDB',
-  accent: '#E86F1C',
+  ink: '#0E0E0E',
+  ink2: '#5C5C5C',
+  ink3: '#8A8A8A',
+  border: '#EDEDED',
+  borderStrong: '#E2E2E2',
+  accent: '#E8650F',
+  accentSoft: '#FDEFE5',
+  onAccent: '#FFFFFF',
   online: '#16A34A',
-  badgeBg: '#F0F0ED',
-  badgeText: '#444440',
-  pillButton: '#141414',
+  badgeBg: '#F2F2F2',
+  badgeText: '#3C3C3C',
+  pillButton: '#0E0E0E',
   pillButtonText: '#FFFFFF',
-  pillSecondary: '#EFEFEC',
-  pillSecondaryText: '#141414',
-  backdrop: 'rgba(17,17,17,0.28)',
-  answeredBg: '#EEF7F1',
-  answeredText: '#166534',
-  glass: 'rgba(255,255,255,0.94)',
+  pillSecondary: '#EFEFEF',
+  pillSecondaryText: '#0E0E0E',
+  backdrop: 'rgba(0,0,0,0.32)',
+  answeredBg: '#F0F0F0',
+  answeredText: '#5C5C5C',
   shadow: '#000000'
 }
 
+// Dark keeps Light's restraint: near-black canvas, one step lighter surfaces, hairlines bright
+// enough to see, and secondary text that still reads (ink3 is ~5.8:1 on the canvas).
 export const POD_DARK: PodTheme = {
   mode: 'dark',
-  bg: '#0C0C0C',
-  sidebar: '#121212',
-  surface: '#181818',
-  surfaceSoft: '#1F1F1E',
-  surfaceHover: '#292927',
-  userBubble: '#F4F4F2',
-  userText: '#0E0E0E',
-  ink: '#F5F5F3',
-  ink2: '#A8A8A2',
-  ink3: '#6F6F6A',
-  border: '#252523',
-  borderStrong: '#30302D',
-  accent: '#F08A3E',
+  bg: '#0B0B0C',
+  sidebar: '#121213',
+  surface: '#161618',
+  surfaceSoft: '#232326',
+  surfaceHover: '#2C2C30',
+  floating: '#1D1D20',
+  floatingBorder: 'rgba(255,255,255,0.13)',
+  userBubble: '#F2F2F2',
+  userText: '#0B0B0C',
+  ink: '#F4F4F4',
+  ink2: '#BDBDBD',
+  ink3: '#8E8E8E',
+  border: '#2A2A2E',
+  borderStrong: '#3A3A3F',
+  accent: '#FF8A3D',
+  accentSoft: '#3B2414',
+  onAccent: '#140A03',
   online: '#22C55E',
-  badgeBg: '#262624',
-  badgeText: '#D4D4CF',
-  pillButton: '#F4F4F2',
-  pillButtonText: '#0E0E0E',
-  pillSecondary: '#262624',
-  pillSecondaryText: '#F4F4F2',
-  backdrop: 'rgba(0,0,0,0.55)',
-  answeredBg: '#12301F',
-  answeredText: '#86EFAC',
-  glass: 'rgba(28,28,27,0.94)',
+  badgeBg: '#2A2A2E',
+  badgeText: '#E4E4E4',
+  pillButton: '#F2F2F2',
+  pillButtonText: '#0B0B0C',
+  pillSecondary: '#2A2A2E',
+  pillSecondaryText: '#F2F2F2',
+  backdrop: 'rgba(0,0,0,0.62)',
+  answeredBg: '#2A2A2E',
+  answeredText: '#C9C9C9',
   shadow: '#000000'
 }
 
@@ -101,19 +122,25 @@ export function usePodTheme(): PodTheme {
   return useContext(PodThemeContext)
 }
 
-/** The floating white-circle / white-pill look: a soft drop shadow plus a hairline ring. */
+/** The floating circle / pill look: a soft drop shadow (elevation on Android) plus a hairline ring
+ *  that carries the edge in Dark, where a shadow can't show. */
 export function podFloatShadow(theme: PodTheme) {
   return {
+    backgroundColor: theme.floating,
     shadowColor: theme.shadow,
-    shadowOpacity: theme.mode === 'dark' ? 0.4 : 0.08,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-    borderWidth: 1,
-    borderColor: theme.mode === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.055)'
+    shadowOpacity: theme.mode === 'dark' ? 0.45 : 0.09,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: theme.mode === 'dark' ? 2 : 4,
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    borderColor: theme.floatingBorder
   }
 }
 
 /** Two panes from this width up: a Fold's inner screen, a tablet, a landscape phone. */
 export const POD_TWO_PANE_MIN_WIDTH = 700
 export const POD_LIST_PANE_WIDTH = 300
+/** The chat's column never runs wider than this, so lines stay readable on a tablet. */
+export const POD_CHAT_MAX_WIDTH = 720
+/** The smallest comfortable touch target (Material 48dp, Apple 44pt). */
+export const POD_TOUCH = 44
