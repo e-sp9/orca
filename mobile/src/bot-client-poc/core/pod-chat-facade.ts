@@ -53,5 +53,5 @@ export interface PodChatFacade {
    *  `workspaceId`: the chat's workspace, for images outside the attachment store. `signal` stops
    *  the read when the image leaves the screen; an aborted read resolves to null. */
   readImage(path: string, workspaceId: string | null, signal?: AbortSignal): Promise<string | null>
-  readVisual(chatId: string, file: string): Promise<PodVisualRead>
+  readVisual(chatId: string, file: string, signal?: AbortSignal): Promise<PodVisualRead>
 }

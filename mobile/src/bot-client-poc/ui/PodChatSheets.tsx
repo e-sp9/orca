@@ -18,7 +18,13 @@ export type PodChatSheet =
   | { kind: 'menu' }
   | { kind: 'host' }
   | { kind: 'attach' }
-  | { kind: 'visual'; chatId: string; visual: PodVisualMessage; read: PodVisualRead | null }
+  | {
+      kind: 'visual'
+      chatId: string
+      visual: PodVisualMessage
+      request: number
+      read: PodVisualRead | null
+    }
   | { kind: 'image'; uri: string; name: string }
 
 export function PodChatSheets(props: {

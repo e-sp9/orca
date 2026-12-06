@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { StyleSheet, useColorScheme, useWindowDimensions, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodBot, PodImageDraft, PodVisualMessage, PodVisualRead } from '../core/pod-chat-model'
+import type { PodBot, PodImageDraft, PodVisualMessage } from '../core/pod-chat-model'
 import {
   podGlyphAssignments,
   podGlyphFor,
@@ -16,7 +16,7 @@ import { podAnsweredHere } from '../core/pod-answer-state'
 import type { PodPinnedStore } from '../core/pod-pinned-store'
 import { podShownMessages } from '../core/pod-shown-messages'
 import { PodChatPane } from './PodChatPane'
-import { PodChatSheets, type PodChatSheet } from './PodChatSheets'
+import { PodChatSheets } from './PodChatSheets'
 import { PodPairingWelcome } from './PodPairingWelcome'
 import { PodStatusBar } from './PodStatusBar'
 import { PodTalkList } from './PodTalkList'
@@ -32,11 +32,13 @@ import {
 import { usePodChatActions } from './use-pod-chat-actions'
 import {
   usePodBots,
+  usePodConversationReload,
   usePodHost,
   usePodItemAsks,
   usePodThreads,
   usePodTranscript
 } from './use-pod-chat-data'
+import { usePodChatSheet } from './use-pod-chat-sheet'
 import { podAsyncPinnedStore, podDemoPinnedStore, usePodPinned } from './use-pod-pinned'
 
 export type PodChatAppProps = {
@@ -125,7 +127,7 @@ function PodChatShell(
   const [filter, setFilter] = useState<PodListFilter>('all')
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
-  const [sheet, setSheet] = useState<PodChatSheet | null>(null)
+  const { sheet, setSheet, openVisual } = usePodChatSheet(facade)
   const { toast, showToast } = usePodToast()
   const [now, setNow] = useState(() => Date.now())
 
@@ -161,7 +163,8 @@ function PodChatShell(
   const {
     itemAsks,
     read: itemsRead,
-    reload: reloadItems
+    reload: reloadItems,
+    retry: retryItems
   } = usePodItemAsks(facade, selectedBotId, chatId, itemsChatId)
   const actions = usePodChatActions({
     facade,
@@ -194,20 +197,10 @@ function PodChatShell(
   )
 
   // Counts, previews and items follow what the open chat shows.
-  const pendingInChat =
-    transcript?.messages.filter(
-      (message) =>
-        (message.kind === 'ask' || message.kind === 'approval') && message.state === 'pending'
-    ).length ?? 0
-  const lastId = transcript?.messages.at(-1)?.id
-  const replying = transcript?.replying
-  useEffect(() => {
-    const later = setTimeout(() => {
-      reloadBots()
-      reloadItems()
-    }, 400)
-    return () => clearTimeout(later)
-  }, [pendingInChat, lastId, replying, reloadBots, reloadItems])
+  usePodConversationReload(transcript, scope, () => {
+    reloadBots()
+    reloadItems()
+  })
 
   const workspaceId = bot?.workspaceId ?? null
   const loadImage = useCallback(
@@ -237,23 +230,6 @@ function PodChatShell(
     } catch (failure) {
       showToast(failure instanceof Error ? failure.message : '新しいチャットを作れませんでした')
     }
-  }
-
-  const openVisual = (visual: PodVisualMessage) => {
-    if (!chatId) {
-      return
-    }
-    setSheet({ kind: 'visual', chatId, visual, read: null })
-    void facade
-      .readVisual(chatId, visual.file)
-      .catch((): PodVisualRead => ({ kind: 'unavailable', reason: 'unreachable' }))
-      .then((read) =>
-        setSheet((current) =>
-          current?.kind === 'visual' && current.visual.id === visual.id
-            ? { ...current, read }
-            : current
-        )
-      )
   }
 
   const list = (
@@ -288,7 +264,7 @@ function PodChatShell(
       onRefresh={() => {
         botList.refresh()
         reloadThreads()
-        reloadItems()
+        retryItems()
       }}
       onRetry={botList.retry}
     />
@@ -333,7 +309,11 @@ function PodChatShell(
       onOpenMenu={() => setSheet({ kind: 'menu' })}
       handlers={{
         onAnswer: (prompt, pick) => void actions.answer(prompt, pick),
-        onOpenVisual: openVisual,
+        onOpenVisual: (visual: PodVisualMessage) => {
+          if (chatId) {
+            openVisual(chatId, visual)
+          }
+        },
         loadImage,
         onOpenImage: (uri, name) => setSheet({ kind: 'image', uri, name })
       }}
@@ -403,7 +383,7 @@ function PodChatShell(
           onRefresh={() => {
             botList.retry()
             reloadThreads()
-            reloadItems()
+            retryItems()
             // A chat that failed to open opens again; a live one keeps its stream.
             if (transcriptError) {
               reloadTranscript()

@@ -218,12 +218,13 @@ export function createRpcPodChat(deps: {
       readPodItemAsks(client, botId, itemsChatId, Date.now(), { signal, delaysMs }),
     readImage: (path, workspaceId, signal) =>
       readPodHostImage(client, path, workspaceId, signal, delaysMs),
-    async readVisual(chatId, file) {
+    async readVisual(chatId, file, signal) {
       const read = await podReadAgainIfSwitched(
-        () => readMobileNativeChatVisual({ client, sessionId: chatId }, file),
+        () => readMobileNativeChatVisual({ client, sessionId: chatId }, file, signal),
         {
           missed: (each) => each.kind === 'unreachable',
           epoch: () => client.getGeneration?.(),
+          signal,
           delaysMs
         }
       )

@@ -55,12 +55,15 @@ export async function readPodItemAsks(
     },
     { retryable: isLogicalClientCutoverError, ...repeat }
   )
+  if (repeat.signal?.aborted) {
+    return []
+  }
   const waiting = listed.items.filter((item) => botItemGroupOf(item, null, now) === 'needs_you')
   // Sorts the filtered copy in place: Hermes (the app's engine) has no Array#toSorted.
   waiting.sort((a, b) => b.lastActivityAt - a.lastActivityAt)
   const asks = await Promise.all(
     waiting.map(async (item, index): Promise<PodItemAskMessage | null> => {
-      if (index < RPC_POD_ITEM_DETAIL_READS) {
+      if (index < RPC_POD_ITEM_DETAIL_READS && !repeat.signal?.aborted) {
         const fresh = await readBotItem(client, item.uid, { newest: true })
         if (fresh.kind === 'read') {
           const ask = podOpenItemAsk(fresh.value.item, fresh.value.events)

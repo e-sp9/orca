@@ -8,13 +8,23 @@ import type {
   PodBot,
   PodHostLink,
   PodThread,
+  PodTranscript,
+  PodVisualMessage,
+  PodVisualRead,
   PodWriteOutcome
 } from '../core/pod-chat-model'
 import { createPodPinnedStore, podHostPinnedKey } from '../core/pod-pinned-store'
-import { POD_SWITCH_INTERRUPTED, PodReadError } from '../core/pod-read-recovery'
+import { POD_SWITCH_INTERRUPTED, PodReadError, podRetryRead } from '../core/pod-read-recovery'
 import { usePodToast } from './PodToast'
 import { usePodChatActions } from './use-pod-chat-actions'
-import { usePodBots, usePodItemAsks, usePodThreads, usePodTranscript } from './use-pod-chat-data'
+import {
+  usePodBots,
+  usePodConversationReload,
+  usePodItemAsks,
+  usePodThreads,
+  usePodTranscript
+} from './use-pod-chat-data'
+import { usePodChatSheet } from './use-pod-chat-sheet'
 import { usePodPinned } from './use-pod-pinned'
 
 vi.mock('react-native', () => ({ StyleSheet: { create: (styles: unknown) => styles } }))
@@ -376,6 +386,138 @@ it('stops an older list read when a newer one starts and when the screen unmount
   act(() => tree?.unmount())
   tree = undefined
   expect(lists.signals[1]?.aborted).toBe(true)
+})
+
+it.each([false, true])('coalesces bot reloads while a list is running (pull: %s)', async (pull) => {
+  const lists = botLists()
+  const bots = mountBots({ ...createMockPodChat(), listBots: lists.listBots })
+  const readIndex = pull ? 1 : 0
+  if (pull) {
+    await act(async () => lists.reads[0]?.resolve([]))
+    act(() => bots.current.refresh())
+  }
+  act(() => {
+    bots.current.reload()
+    bots.current.reload()
+  })
+  expect(lists.reads).toHaveLength(readIndex + 1)
+  expect(lists.signals[readIndex]?.aborted).toBe(false)
+  expect(bots.current.refreshing).toBe(pull)
+  await act(async () => lists.reads[readIndex]?.resolve([listedBot]))
+  expect(bots.current.bots).toEqual([listedBot])
+  expect(bots.current.refreshing).toBe(false)
+  expect(lists.reads).toHaveLength(readIndex + 2)
+  await act(async () => lists.reads[readIndex + 1]?.resolve([listedBot]))
+  expect(lists.reads).toHaveLength(readIndex + 2)
+})
+
+it('coalesces item reloads until the current chat item list settles', async () => {
+  const reads: Array<ReturnType<typeof deferred<[]>>> = []
+  const signals: Array<AbortSignal | undefined> = []
+  const mounted = mountChat({
+    ...createMockPodChat(),
+    listItemAsks: (_, __, signal) => {
+      const read = deferred<[]>()
+      reads.push(read)
+      signals.push(signal)
+      return read.promise
+    },
+    openTranscript: () => ignore
+  })
+  await mounted.select('b1', 'home-1')
+  act(() => {
+    mounted.current.items.reload()
+    mounted.current.items.reload()
+  })
+  expect(reads).toHaveLength(1)
+  expect(signals[0]?.aborted).toBe(false)
+  await act(async () => reads[0]?.resolve([]))
+  expect(reads).toHaveLength(2)
+  await act(async () => reads[1]?.resolve([]))
+  expect(reads).toHaveLength(2)
+})
+
+it('leaves the initial retry wait alone until the conversation changes', async () => {
+  vi.useFakeTimers()
+  const attempt = vi
+    .fn<() => Promise<PodBot[]>>()
+    .mockRejectedValueOnce(new Error(SWITCHED))
+    .mockResolvedValue([listedBot])
+  const listBots = vi.fn((signal?: AbortSignal) =>
+    podRetryRead(attempt, { retryable: () => true, delaysMs: [2500], signal })
+  )
+  const facade = { ...createMockPodChat(), listBots }
+  function Screen({ transcript }: { transcript: PodTranscript | null }) {
+    const { reload } = usePodBots(facade)
+    usePodConversationReload(transcript, 'home-1', reload)
+    return null
+  }
+  act(() => {
+    tree = create(<Screen transcript={null} />)
+  })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2499)
+  })
+  expect(listBots).toHaveBeenCalledTimes(1)
+  expect(attempt).toHaveBeenCalledTimes(1)
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1)
+  })
+  expect(attempt).toHaveBeenCalledTimes(2)
+  expect(listBots).toHaveBeenCalledTimes(1)
+  act(() =>
+    tree?.update(
+      <Screen
+        transcript={{ chatId: 'home-1', fence: 1, messages: [], replying: true, ended: false }}
+      />
+    )
+  )
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(400)
+  })
+  expect(listBots).toHaveBeenCalledTimes(2)
+})
+
+it('cancels visual reads on close, replacement and unmount, and ignores a late read for the same visual', async () => {
+  const old = deferred<PodVisualRead>()
+  const reopened = deferred<PodVisualRead>()
+  const replacement = deferred<PodVisualRead>()
+  const signals: AbortSignal[] = []
+  const reads = [old, reopened, replacement]
+  const facade = {
+    ...createMockPodChat(),
+    readVisual: (_chat: string, _file: string, signal?: AbortSignal) => {
+      signals.push(signal!)
+      return reads[signals.length - 1]!.promise
+    }
+  }
+  const visual: PodVisualMessage = {
+    kind: 'visual',
+    id: 'v1',
+    file: 'cost.html',
+    title: null,
+    at: null
+  }
+  let current!: ReturnType<typeof usePodChatSheet>
+  function Screen() {
+    current = usePodChatSheet(facade)
+    return null
+  }
+  act(() => {
+    tree = create(<Screen />)
+  })
+  act(() => current.openVisual('home-1', visual))
+  act(() => current.setSheet(null))
+  expect(signals[0]?.aborted).toBe(true)
+  act(() => current.openVisual('home-1', visual))
+  await act(async () => reopened.resolve({ kind: 'ready', html: 'new' }))
+  await act(async () => old.resolve({ kind: 'ready', html: 'old' }))
+  expect(current.sheet).toMatchObject({ kind: 'visual', read: { html: 'new' } })
+  act(() => current.openVisual('home-1', { ...visual, id: 'v2', file: 'other.html' }))
+  expect(signals[1]?.aborted).toBe(true)
+  act(() => tree?.unmount())
+  tree = undefined
+  expect(signals[2]?.aborted).toBe(true)
 })
 
 it("stops a bot's thread and item reads when the scope moves, and reads them again when the link switches", async () => {

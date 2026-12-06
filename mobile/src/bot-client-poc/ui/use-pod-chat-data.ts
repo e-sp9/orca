@@ -2,7 +2,7 @@
 // the screen moved on, so a slow host never paints a stale bot or chat. A newer read, a new scope
 // or leaving the screen aborts the older read's repeats; each read starts again when the host link
 // comes back (reconnected, or switched between Direct and Relay).
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type {
   PodBot,
@@ -14,6 +14,13 @@ import type {
 import { nextPodSequence, type PodHostCardRead } from '../core/pod-answer-state'
 import { orderPodThreads } from '../core/pod-bot-list'
 import { podLinkRenewed, podReadFailure, type PodReadFailure } from '../core/pod-read-recovery'
+
+import {
+  beginPodRead,
+  deferPodReload,
+  finishPodRead,
+  usePodReadTarget
+} from './use-pod-read-target'
 
 export function usePodHost(facade: PodChatFacade): PodHostLink {
   const [host, setHost] = useState(() => facade.getHost())
@@ -52,7 +59,7 @@ export type PodBotsRead = {
   refreshing: boolean
   /** The newest read failed after its repeats; `bots` stay the last ones read. */
   error: PodReadFailure | null
-  /** Reads again quietly: after an answer, a new message, a reconnect. */
+  /** Reads again quietly after an answer or a conversation update. */
   reload: () => void
   /** The 再試行 button: clears the failure and reads again. */
   retry: () => void
@@ -69,87 +76,83 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
     refreshing: false,
     error: null
   })
-  const current = useRef<AbortController | null>(null)
-  const read = useCallback(
-    (how: 'quiet' | 'retry' | 'pull') => {
-      current.current?.abort()
-      const mine = new AbortController()
-      current.current = mine
+  const target = usePodReadTarget(facade, null)
+  const readBots = useCallback(
+    function read(how: 'quiet' | 'retry' | 'pull' | 'renew') {
+      if (!target.active || (how === 'quiet' && deferPodReload(target))) {
+        return
+      }
+      const { mine, signal } = beginPodRead(target)
       setState((previous) => ({
         ...previous,
         loading: true,
-        refreshing: how === 'pull',
-        // A quiet read keeps a failure shown over a list until it answers; an empty list shows
-        // loading instead, never a failure beside "no bots".
-        error: how === 'quiet' && previous.bots.length > 0 ? previous.error : null
+        refreshing: how === 'pull' || (how === 'renew' && previous.refreshing),
+        error:
+          how === 'quiet' || (how === 'renew' && previous.bots.length > 0) ? previous.error : null
       }))
-      facade.listBots(mine.signal).then(
-        (bots) => {
-          if (current.current === mine) {
-            setState({ bots, loading: false, refreshing: false, error: null })
+      void facade
+        .listBots(signal)
+        .then(
+          (bots) => {
+            if (target.request === mine) {
+              setState({ bots, loading: false, refreshing: false, error: null })
+            }
+          },
+          (error: unknown) => {
+            if (target.request === mine) {
+              setState((previous) => ({
+                ...previous,
+                loading: false,
+                refreshing: false,
+                error: podReadFailure(error)
+              }))
+            }
           }
-        },
-        (error: unknown) => {
-          if (current.current === mine) {
-            setState((previous) => ({
-              ...previous,
-              loading: false,
-              refreshing: false,
-              error: podReadFailure(error)
-            }))
+        )
+        .then(() => {
+          if (finishPodRead(target, mine)) {
+            read('quiet')
           }
-        }
-      )
+        })
     },
-    [facade]
+    [facade, target]
   )
-  const reload = useCallback(() => read('quiet'), [read])
-  const retry = useCallback(() => read('retry'), [read])
-  const refresh = useCallback(() => read('pull'), [read])
+  const reload = useCallback(() => readBots('quiet'), [readBots])
+  const retry = useCallback(() => readBots('retry'), [readBots])
+  const refresh = useCallback(() => readBots('pull'), [readBots])
+  const renew = useCallback(() => readBots('renew'), [readBots])
   useEffect(() => {
-    read('quiet')
-    return () => {
-      current.current?.abort()
-      current.current = null
-    }
-  }, [read])
-  usePodLinkRenewal(facade, reload)
+    reload()
+  }, [reload])
+  usePodLinkRenewal(facade, renew)
   return { ...state, reload, retry, refresh }
 }
 
-type PodReadTarget = {
-  facade: PodChatFacade
-  key: string | null
-  request: number
-  active: boolean
-  /** The newest read's abort: a newer read, a new scope or unmounting stops its repeats. */
-  reading: AbortController | null
-}
-
-function usePodReadTarget(facade: PodChatFacade, key: string | null): PodReadTarget {
-  const target = useMemo<PodReadTarget>(
-    () => ({ facade, key, request: 0, active: false, reading: null }),
-    [facade, key]
-  )
-  useLayoutEffect(() => {
-    target.active = true
-    return () => {
-      target.active = false
-      target.request += 1
-      target.reading?.abort()
-      target.reading = null
+export function usePodConversationReload(
+  transcript: PodTranscript | null,
+  scope: string,
+  reload: () => void
+): void {
+  const reloadLists = useEffectEvent(reload)
+  const previous = useRef<{ scope: string; hadActivity: boolean } | null>(null)
+  const pending =
+    transcript?.messages.filter(
+      (message) =>
+        (message.kind === 'ask' || message.kind === 'approval') && message.state === 'pending'
+    ).length ?? 0
+  const lastId = transcript?.messages.at(-1)?.id
+  const replying = transcript?.replying ?? false
+  const hasTranscript = transcript !== null
+  useEffect(() => {
+    const hadActivity = previous.current?.scope === scope && previous.current.hadActivity
+    const hasActivity = lastId !== undefined || replying
+    previous.current = { scope, hadActivity: hasActivity }
+    if (!hasTranscript || (!hasActivity && !hadActivity)) {
+      return
     }
-  }, [target])
-  return target
-}
-
-/** Starts the target's newest read: its request number and the signal that stops it. */
-function beginPodRead(target: PodReadTarget): { mine: number; signal: AbortSignal } {
-  target.reading?.abort()
-  const reading = new AbortController()
-  target.reading = reading
-  target.request += 1
-  return { mine: target.request, signal: reading.signal }
+    const timer = setTimeout(() => reloadLists(), 400)
+    return () => clearTimeout(timer)
+  }, [scope, hasTranscript, pending, lastId, replying])
 }
 
 export function usePodThreads(
@@ -261,33 +264,48 @@ export function usePodItemAsks(
   botId: string | null,
   chatId: string | null,
   itemsChatId: string | null
-): { itemAsks: PodItemAskMessage[]; read: PodHostCardRead | null; reload: () => void } {
+): {
+  itemAsks: PodItemAskMessage[]
+  read: PodHostCardRead | null
+  reload: () => void
+  retry: () => void
+} {
   const target = usePodReadTarget(facade, JSON.stringify([botId, chatId, itemsChatId]))
   const [state, setState] = useState<{
     target: typeof target
     asks: PodItemAskMessage[]
     read: PodHostCardRead
   }>()
-  const reload = useCallback(() => {
-    if (!target.active || !botId || !itemsChatId) {
-      return
-    }
-    const { mine, signal } = beginPodRead(target)
-    const startedSeq = nextPodSequence()
-    void facade
-      .listItemAsks(botId, itemsChatId, signal)
-      .then((asks) => {
-        if (target.request === mine) {
-          setState({ target, asks, read: { startedSeq, messages: asks } })
-        }
-      })
-      .catch(() => {})
-  }, [facade, botId, itemsChatId, target])
+  const readItems = useCallback(
+    function read(force: boolean) {
+      if (!target.active || !botId || !itemsChatId || (!force && deferPodReload(target))) {
+        return
+      }
+      const { mine, signal } = beginPodRead(target)
+      const startedSeq = nextPodSequence()
+      void facade
+        .listItemAsks(botId, itemsChatId, signal)
+        .then((asks) => {
+          if (target.request === mine) {
+            setState({ target, asks, read: { startedSeq, messages: asks } })
+          }
+        })
+        .catch(() => {})
+        .then(() => {
+          if (finishPodRead(target, mine)) {
+            read(false)
+          }
+        })
+    },
+    [facade, botId, itemsChatId, target]
+  )
+  const reload = useCallback(() => readItems(false), [readItems])
+  const retry = useCallback(() => readItems(true), [readItems])
   useEffect(() => {
     reload()
   }, [reload])
-  usePodLinkRenewal(facade, reload)
+  usePodLinkRenewal(facade, retry)
   return state?.target === target
-    ? { itemAsks: state.asks, read: state.read, reload }
-    : { itemAsks: [], read: null, reload }
+    ? { itemAsks: state.asks, read: state.read, reload, retry }
+    : { itemAsks: [], read: null, reload, retry }
 }

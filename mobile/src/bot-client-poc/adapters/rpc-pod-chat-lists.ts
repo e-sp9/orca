@@ -65,6 +65,9 @@ export function createRpcPodChatLists(
     podRetryRead(read, { retryable: isLogicalClientCutoverError, signal, delaysMs })
 
   const listThreads = async (botId: string, signal?: AbortSignal): Promise<PodThread[]> => {
+    if (signal?.aborted) {
+      return []
+    }
     const answer = readHostMethodReply(
       await retryRead(() => botChatTreeRead.request(client, { botId }), signal),
       botChatTreeRead.interpret
@@ -81,6 +84,9 @@ export function createRpcPodChatLists(
         throw listFailure(error)
       }
     )
+    if (signal?.aborted) {
+      return []
+    }
     const answer = readHostMethodReply(reply, botsListRead.interpret)
     if (answer.kind !== 'answered') {
       throw new PodReadError(

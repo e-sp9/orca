@@ -96,6 +96,22 @@ async function firstAsk(facade: ReturnType<typeof pod>['pod']): Promise<PodItemA
 }
 
 describe('Bot item asks over the official item operations', () => {
+  it('skips item details when the list answers after cancellation', async () => {
+    const controller = new AbortController()
+    const { pod: facade, calls } = pod(
+      {
+        'bots.items.owner.list': () => {
+          controller.abort()
+          return listed
+        },
+        'bots.items.owner.show': () => ({ item: item('needs_you'), events: [questionEvent] })
+      },
+      []
+    )
+    await facade.listItemAsks('b1', 'home-1', controller.signal)
+    expect(calls.map((call) => call.method)).toEqual(['bots.items.owner.list'])
+  })
+
   it('lists the chat items waiting on the owner with their open ask and its images', async () => {
     const { pod: facade, calls } = pod(
       {

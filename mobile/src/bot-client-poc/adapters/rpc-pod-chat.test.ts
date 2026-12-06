@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { LogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import type { PodAskMessage, PodTranscript } from '../core/pod-chat-model'
 import { podTapPick } from '../core/pod-ask-answer'
@@ -271,6 +271,44 @@ function interruptedFirst<T>(times: number, answer: () => T): () => T {
 const NO_WAIT = [0, 0, 0]
 
 describe('reads across a connection switch', () => {
+  it('skips bot previews when the list answers after cancellation', async () => {
+    const controller = new AbortController()
+    const { client, calls } = fakeClient({
+      'bots.list': () => {
+        controller.abort()
+        return botsList()
+      },
+      'bots.chatTree': noChats
+    })
+    const pod = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+    await pod.listBots(controller.signal)
+    expect(calls.map((call) => call.method)).toEqual(['bots.list'])
+  })
+
+  it('cancels a scheduled visual retry when the reader leaves', async () => {
+    vi.useFakeTimers()
+    try {
+      const controller = new AbortController()
+      const rpc = fakeClient({
+        'agentSession.readVisual': () => {
+          rpc.switchConnection()
+          throw new LogicalClientCutoverError()
+        }
+      })
+      const pod = createRpcPodChat({ client: rpc.client, host: { id: 'h', name: 'desk' } })
+      const read = pod.readVisual('chat-1', 'cost.html', controller.signal)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(vi.getTimerCount()).toBe(1)
+      controller.abort()
+      expect(vi.getTimerCount()).toBe(0)
+      await vi.runAllTimersAsync()
+      await expect(read).resolves.toEqual({ kind: 'unavailable', reason: 'unreachable' })
+      expect(rpc.calls).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('reads the bot list again when a switch interrupts it', async () => {
     const { client, calls } = fakeClient({
       'bots.list': interruptedFirst(1, botsList),
