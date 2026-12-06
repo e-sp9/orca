@@ -86,41 +86,47 @@ export function usePodThreads(
   return { threads: threads.botId === botId ? threads.list : [], reload }
 }
 
+/** The open chat's stream; `receivedAt` is when its latest copy arrived (a fresh read of its cards). */
 export function usePodTranscript(
   facade: PodChatFacade,
   chatId: string | null
-): { transcript: PodTranscript | null; error: string | null } {
+): { transcript: PodTranscript | null; receivedAt: number | null; error: string | null } {
   const [state, setState] = useState<{
     chatId: string | null
     transcript: PodTranscript | null
+    receivedAt: number | null
     error: string | null
-  }>({ chatId: null, transcript: null, error: null })
+  }>({ chatId: null, transcript: null, receivedAt: null, error: null })
   useEffect(() => {
     if (!chatId) {
       return
     }
-    setState({ chatId, transcript: null, error: null })
+    setState({ chatId, transcript: null, receivedAt: null, error: null })
     return facade.openTranscript(
       chatId,
-      (transcript) => setState({ chatId, transcript, error: null }),
+      (transcript) => setState({ chatId, transcript, receivedAt: Date.now(), error: null }),
       (error) => setState((previous) => ({ ...previous, chatId, error }))
     )
   }, [facade, chatId])
   return state.chatId === chatId
-    ? { transcript: state.transcript, error: state.error }
-    : { transcript: null, error: null }
+    ? { transcript: state.transcript, receivedAt: state.receivedAt, error: state.error }
+    : { transcript: null, receivedAt: null, error: null }
 }
 
-/** The bot's items waiting on the owner in one chat; nothing until that chat is known. */
+/**
+ * The bot's items waiting on the owner in one chat; nothing until that chat is known. `readAt` is when
+ * the read behind them was asked for, so a later answer can tell a fresh read from an older one.
+ */
 export function usePodItemAsks(
   facade: PodChatFacade,
   botId: string | null,
   itemsChatId: string | null
-): { itemAsks: PodItemAskMessage[]; reload: () => void } {
-  const [state, setState] = useState<{ key: string | null; asks: PodItemAskMessage[] }>({
-    key: null,
-    asks: []
-  })
+): { itemAsks: PodItemAskMessage[]; readAt: number | null; reload: () => void } {
+  const [state, setState] = useState<{
+    key: string | null
+    asks: PodItemAskMessage[]
+    readAt: number | null
+  }>({ key: null, asks: [], readAt: null })
   const key = botId && itemsChatId ? `${botId}\u0000${itemsChatId}` : null
   const ask = useRef(0)
   const reload = useCallback(() => {
@@ -128,11 +134,12 @@ export function usePodItemAsks(
       return
     }
     const mine = ++ask.current
+    const readAt = Date.now()
     void facade
       .listItemAsks(botId, itemsChatId)
       .then((asks) => {
         if (ask.current === mine) {
-          setState({ key, asks })
+          setState({ key, asks, readAt })
         }
       })
       // A failed read keeps the cards already shown; the next reload tries again.
@@ -141,5 +148,7 @@ export function usePodItemAsks(
   useEffect(() => {
     reload()
   }, [reload])
-  return { itemAsks: state.key === key ? state.asks : [], reload }
+  return state.key === key
+    ? { itemAsks: state.asks, readAt: state.readAt, reload }
+    : { itemAsks: [], readAt: null, reload }
 }

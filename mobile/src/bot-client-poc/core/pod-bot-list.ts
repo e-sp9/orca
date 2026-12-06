@@ -1,6 +1,7 @@
 // The talk list's rules, kept pure so they are tested without a renderer: Needs you totals, the
 // three pinned bots, the "要確認" filter, search, and each bot's original geometric glyph.
 import type { PodBot, PodGlyph, PodGlyphShape, PodThread } from './pod-chat-model'
+import { podValidTime } from './pod-time'
 
 export const POD_PINNED_MAX = 3
 
@@ -190,11 +191,13 @@ export function orderPodThreads(threads: readonly PodThread[]): PodThread[] {
 
 /** "HH:MM" today, "昨日", or "M/D" — the list's compact time. */
 export function podRelativeTime(at: number | null, now: number): string {
-  if (at === null || !Number.isFinite(at) || at <= 0) {
+  const valid = podValidTime(at)
+  const nowValid = podValidTime(now)
+  if (valid === null || valid <= 0 || nowValid === null) {
     return ''
   }
-  const when = new Date(at)
-  const today = new Date(now)
+  const when = new Date(valid)
+  const today = new Date(nowValid)
   const sameDay = (a: Date, b: Date) =>
     a.getFullYear() === b.getFullYear() &&
     a.getMonth() === b.getMonth() &&

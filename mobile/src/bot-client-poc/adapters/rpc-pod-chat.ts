@@ -285,7 +285,7 @@ export function createRpcPodChat(deps: {
       )
     },
     listItemAsks: (botId, itemsChatId) => readPodItemAsks(client, botId, itemsChatId),
-    readImage: (path, workspaceId) => readPodHostImage(client, path, workspaceId),
+    readImage: (path, workspaceId, signal) => readPodHostImage(client, path, workspaceId, signal),
     async readVisual(chatId, file) {
       const read = await readMobileNativeChatVisual({ client, sessionId: chatId }, file)
       return read.kind === 'ready'

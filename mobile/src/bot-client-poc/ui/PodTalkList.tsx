@@ -11,6 +11,7 @@ import {
   type PodListFilter
 } from '../core/pod-bot-list'
 import { PodBotGlyph } from './PodBotGlyph'
+import { PodDemoTag } from './PodDemoTag'
 import { PlusIcon, SearchIcon } from './PodIcons'
 import { POD_TOUCH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
 
@@ -238,9 +239,13 @@ export function PodTalkList(props: PodTalkListProps) {
             {props.host.name}
           </Text>
         </View>
-        <View style={styles.hostMode}>
-          <Text style={styles.hostModeText}>{PATH_LABEL[props.host.path]}</Text>
-        </View>
+        {props.host.path === 'mock' ? (
+          <PodDemoTag />
+        ) : (
+          <View style={styles.hostMode}>
+            <Text style={styles.hostModeText}>{PATH_LABEL[props.host.path]}</Text>
+          </View>
+        )}
       </Pressable>
     </View>
   )

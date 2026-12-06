@@ -6,9 +6,23 @@ import type { BotItemQuestionShape } from '../../../../src/shared/bots/bot-item-
 import { botItemAnswersText } from '../../../../src/shared/bots/bot-item-answer-lines'
 import { botItemWaitingAsk } from '../../../../src/shared/bots/bot-item-question-answers'
 import type { PodItemAskMessage, PodPromptPick } from './pod-chat-model'
+import { podValidTime } from './pod-time'
 
-/** The ask still waiting on the owner: `open` are its unanswered line indexes. */
-export type PodOpenItemAsk = { askId: string; shape: BotItemQuestionShape; open: readonly number[] }
+/**
+ * The ask still waiting on the owner: `open` are its unanswered line indexes. `askedAt` is when the
+ * ask's own event was said, null when that event wasn't read (the item list alone doesn't say).
+ */
+export type PodOpenItemAsk = {
+  askId: string
+  shape: BotItemQuestionShape
+  open: readonly number[]
+  askedAt: number | null
+}
+
+/** When the ask was said: its event's time. Never the item's last activity, which later comments move. */
+function askedAtOf(events: readonly BotItemEvent[], askId: string): number | null {
+  return podValidTime(events.find((event) => event.id === askId)?.at)
+}
 
 /**
  * The item's ask still waiting on the owner, and its unanswered lines; the item's own copy of its
@@ -23,7 +37,14 @@ export function podOpenItemAsk(
   const waiting = botItemWaitingAsk(item, events)
   if (waiting) {
     const open = waiting.answers.flatMap((answer, index) => (answer ? [] : [index]))
-    return open.length > 0 ? { askId: waiting.askId, shape: waiting.shape, open } : null
+    return open.length > 0
+      ? {
+          askId: waiting.askId,
+          shape: waiting.shape,
+          open,
+          askedAt: askedAtOf(events, waiting.askId)
+        }
+      : null
   }
   const { question } = item
   const decisions = question?.decisions
@@ -35,15 +56,17 @@ export function podOpenItemAsk(
   ) {
     return null
   }
+  // The ask's event isn't among those read, so its time is unknown.
   return {
     askId: question.eventId,
     shape: { body: '', decisions },
-    open: decisions.map((_, index) => index)
+    open: decisions.map((_, index) => index),
+    askedAt: null
   }
 }
 
 export function podItemAskMessage(
-  item: Pick<BotItem, 'uid' | 'number' | 'title' | 'lastActivityAt'> & { chat?: { id: string } },
+  item: Pick<BotItem, 'uid' | 'number' | 'title'> & { chat?: { id: string } },
   ask: PodOpenItemAsk,
   images: readonly { path: string; name: string }[] = []
 ): PodItemAskMessage {
@@ -94,7 +117,8 @@ export function podItemAskMessage(
     images: [...images],
     state: 'pending',
     answered: {},
-    at: item.lastActivityAt
+    // Where the card sits in the chat: when it was asked, or unknown (placed last), never later.
+    at: ask.askedAt
   }
 }
 

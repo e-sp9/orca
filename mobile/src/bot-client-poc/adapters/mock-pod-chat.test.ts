@@ -86,4 +86,20 @@ describe('createMockPodChat', () => {
     )
     expect(await pod.readImage('/demo/research/missing-export.png', 'ws-research')).toBeNull()
   })
+
+  it('ends an image read the screen left with null', async () => {
+    const pending: Array<() => void> = []
+    const pod = createMockPodChat({ schedule: (run) => pending.push(run) })
+    const leaving = new AbortController()
+    const read = pod.readImage('/demo/research/hosting-chart.png', 'ws-research', leaving.signal)
+    leaving.abort()
+    await expect(read).resolves.toBeNull()
+    pending.forEach((run) => run())
+  })
+
+  it("times the demo item's card at its ask", async () => {
+    const pod = createMockPodChat({ streamDelayMs: 0, now: () => 10_000_000 })
+    const [card] = await pod.listItemAsks('release', 'release:home')
+    expect(card?.at).toBe(10_000_000 - 3 * 60_000)
+  })
 })

@@ -44,7 +44,8 @@ export interface PodChatFacade {
   /** Answers a chat's question or approval, or an item's ask (a comment naming the ask). */
   answer(chatId: string, prompt: PodPromptMessage, pick: PodPromptPick): Promise<PodWriteOutcome>
   /** An image on the host as a data URI; null when it can't be read (the bubble keeps a placeholder).
-   *  `workspaceId`: the chat's workspace, for images outside the attachment store. */
-  readImage(path: string, workspaceId: string | null): Promise<string | null>
+   *  `workspaceId`: the chat's workspace, for images outside the attachment store. `signal` stops
+   *  the read when the image leaves the screen; an aborted read resolves to null. */
+  readImage(path: string, workspaceId: string | null, signal?: AbortSignal): Promise<string | null>
   readVisual(chatId: string, file: string): Promise<PodVisualRead>
 }

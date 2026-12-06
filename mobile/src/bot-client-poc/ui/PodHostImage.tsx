@@ -5,7 +5,8 @@ import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { ImageIcon } from './PodIcons'
 import { usePodTheme } from './pod-theme'
 
-export type PodImageLoader = (path: string) => Promise<string | null>
+/** Reads a host image; `signal` aborts the read when the image leaves the screen. */
+export type PodImageLoader = (path: string, signal: AbortSignal) => Promise<string | null>
 
 function basename(path: string | null): string {
   return path ? (path.split('/').pop() ?? path) : '画像'
@@ -49,17 +50,18 @@ export function PodHostImage({
       setState({ kind: 'failed' })
       return
     }
-    let live = true
+    // Leaving the screen (or a new path) aborts the read, so it stops taking the host's time.
+    const reading = new AbortController()
     setState({ kind: 'loading' })
-    loadImage(path)
+    loadImage(path, reading.signal)
       .catch(() => null)
       .then((uri) => {
-        if (live) {
+        if (!reading.signal.aborted) {
           setState(uri ? { kind: 'ready', uri } : { kind: 'failed' })
         }
       })
     return () => {
-      live = false
+      reading.abort()
     }
   }, [path, previewUri, loadImage])
 

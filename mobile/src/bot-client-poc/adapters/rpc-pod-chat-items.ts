@@ -116,15 +116,13 @@ export async function answerPodItemAsk(
   }
 }
 
-/** A host image as a data URI, or null (older hosts, missing files, a dropped link). */
+/** A host image as a data URI, or null (older hosts, missing files, a dropped link, an abort). The
+ *  official reader takes the caller's signal, so leaving the screen stops the read. */
 export async function readPodHostImage(
   client: RpcClient,
   path: string,
-  workspaceId: string | null
+  workspaceId: string | null,
+  signal: AbortSignal = new AbortController().signal
 ): Promise<string | null> {
-  return readHostChatImage(
-    { client, worktreeId: workspaceId ?? '' },
-    path,
-    new AbortController().signal
-  )
+  return readHostChatImage({ client, worktreeId: workspaceId ?? '' }, path, signal)
 }

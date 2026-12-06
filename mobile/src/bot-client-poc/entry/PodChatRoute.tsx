@@ -1,10 +1,11 @@
 // Wires PodChat into the official app: the first paired desktop through the shared host client
 // (Direct / Relay, E2EE, reconnect all upstream's), the official pairing screens, and the official
-// photo picker. `?demo=1` runs the same screens on the in-memory host.
+// photo picker. Only a PodChat build has this route (any other goes home), and `?demo=1` runs the
+// same screens on the in-memory host only where the build allows the demo.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
+import { Redirect, Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { loadHosts } from '../../host-catalog/host-store'
 import type { HostProfile } from '../../host-catalog/host-profile'
@@ -17,6 +18,8 @@ import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { createRpcPodChat } from '../adapters/rpc-pod-chat'
 import type { PodImageDraft } from '../core/pod-chat-model'
 import { PodChatApp } from '../ui/PodChatApp'
+import { POD_CHAT_DEMO_ENABLED, POD_CHAT_ENTRY_ENABLED } from './pod-chat-entry-flag'
+import { podChatRouteMode } from './pod-chat-route-mode'
 
 let picked = 0
 
@@ -24,10 +27,21 @@ let picked = 0
 const NO_HEADER = { headerShown: false } as const
 
 export function PodChatRoute() {
+  const params = useLocalSearchParams<{ demo?: string }>()
+  const mode = podChatRouteMode({
+    entryEnabled: POD_CHAT_ENTRY_ENABLED,
+    demoEnabled: POD_CHAT_DEMO_ENABLED,
+    demoParam: params.demo
+  })
+  if (mode === 'home') {
+    return <Redirect href="/" />
+  }
+  return <PodChatScreen demo={mode === 'demo'} />
+}
+
+function PodChatScreen({ demo }: { demo: boolean }) {
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const params = useLocalSearchParams<{ demo?: string }>()
-  const demo = params.demo === '1'
   const [hosts, setHosts] = useState<HostProfile[] | null>(null)
   const picker = useMediaPicker()
 

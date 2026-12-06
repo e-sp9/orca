@@ -30,12 +30,15 @@ export function PodChatSheets(props: {
   threads: readonly PodThread[]
   host: PodHostLink
   mode: PodThemeMode
+  /** The theme follows the system's Light / Dark (nothing picked in the menu). */
+  followingSystem: boolean
   now: number
   bottomInset: number
   onClose: () => void
   onPickThread: (chatId: string) => void
   onNewThread: () => void
   onToggleMode: () => void
+  onFollowSystem: () => void
   onTogglePin: () => void
   onRefresh: () => void
   onRepair: () => void
@@ -50,6 +53,13 @@ export function PodChatSheets(props: {
           onClose={props.onClose}
           bottomInset={bottomInset}
           testID="pod-sheet-threads"
+          footer={
+            <PodSheetRow
+              label="新しいチャットを始める"
+              onPress={props.onNewThread}
+              testID="pod-thread-new"
+            />
+          }
         >
           {threads.map((each) => (
             <PodSheetRow
@@ -69,11 +79,6 @@ export function PodChatSheets(props: {
               onPress={() => props.onPickThread(each.chatId)}
             />
           ))}
-          <PodSheetRow
-            label="新しいチャットを始める"
-            onPress={props.onNewThread}
-            testID="pod-thread-new"
-          />
         </PodSheet>
       ) : null}
 
@@ -88,6 +93,13 @@ export function PodChatSheets(props: {
             label={props.mode === 'light' ? 'ダークモードにする' : 'ライトモードにする'}
             onPress={props.onToggleMode}
             testID="pod-menu-theme"
+          />
+          <PodSheetRow
+            label="システム設定に従う"
+            trailing={props.followingSystem ? '使用中' : null}
+            current={props.followingSystem}
+            onPress={props.followingSystem ? undefined : props.onFollowSystem}
+            testID="pod-menu-theme-system"
           />
           {bot ? (
             <PodSheetRow

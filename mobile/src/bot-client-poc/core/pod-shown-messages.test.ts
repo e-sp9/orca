@@ -3,8 +3,13 @@ import type { PodMessage, PodPromptMessage } from './pod-chat-model'
 import { podPromptAnsweredLocally, podTapPick } from './pod-ask-answer'
 import { podItemAskMessage } from './pod-item-ask'
 import { podPinnedBots } from './pod-bot-list'
-import { createPodPinnedStore, parsePodPinned, POD_PINNED_STORAGE_KEY } from './pod-pinned-store'
-import { podShownMessages } from './pod-shown-messages'
+import {
+  createPodPinnedStore,
+  parsePodPinned,
+  POD_PINNED_DEMO_STORAGE_KEY,
+  POD_PINNED_STORAGE_KEY
+} from './pod-pinned-store'
+import { podPlaceByTime, podShownMessages } from './pod-shown-messages'
 
 const say: PodMessage = {
   kind: 'text',
@@ -20,8 +25,8 @@ const shape = {
 }
 const ask = (uid: string, chat: string) =>
   podItemAskMessage(
-    { uid, number: 1, title: uid, lastActivityAt: 1, chat: { id: chat } },
-    { askId: 'e1', shape, open: [0] }
+    { uid, number: 1, title: uid, chat: { id: chat } },
+    { askId: 'e1', shape, open: [0], askedAt: 1 }
   )
 
 const row = (
@@ -113,6 +118,93 @@ describe('podShownMessages in time order', () => {
     ).toEqual(['r1', early.id, late.id, 'r2'])
     expect(ids(podShownMessages([], [late, early], new Map(), 'c1'))).toEqual([early.id, late.id])
   })
+
+  it('keeps cards asked at the same moment in the order given, in any slot', () => {
+    const cards = ['x', 'y', 'z'].map((id) => row(id, 20))
+    expect(ids(podPlaceByTime([row('r1', 10), row('r2', 30)], cards))).toEqual([
+      'r1',
+      'x',
+      'y',
+      'z',
+      'r2'
+    ])
+    const untimed = ['p', 'q'].map((id) => row(id, null))
+    expect(ids(podPlaceByTime([row('r1', 10)], [...untimed, row('t', 99)]))).toEqual([
+      'r1',
+      't',
+      'p',
+      'q'
+    ])
+  })
+
+  it('reads rows timed out of order on a clock that never runs backwards', () => {
+    // r2 was observed late (timed before r1); a card asked at 15 still goes after r1 and r2, not
+    // between them, and before r3.
+    const rows = [row('r1', 20), row('r2', 5), row('r3', 40)]
+    expect(ids(podPlaceByTime(rows, [row('card', 15)]))).toEqual(['card', 'r1', 'r2', 'r3'])
+    expect(ids(podPlaceByTime(rows, [row('card', 25)]))).toEqual(['r1', 'r2', 'card', 'r3'])
+    expect(ids(podPlaceByTime(rows, [row('card', 20)]))).toEqual(['r1', 'r2', 'card', 'r3'])
+  })
+
+  it('treats NaN, Infinity and Date-out-of-range times as no time', () => {
+    const rows = [row('r1', 10), row('bad', Number.NaN), row('huge', 9e15), row('r2', 30)]
+    for (const bad of [Number.NaN, Infinity, -Infinity, 9e15, -9e15]) {
+      expect(ids(podPlaceByTime(rows, [row('card', bad)]))).toEqual([
+        'r1',
+        'bad',
+        'huge',
+        'r2',
+        'card'
+      ])
+    }
+    // The bad rows count as said with r1, so a card at 20 waits until r2.
+    expect(ids(podPlaceByTime(rows, [row('card', 20)]))).toEqual([
+      'r1',
+      'bad',
+      'huge',
+      'card',
+      'r2'
+    ])
+  })
+
+  it('places many cards among many rows in one pass, in order', () => {
+    const rows = Array.from({ length: 2000 }, (_, index) => row(`r${index}`, index * 10))
+    const cards = Array.from({ length: 500 }, (_, index) => row(`c${index}`, 19_995 - index * 40))
+    const shown = podPlaceByTime(rows, cards)
+    expect(shown).toHaveLength(2500)
+    const times = shown.map((message) => message.at ?? 0)
+    expect(times.every((at, index) => index === 0 || at >= (times[index - 1] ?? 0))).toBe(true)
+  })
+})
+
+describe('item cards and later activity', () => {
+  it('keeps a card at its ask while later comments move the item’s last activity', () => {
+    // The ask was said at 100; a reply at 200; the item's lastActivityAt then moved to 300.
+    const card = podItemAskMessage(
+      { uid: 'i', number: 1, title: 'i', chat: { id: 'c1' } },
+      { askId: 'e1', shape, open: [0], askedAt: 100 }
+    )
+    const transcript = [row('before', 50), row('reply', 200), row('later', 300)]
+    expect(ids(podShownMessages(transcript, [card], new Map(), 'c1'))).toEqual([
+      'before',
+      card.id,
+      'reply',
+      'later'
+    ])
+  })
+
+  it('puts a card whose ask time is unknown last, rather than guessing a time', () => {
+    const card = podItemAskMessage(
+      { uid: 'i', number: 1, title: 'i', chat: { id: 'c1' } },
+      { askId: 'e1', shape, open: [0], askedAt: null }
+    )
+    expect(card.at).toBeNull()
+    expect(ids(podShownMessages([row('a', 50), row('b', 200)], [card], new Map(), 'c1'))).toEqual([
+      'a',
+      'b',
+      card.id
+    ])
+  })
 })
 
 describe('podShownMessages', () => {
@@ -161,6 +253,23 @@ describe('pinned store', () => {
     await store.save(['x', 'y'])
     expect(saved.get(POD_PINNED_STORAGE_KEY)).toBe('["x","y"]')
     expect(await store.load()).toEqual(['x', 'y'])
+  })
+
+  it('keeps the demo host’s pins under their own key, apart from the paired desktop’s', async () => {
+    const saved = new Map<string, string>([[POD_PINNED_STORAGE_KEY, '["real"]']])
+    const storage = {
+      getItem: async (key: string) => saved.get(key) ?? null,
+      setItem: async (key: string, value: string) => {
+        saved.set(key, value)
+      }
+    }
+    const demo = createPodPinnedStore(storage, POD_PINNED_DEMO_STORAGE_KEY)
+    expect(POD_PINNED_DEMO_STORAGE_KEY).not.toBe(POD_PINNED_STORAGE_KEY)
+    expect(await demo.load()).toBeNull()
+    await demo.save(['release', 'design'])
+    expect(saved.get(POD_PINNED_STORAGE_KEY)).toBe('["real"]')
+    expect(saved.get(POD_PINNED_DEMO_STORAGE_KEY)).toBe('["release","design"]')
+    expect(await createPodPinnedStore(storage).load()).toEqual(['real'])
   })
 
   it('survives a storage that throws', async () => {

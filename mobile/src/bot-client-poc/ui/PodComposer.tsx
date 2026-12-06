@@ -1,14 +1,41 @@
 // The chat's composer: a separate ＋ circle (screenshots, photos) beside the pill input, whose round
 // button is the mic until there is something to send, then the send arrow. The input grows with its
-// text up to a few lines, and the draft's pictures wait above it.
+// text up to a few lines, and the draft's pictures wait above it in one row that scrolls sideways,
+// so many pictures never cover the chat. A message that failed while a newer one was being written
+// waits above both, to send again, put back or drop.
 import { useEffect, useMemo, useState } from 'react'
-import { Image, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
+import {
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
+} from 'react-native'
 import type { PodImageDraft } from '../core/pod-chat-model'
+import type { PodDraft } from '../core/pod-outbox'
 import { ArrowUpIcon, CloseIcon, MicIcon, PlusIcon } from './PodIcons'
 import { POD_CHAT_MAX_WIDTH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
 
 const INPUT_LINE = 22
 const INPUT_MAX = 132
+const PREVIEW = 60
+
+export type PodFailedSend = {
+  payload: PodDraft
+  message: string
+  onRetry: () => void
+  onRestore: () => void
+  onDiscard: () => void
+}
+
+function failedSummary(payload: PodDraft): string {
+  const words = payload.text.trim().replace(/\s+/g, ' ')
+  const pictures = payload.images.length > 0 ? `画像 ${payload.images.length} 枚` : ''
+  return [words, pictures].filter(Boolean).join(' · ')
+}
 
 /** A placeholder that stays on one line, however long the bot's name. */
 export function podAskPlaceholder(name: string): string {
@@ -27,6 +54,9 @@ export function PodComposer(props: {
   onSend: () => void
   onAttach: () => void
   onMic: () => void
+  onFocus?: () => void
+  onBlur?: () => void
+  failed?: PodFailedSend | null
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
@@ -43,8 +73,16 @@ export function PodComposer(props: {
 
   return (
     <View style={styles.column}>
+      {props.failed ? <FailedBar failed={props.failed} styles={styles} theme={theme} /> : null}
       {props.draftImages.length > 0 ? (
-        <View style={styles.previewBar}>
+        <ScrollView
+          horizontal
+          testID="pod-draft-images"
+          style={styles.previewScroll}
+          contentContainerStyle={styles.previewBar}
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
           {props.draftImages.map((image) => (
             <View key={image.id} style={styles.previewChip}>
               {image.previewUri ? (
@@ -61,7 +99,7 @@ export function PodComposer(props: {
               </Pressable>
             </View>
           ))}
-        </View>
+        </ScrollView>
       ) : null}
       <View style={styles.row}>
         <Pressable
@@ -78,6 +116,8 @@ export function PodComposer(props: {
             testID="pod-composer-input"
             value={props.draftText}
             onChangeText={props.onDraftText}
+            onFocus={props.onFocus}
+            onBlur={props.onBlur}
             placeholder={podAskPlaceholder(props.botName)}
             placeholderTextColor={theme.ink3}
             multiline
@@ -117,17 +157,19 @@ function createStyles(theme: PodTheme) {
       paddingHorizontal: 12,
       gap: 8
     },
-    previewBar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 56 },
+    // One row, never taller than a picture: more pictures scroll sideways.
+    previewScroll: { flexGrow: 0, maxHeight: PREVIEW },
+    previewBar: { flexDirection: 'row', gap: 8, paddingLeft: 56, paddingRight: 4 },
     previewChip: {
-      width: 60,
-      height: 60,
+      width: PREVIEW,
+      height: PREVIEW,
       borderRadius: 14,
       overflow: 'hidden',
       backgroundColor: theme.surfaceSoft,
       borderWidth: 1,
       borderColor: theme.borderStrong
     },
-    previewImage: { width: 60, height: 60 },
+    previewImage: { width: PREVIEW, height: PREVIEW },
     previewRemove: {
       position: 'absolute',
       top: 4,
@@ -176,6 +218,85 @@ function createStyles(theme: PodTheme) {
       justifyContent: 'center',
       backgroundColor: theme.surfaceSoft
     },
-    sendActive: { backgroundColor: theme.pillButton }
+    sendActive: { backgroundColor: theme.pillButton },
+    failed: {
+      marginLeft: 54,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      minHeight: 40,
+      paddingLeft: 12,
+      paddingRight: 4,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      backgroundColor: theme.surface
+    },
+    failedBody: { flex: 1, minWidth: 0 },
+    failedTitle: { fontSize: 12, fontWeight: '600', color: theme.accent },
+    failedText: { fontSize: 12.5, color: theme.ink2 },
+    failedAction: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 14 },
+    failedActionText: { fontSize: 12.5, fontWeight: '600', color: theme.ink },
+    failedClose: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center'
+    }
   })
+}
+
+function FailedBar({
+  failed,
+  styles,
+  theme
+}: {
+  failed: PodFailedSend
+  styles: ReturnType<typeof createStyles>
+  theme: PodTheme
+}) {
+  return (
+    <View testID="pod-send-failed" style={styles.failed} accessibilityLiveRegion="polite">
+      <View
+        style={styles.failedBody}
+        accessible
+        accessibilityLabel={`送信できませんでした。${failed.message}`}
+      >
+        <Text numberOfLines={1} style={styles.failedTitle}>
+          {failed.message || '送信できませんでした'}
+        </Text>
+        <Text numberOfLines={1} style={styles.failedText}>
+          {failedSummary(failed.payload)}
+        </Text>
+      </View>
+      <Pressable
+        testID="pod-send-failed-retry"
+        accessibilityRole="button"
+        onPress={failed.onRetry}
+        style={styles.failedAction}
+      >
+        <Text style={styles.failedActionText}>再送</Text>
+      </Pressable>
+      <Pressable
+        testID="pod-send-failed-restore"
+        accessibilityRole="button"
+        accessibilityLabel="入力欄に戻す"
+        onPress={failed.onRestore}
+        style={styles.failedAction}
+      >
+        <Text style={styles.failedActionText}>戻す</Text>
+      </Pressable>
+      <Pressable
+        testID="pod-send-failed-discard"
+        accessibilityRole="button"
+        accessibilityLabel="送信できなかったメッセージを破棄"
+        hitSlop={6}
+        onPress={failed.onDiscard}
+        style={styles.failedClose}
+      >
+        <CloseIcon color={theme.ink3} size={11} />
+      </Pressable>
+    </View>
+  )
 }

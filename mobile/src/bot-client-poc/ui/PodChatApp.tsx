@@ -1,8 +1,9 @@
 // PodChat's root. It knows only the facade, so the same screens run against a paired desktop
 // (rpc-pod-chat) or the in-memory demo (mock-pod-chat). Narrow screens show one pane at a time;
-// from POD_TWO_PANE_MIN_WIDTH (an unfolded Fold) the list and the chat sit side by side.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { StyleSheet, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
+// from POD_TWO_PANE_MIN_WIDTH (an unfolded Fold) the list and the chat sit side by side. The demo
+// is marked on screen and keeps its own pinned row, apart from the paired desktop's.
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { StyleSheet, useColorScheme, useWindowDimensions, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot, PodImageDraft, PodVisualMessage, PodVisualRead } from '../core/pod-chat-model'
 import {
@@ -11,6 +12,7 @@ import {
   podPinnedBots,
   type PodListFilter
 } from '../core/pod-bot-list'
+import { podAnsweredHere, type PodHostCardRead } from '../core/pod-answer-state'
 import type { PodPinnedStore } from '../core/pod-pinned-store'
 import { podShownMessages } from '../core/pod-shown-messages'
 import { PodChatPane } from './PodChatPane'
@@ -18,6 +20,7 @@ import { PodChatSheets, type PodChatSheet } from './PodChatSheets'
 import { PodPairingWelcome } from './PodPairingWelcome'
 import { PodStatusBar } from './PodStatusBar'
 import { PodTalkList } from './PodTalkList'
+import { PodToast, usePodToast } from './PodToast'
 import {
   POD_LIST_PANE_WIDTH,
   POD_TWO_PANE_MIN_WIDTH,
@@ -34,7 +37,7 @@ import {
   usePodThreads,
   usePodTranscript
 } from './use-pod-chat-data'
-import { podAsyncPinnedStore, usePodPinned } from './use-pod-pinned'
+import { podAsyncPinnedStore, podDemoPinnedStore, usePodPinned } from './use-pod-pinned'
 
 export type PodChatAppProps = {
   /** Null until a desktop is paired: the welcome screen shows instead. */
@@ -50,13 +53,13 @@ export type PodChatAppProps = {
   insets?: { top: number; bottom: number }
   /** Pinned bot ids until the saved ones load (or when none were saved). */
   initialPinnedIds?: readonly string[]
-  /** Where pins persist; AsyncStorage by default. */
+  /** Where pins persist; AsyncStorage by default (the demo host's under a key of its own). */
   pinnedStore?: PodPinnedStore
 }
 
 export function PodChatApp(props: PodChatAppProps) {
   const system = useColorScheme()
-  // The system's appearance until the menu picks one for PodChat.
+  // The system's appearance until the menu picks one for PodChat (and again once it says so).
   const [picked, setMode] = useState<PodThemeMode | null>(props.initialThemeMode ?? null)
   const mode: PodThemeMode = picked ?? (system === 'dark' ? 'dark' : 'light')
   const theme = podTheme(mode)
@@ -71,6 +74,7 @@ export function PodChatApp(props: PodChatAppProps) {
             facade={props.facade}
             insets={insets}
             mode={mode}
+            followingSystem={picked === null}
             onMode={setMode}
           />
         ) : (
@@ -90,17 +94,20 @@ function PodChatShell(
     facade: PodChatFacade
     insets: { top: number; bottom: number }
     mode: PodThemeMode
-    onMode: (mode: PodThemeMode) => void
+    followingSystem: boolean
+    /** A theme picked for PodChat, or null to follow the system again. */
+    onMode: (mode: PodThemeMode | null) => void
   }
 ) {
   const { facade } = props
+  const demo = facade.source === 'mock'
   const theme = usePodTheme()
   const { width } = useWindowDimensions()
   const wide = width >= POD_TWO_PANE_MIN_WIDTH
   const host = usePodHost(facade)
   const { bots, loading, error, reload: reloadBots } = usePodBots(facade)
   const { pinnedIds, toggle: togglePin } = usePodPinned(
-    props.pinnedStore ?? podAsyncPinnedStore,
+    props.pinnedStore ?? (demo ? podDemoPinnedStore : podAsyncPinnedStore),
     props.initialPinnedIds
   )
   const pinned = useMemo(() => podPinnedBots(bots, pinnedIds), [bots, pinnedIds])
@@ -113,17 +120,8 @@ function PodChatShell(
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [sheet, setSheet] = useState<PodChatSheet | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const { toast, showToast } = usePodToast()
   const [now, setNow] = useState(() => Date.now())
-
-  const showToast = useCallback((message: string) => {
-    setToast(message)
-    if (toastTimer.current) {
-      clearTimeout(toastTimer.current)
-    }
-    toastTimer.current = setTimeout(() => setToast(null), 2200)
-  }, [])
 
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 60_000)
@@ -147,8 +145,24 @@ function PodChatShell(
     null
   const thread = threads.find((each) => each.chatId === chatId) ?? null
   const itemsChatId = thread?.itemsChatId ?? null
-  const { transcript, error: transcriptError } = usePodTranscript(facade, chatId)
-  const { itemAsks, reload: reloadItems } = usePodItemAsks(facade, selectedBotId, itemsChatId)
+  const { transcript, receivedAt, error: transcriptError } = usePodTranscript(facade, chatId)
+  const {
+    itemAsks,
+    readAt: itemsReadAt,
+    reload: reloadItems
+  } = usePodItemAsks(facade, selectedBotId, itemsChatId)
+  // The host's latest copies of the open chat's cards, to settle answers whose delivery is unknown.
+  const transcriptRead = useMemo<PodHostCardRead | null>(
+    () =>
+      transcript && receivedAt !== null
+        ? { startedAt: receivedAt, messages: transcript.messages }
+        : null,
+    [transcript, receivedAt]
+  )
+  const itemsRead = useMemo<PodHostCardRead | null>(
+    () => (itemsReadAt !== null ? { startedAt: itemsReadAt, messages: itemAsks } : null),
+    [itemAsks, itemsReadAt]
+  )
   const actions = usePodChatActions({
     facade,
     chatId,
@@ -159,17 +173,20 @@ function PodChatShell(
       reloadBots()
       reloadThreads()
       reloadItems()
-    }
+    },
+    transcriptRead,
+    itemsRead
   })
 
   // The transcript, then the chat's waiting items; cards answered here read as answered.
+  const answeredHere = useMemo(() => podAnsweredHere(actions.answers), [actions.answers])
   const shownTranscript = useMemo(
     () =>
       transcript && {
         ...transcript,
-        messages: podShownMessages(transcript.messages, itemAsks, actions.answered, itemsChatId)
+        messages: podShownMessages(transcript.messages, itemAsks, answeredHere, itemsChatId)
       },
-    [transcript, itemAsks, actions.answered, itemsChatId]
+    [transcript, itemAsks, answeredHere, itemsChatId]
   )
 
   // Counts, previews and items follow what the open chat shows.
@@ -190,7 +207,7 @@ function PodChatShell(
 
   const workspaceId = bot?.workspaceId ?? null
   const loadImage = useCallback(
-    (path: string) => facade.readImage(path, workspaceId),
+    (path: string, signal: AbortSignal) => facade.readImage(path, workspaceId, signal),
     [facade, workspaceId]
   )
 
@@ -280,6 +297,16 @@ function PodChatShell(
       draftText={actions.draft.text}
       draftImages={actions.draft.images}
       sending={actions.sending}
+      failed={
+        actions.failed && {
+          payload: actions.failed.payload,
+          message: actions.failed.message,
+          onRetry: () => void actions.retryFailed(),
+          onRestore: actions.restoreFailed,
+          onDiscard: actions.discardFailed
+        }
+      }
+      demo={demo}
       onDraftText={actions.setDraftText}
       onRemoveImage={actions.removeImage}
       onSend={() => void actions.send()}
@@ -335,6 +362,7 @@ function PodChatShell(
           threads={threads}
           host={host}
           mode={props.mode}
+          followingSystem={props.followingSystem}
           now={now}
           bottomInset={props.insets.bottom}
           onClose={() => setSheet(null)}
@@ -347,6 +375,10 @@ function PodChatShell(
           onNewThread={() => void newThread()}
           onToggleMode={() => {
             props.onMode(props.mode === 'light' ? 'dark' : 'light')
+            setSheet(null)
+          }}
+          onFollowSystem={() => {
+            props.onMode(null)
             setSheet(null)
           }}
           onTogglePin={() => {
@@ -364,18 +396,7 @@ function PodChatShell(
           onRepair={props.onPairScan}
         />
       ) : null}
-      {toast ? (
-        <View pointerEvents="none" style={[styles.toastWrap, { bottom: 96 + props.insets.bottom }]}>
-          <View style={[styles.toast, { backgroundColor: theme.pillButton }]}>
-            <Text
-              accessibilityLiveRegion="polite"
-              style={[styles.toastText, { color: theme.pillButtonText }]}
-            >
-              {toast}
-            </Text>
-          </View>
-        </View>
-      ) : null}
+      <PodToast message={toast} bottom={96 + props.insets.bottom} />
     </View>
   )
 }
@@ -384,8 +405,5 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   twoPane: { flex: 1, flexDirection: 'row' },
   listPane: { width: POD_LIST_PANE_WIDTH, borderRightWidth: StyleSheet.hairlineWidth * 2 },
-  chatPane: { flex: 1 },
-  toastWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 50 },
-  toast: { borderRadius: 999, paddingHorizontal: 18, paddingVertical: 11, maxWidth: '86%' },
-  toastText: { fontSize: 13.5, fontWeight: '500', textAlign: 'center' }
+  chatPane: { flex: 1 }
 })

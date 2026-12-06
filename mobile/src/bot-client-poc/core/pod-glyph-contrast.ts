@@ -1,12 +1,17 @@
 // A glyph's colours on the canvas it sits on. A bot's colour that nearly matches the canvas (a black
 // glyph in Dark, a host-picked near-white one in Light) flips to the canvas's ink, so every bot
-// stays visible in both themes; every other colour is kept as the bot's own.
+// stays visible in both themes; every other colour is kept as the bot's own. The small mark inside
+// then takes white or near-black, whichever stands out more on that fill (dark on amber, white on
+// blue).
 
 /** Below this contrast ratio against the canvas, a glyph flips to the canvas's ink. */
 export const POD_GLYPH_MIN_CONTRAST = 2
 
 const LIGHT_INK = '#EDEDEA'
 const DARK_INK = '#161616'
+/** The mark's two choices. */
+export const POD_GLYPH_MARK_LIGHT = '#FFFFFF'
+export const POD_GLYPH_MARK_DARK = '#141414'
 
 function channel(value: number): number {
   const scaled = value / 255
@@ -34,12 +39,20 @@ export function podContrastRatio(a: string, b: string): number | null {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
 }
 
-/** The fill and the two small marks of a glyph drawn on `canvas`. */
+/** The mark colour that reads best on `fill`: white unless near-black contrasts more. */
+export function podGlyphMarkOn(fill: string): string {
+  const light = podContrastRatio(POD_GLYPH_MARK_LIGHT, fill)
+  const dark = podContrastRatio(POD_GLYPH_MARK_DARK, fill)
+  return light !== null && dark !== null && dark > light
+    ? POD_GLYPH_MARK_DARK
+    : POD_GLYPH_MARK_LIGHT
+}
+
+/** The fill and the small mark of a glyph drawn on `canvas`. */
 export function podGlyphColors(color: string, canvas: string): { fill: string; mark: string } {
   const ratio = podContrastRatio(color, canvas)
-  if (ratio === null || ratio >= POD_GLYPH_MIN_CONTRAST) {
-    return { fill: color, mark: '#FFFFFF' }
-  }
   const darkCanvas = (podLuminance(canvas) ?? 1) < 0.2
-  return darkCanvas ? { fill: LIGHT_INK, mark: DARK_INK } : { fill: DARK_INK, mark: '#FFFFFF' }
+  const fill =
+    ratio === null || ratio >= POD_GLYPH_MIN_CONTRAST ? color : darkCanvas ? LIGHT_INK : DARK_INK
+  return { fill, mark: podGlyphMarkOn(fill) }
 }

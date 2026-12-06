@@ -1,7 +1,8 @@
 // A bottom sheet drawn inside the app's own root view (no native Modal), so it behaves the same on
-// a phone, an unfolded Fold and the web preview.
+// a phone, an unfolded Fold and the web preview. Its title stays put and its rows scroll when there
+// are more than the sheet's height holds; an optional footer stays under them.
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { CloseIcon } from './PodIcons'
 import { usePodTheme } from './pod-theme'
 
@@ -10,12 +11,15 @@ export function PodSheet({
   onClose,
   children,
   full,
+  footer,
   bottomInset = 0,
   testID
 }: {
   title: string
   onClose: () => void
   children: ReactNode
+  /** Rows kept under the scrolling ones (a sheet's own action). */
+  footer?: ReactNode
   /** A near full-screen card, for the HTML document viewer. */
   full?: boolean
   /** The home indicator / gesture bar: the sheet's last row stays above it. */
@@ -53,7 +57,18 @@ export function PodSheet({
             <CloseIcon color={theme.ink2} />
           </Pressable>
         </View>
-        <View style={full ? styles.fullBody : null}>{children}</View>
+        {full ? (
+          <View style={styles.fullBody}>{children}</View>
+        ) : (
+          <ScrollView
+            style={styles.scroll}
+            testID={testID ? `${testID}-scroll` : undefined}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
+        )}
+        {footer && !full ? <View style={styles.footer}>{footer}</View> : null}
       </View>
     </View>
   )
@@ -145,6 +160,9 @@ const styles = StyleSheet.create({
     paddingBottom: 12
   },
   fullBody: { flex: 1, borderRadius: 14, overflow: 'hidden' },
+  // Shrinks to what's left of the sheet's 82% under the title, then scrolls.
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  footer: { flexShrink: 0, paddingTop: 4 },
   grab: { width: 36, height: 4, borderRadius: 999, alignSelf: 'center', marginBottom: 12 },
   titleRow: {
     flexDirection: 'row',

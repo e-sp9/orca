@@ -1,0 +1,110 @@
+// A card answered on this phone, from the tap until the host's own copy agrees. It reads as answered
+// at once, in one of three phases: `submitting` (sent, no reply yet), `unknown` (the reply never came,
+// so it may or may not have landed) and `confirmed` (the host took it). A refusal drops it. An
+// `unknown` answer is checked against the host's next fresh read: when that read still lists the
+// card as waiting, the answer never landed, so the card opens again to be answered once more.
+import { podPromptAnsweredLocally } from './pod-ask-answer'
+import type { PodMessage, PodPromptMessage, PodPromptPick, PodWriteOutcome } from './pod-chat-model'
+
+export type PodAnswerPhase = 'submitting' | 'unknown' | 'confirmed'
+
+export type PodLocalAnswer = {
+  phase: PodAnswerPhase
+  /** The card as answered here, drawn over the host's waiting copy. */
+  shown: PodPromptMessage
+  /** When the host's reply (or its absence) settled the phase; null while submitting. */
+  settledAt: number | null
+}
+
+export type PodLocalAnswers = ReadonlyMap<string, PodLocalAnswer>
+
+/** One read of the host's cards: when the read was asked for, and what it returned. */
+export type PodHostCardRead = { startedAt: number; messages: readonly PodMessage[] }
+
+export function podAnswerSubmitting(
+  answers: PodLocalAnswers,
+  prompt: PodPromptMessage,
+  pick: PodPromptPick
+): PodLocalAnswers {
+  return new Map(answers).set(prompt.id, {
+    phase: 'submitting',
+    shown: podPromptAnsweredLocally(prompt, pick),
+    settledAt: null
+  })
+}
+
+/** The host's reply to an answer: accepted confirms it, unknown leaves it in doubt, rejected drops it. */
+export function podAnswerSettled(
+  answers: PodLocalAnswers,
+  promptId: string,
+  outcome: PodWriteOutcome,
+  at: number
+): PodLocalAnswers {
+  const current = answers.get(promptId)
+  if (!current) {
+    return answers
+  }
+  const next = new Map(answers)
+  if (outcome.status === 'rejected') {
+    next.delete(promptId)
+  } else {
+    next.set(promptId, {
+      ...current,
+      phase: outcome.status === 'accepted' ? 'confirmed' : 'unknown',
+      settledAt: at
+    })
+  }
+  return next
+}
+
+function waiting(message: PodMessage): boolean {
+  return (
+    (message.kind === 'ask' || message.kind === 'approval' || message.kind === 'item-ask') &&
+    message.state === 'pending'
+  )
+}
+
+/**
+ * Opens again every `unknown` answer whose card a read asked for after the answer settled still
+ * lists as waiting. A read that started earlier proves nothing (it may predate the answer), and a
+ * `submitting` or `confirmed` answer is left alone. Returns the same map when nothing changed.
+ */
+export function podReopenUnlanded(
+  answers: PodLocalAnswers,
+  read: PodHostCardRead
+): { answers: PodLocalAnswers; reopened: string[] } {
+  const reopened: string[] = []
+  for (const message of read.messages) {
+    const local = answers.get(message.id)
+    if (
+      local?.phase === 'unknown' &&
+      local.settledAt !== null &&
+      read.startedAt >= local.settledAt &&
+      waiting(message)
+    ) {
+      reopened.push(message.id)
+    }
+  }
+  if (reopened.length === 0) {
+    return { answers, reopened }
+  }
+  const next = new Map(answers)
+  for (const id of reopened) {
+    next.delete(id)
+  }
+  return { answers: next, reopened }
+}
+
+/** The cards to draw as answered, for podShownMessages. */
+export function podAnsweredHere(answers: PodLocalAnswers): ReadonlyMap<string, PodPromptMessage> {
+  const shown = new Map<string, PodPromptMessage>()
+  for (const [id, local] of answers) {
+    shown.set(id, local.shown)
+  }
+  return shown
+}
+
+/** A card is still on its way to the host (no second answer until it settles). */
+export function podAnswerInFlight(answers: PodLocalAnswers, promptId: string): boolean {
+  return answers.get(promptId)?.phase === 'submitting'
+}

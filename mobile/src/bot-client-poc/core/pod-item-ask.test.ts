@@ -8,7 +8,6 @@ const item = {
   uid: 'u-7',
   number: 7,
   title: 'Pick a launch day',
-  lastActivityAt: 50,
   chat: { id: 'c1' }
 }
 
@@ -42,9 +41,11 @@ const twoQuestions: BotItemQuestionShape = {
 
 describe('podItemAskMessage', () => {
   it('draws the open lines as A/B/C questions with their detail and recommendation', () => {
-    const message = podItemAskMessage(item, { askId: 'e9', shape: oneQuestion, open: [0] }, [
-      { path: '/att/a.png', name: 'a.png' }
-    ])
+    const message = podItemAskMessage(
+      item,
+      { askId: 'e9', shape: oneQuestion, open: [0], askedAt: 40 },
+      [{ path: '/att/a.png', name: 'a.png' }]
+    )
     expect(message).toMatchObject({
       kind: 'item-ask',
       id: 'item:u-7:e9',
@@ -71,14 +72,24 @@ describe('podItemAskMessage', () => {
   })
 
   it('leaves out lines another comment already answered', () => {
-    const message = podItemAskMessage(item, { askId: 'e9', shape: twoQuestions, open: [1] })
+    const message = podItemAskMessage(item, {
+      askId: 'e9',
+      shape: twoQuestions,
+      open: [1],
+      askedAt: 40
+    })
     expect(message.questions.map((question) => question.id)).toEqual(['1'])
   })
 })
 
 describe('podItemAnswerComment', () => {
   it('answers one question with the reply label alone and the official quick-reply request id', () => {
-    const message = podItemAskMessage(item, { askId: 'e9', shape: oneQuestion, open: [0] })
+    const message = podItemAskMessage(item, {
+      askId: 'e9',
+      shape: oneQuestion,
+      open: [0],
+      askedAt: 40
+    })
     expect(podAnswerRequest(message, podTapPick(message, '1'))).toEqual({
       ok: true,
       request: {
@@ -95,7 +106,12 @@ describe('podItemAnswerComment', () => {
   })
 
   it('takes the owner own words, and a stable request id for them', () => {
-    const message = podItemAskMessage(item, { askId: 'e9', shape: oneQuestion, open: [0] })
+    const message = podItemAskMessage(item, {
+      askId: 'e9',
+      shape: oneQuestion,
+      open: [0],
+      askedAt: 40
+    })
     const first = podItemAnswerComment(message, { optionIds: {}, freeText: { '0': 'Friday' } })
     const again = podItemAnswerComment(message, { optionIds: {}, freeText: { '0': 'Friday' } })
     expect(first.ok && first.comment.text).toBe('Friday')
@@ -104,7 +120,12 @@ describe('podItemAnswerComment', () => {
   })
 
   it('writes several questions as the shared "Question → answer" lines and skips the open ones left blank', () => {
-    const message = podItemAskMessage(item, { askId: 'e5', shape: twoQuestions, open: [0, 1] })
+    const message = podItemAskMessage(item, {
+      askId: 'e5',
+      shape: twoQuestions,
+      open: [0, 1],
+      askedAt: 40
+    })
     const built = podItemAnswerComment(message, { optionIds: { '1': ['0', '1'] } })
     expect(built).toEqual({
       ok: true,
@@ -117,7 +138,12 @@ describe('podItemAnswerComment', () => {
   })
 
   it('refuses an unknown reply, two picks on a single-choice line, an empty answer and a settled card', () => {
-    const message = podItemAskMessage(item, { askId: 'e5', shape: twoQuestions, open: [0, 1] })
+    const message = podItemAskMessage(item, {
+      askId: 'e5',
+      shape: twoQuestions,
+      open: [0, 1],
+      askedAt: 40
+    })
     expect(podItemAnswerComment(message, { optionIds: { '0': ['9'] } }).ok).toBe(false)
     expect(podItemAnswerComment(message, { optionIds: { '0': ['0', '0'] } }).ok).toBe(false)
     expect(podItemAnswerComment(message, { optionIds: {} }).ok).toBe(false)

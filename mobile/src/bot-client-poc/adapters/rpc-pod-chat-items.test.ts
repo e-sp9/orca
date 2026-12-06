@@ -126,6 +126,47 @@ describe('Bot item asks over the official item operations', () => {
     })
   })
 
+  it("times the card at its ask's event, not the item's last activity", async () => {
+    // A later comment (e43 at 5000) moved lastActivityAt past the ask (e41 at 1000).
+    const reply = {
+      id: 'e43',
+      kind: 'commented',
+      actor: { kind: 'bot', botId: 'b1', chatId: 'home-1' },
+      data: { text: 'Still waiting on you' },
+      at: 5000
+    }
+    const moved = item('needs_you', { lastActivityAt: 5000, updatedAt: 5000, lastEventId: 'e43' })
+    const { pod: facade } = pod(
+      {
+        'bots.items.owner.list': () => ({ ...listed, items: [moved] }),
+        'bots.items.owner.show': () => ({ item: moved, events: [questionEvent, reply] })
+      },
+      ALL_CAPABILITIES
+    )
+    const waiting = await firstAsk(facade)
+    expect(waiting.askId).toBe('e41')
+    expect(waiting.at).toBe(1000)
+  })
+
+  it('leaves the time unknown when only the list was read', async () => {
+    const listedOnly = item('needs_you', {
+      lastActivityAt: 5000,
+      question: {
+        eventId: 'e41',
+        text: 'When?',
+        decisions: [{ question: 'When?', replies: [{ label: 'Tonight', recommended: true }] }]
+      }
+    })
+    // No `show` reply: the item's own read fails, so the card is built from the list alone.
+    const { pod: facade } = pod(
+      { 'bots.items.owner.list': () => ({ ...listed, items: [listedOnly] }) },
+      ALL_CAPABILITIES
+    )
+    const waiting = await firstAsk(facade)
+    expect(waiting.askId).toBe('e41')
+    expect(waiting.at).toBeNull()
+  })
+
   it('re-reads the item, then comments with questionId, requestId and the reply label', async () => {
     const { pod: facade, calls } = pod(
       {
@@ -215,6 +256,27 @@ describe('host images', () => {
       method: 'files.readChatImage',
       params: { worktree: 'id:ws-1', path: '/Users/me/shots/s.jpg' }
     })
+  })
+
+  it("passes the screen's abort signal to the official reader", async () => {
+    const reply = { isImage: true, mimeType: 'image/png', content: 'iVBOR' }
+    const { pod: facade, calls } = pod({ 'agentSessionAttachment.read': () => reply }, [])
+    // Already gone: no read at all.
+    const gone = new AbortController()
+    gone.abort()
+    await expect(
+      facade.readImage('/store/agent-session-attachments/u/b.png', 'ws-1', gone.signal)
+    ).resolves.toBeNull()
+    expect(calls).toEqual([])
+    // Gone while the read was out: the late answer is dropped.
+    const leaving = new AbortController()
+    const read = facade.readImage(
+      '/store/agent-session-attachments/u/c.png',
+      'ws-1',
+      leaving.signal
+    )
+    leaving.abort()
+    await expect(read).resolves.toBeNull()
   })
 
   it('reads as null when the host refuses, so the bubble keeps its placeholder', async () => {

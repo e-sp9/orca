@@ -276,11 +276,16 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       streamReply(chatId, `「${picked?.label ?? '選択'}」で進めます。完了したら報告します。`)
       return { status: 'accepted' }
     },
-    readImage(path) {
-      // A short wait, as a host read takes, so the bubble's loading state shows.
-      return new Promise((resolve) =>
-        schedule(() => resolve(DEMO_HOST_IMAGES[path] ?? uploads.get(path) ?? null), delay * 4)
-      )
+    readImage(path, _workspaceId, signal) {
+      // A short wait, as a host read takes, so the bubble's loading state shows; an abort ends it.
+      return new Promise((resolve) => {
+        signal?.addEventListener('abort', () => resolve(null), { once: true })
+        schedule(
+          () =>
+            resolve(signal?.aborted ? null : (DEMO_HOST_IMAGES[path] ?? uploads.get(path) ?? null)),
+          delay * 4
+        )
+      })
     },
     async readVisual(_chatId, file) {
       return { kind: 'ready', html: DEMO_VISUAL(file.replace(/\.html$/, '')) }

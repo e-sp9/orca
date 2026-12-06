@@ -35,11 +35,11 @@ export function demoItemAsks(now: number): Record<string, PodItemAskMessage[]> {
           uid: 'demo-item-12',
           number: 12,
           title: 'ステージング DB の移行タイミング',
-          lastActivityAt: now - 3 * 60_000,
           chat: { id: 'release:home' }
         },
         {
           askId: 'e41',
+          askedAt: now - 3 * 60_000,
           shape: {
             body: 'ステージングで移行リハーサルが完了しました（差分のスクショを添付）。',
             decisions: [

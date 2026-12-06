@@ -26,10 +26,13 @@ export type PodMessageHandlers = {
 
 export function PodTimelineView({
   entries,
-  handlers
+  handlers,
+  onMessageLayout
 }: {
   entries: readonly PodTimelineEntry[]
   handlers: PodMessageHandlers
+  /** Where each row sits in the scroll content (top and height), for jumping back to a card. */
+  onMessageLayout?: (id: string, top: number, height: number) => void
 }) {
   const styles = usePodMessageStyles()
   const gapStyle: Record<PodTimelineGap, object> = {
@@ -45,7 +48,20 @@ export function PodTimelineView({
             {entry.label}
           </Text>
         ) : (
-          <View key={entry.message.id} style={gapStyle[entry.gap]}>
+          <View
+            key={entry.message.id}
+            style={gapStyle[entry.gap]}
+            onLayout={
+              onMessageLayout
+                ? (event) =>
+                    onMessageLayout(
+                      entry.message.id,
+                      event.nativeEvent.layout.y,
+                      event.nativeEvent.layout.height
+                    )
+                : undefined
+            }
+          >
             <PodMessageView message={entry.message} handlers={handlers} />
           </View>
         )

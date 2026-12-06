@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { PodMessage } from './pod-chat-model'
-import { podContrastRatio, podGlyphColors, podLuminance } from './pod-glyph-contrast'
+import {
+  podContrastRatio,
+  podGlyphColors,
+  podGlyphMarkOn,
+  podLuminance,
+  POD_GLYPH_MARK_DARK,
+  POD_GLYPH_MARK_LIGHT
+} from './pod-glyph-contrast'
+import { POD_MAX_TIME_MS, podValidTime } from './pod-time'
 import { POD_TIMELINE_PAUSE_MS, podTimeLabel, podTimeline } from './pod-timeline'
 
 const MINUTE = 60_000
@@ -101,7 +109,7 @@ describe('podGlyphColors', () => {
   })
 
   it('flips a black glyph on the dark canvas and keeps coloured ones as they are', () => {
-    expect(podGlyphColors('#141414', '#0B0B0C')).toEqual({ fill: '#EDEDEA', mark: '#161616' })
+    expect(podGlyphColors('#141414', '#0B0B0C')).toEqual({ fill: '#EDEDEA', mark: '#141414' })
     expect(podGlyphColors('#141414', '#FFFFFF')).toEqual({ fill: '#141414', mark: '#FFFFFF' })
     for (const color of ['#c97a2b', '#1f7aec', '#16a34a', '#7c3aed', '#52525b', '#4f46e5']) {
       expect(podGlyphColors(color, '#0B0B0C').fill).toBe(color)
@@ -111,5 +119,104 @@ describe('podGlyphColors', () => {
 
   it('flips a near-white host colour on the light canvas', () => {
     expect(podGlyphColors('#FAFAFA', '#FFFFFF')).toEqual({ fill: '#161616', mark: '#FFFFFF' })
+  })
+
+  it('gives a light fill (amber) a dark mark, and a deep fill a white one', () => {
+    // White on #F59E0B is about 2.2:1; near-black is about 8.6:1.
+    expect(podContrastRatio(POD_GLYPH_MARK_LIGHT, '#F59E0B')).toBeLessThan(2.5)
+    expect(podGlyphColors('#F59E0B', '#FFFFFF')).toEqual({
+      fill: '#F59E0B',
+      mark: POD_GLYPH_MARK_DARK
+    })
+    expect(podGlyphColors('#F59E0B', '#0B0B0C').mark).toBe(POD_GLYPH_MARK_DARK)
+    for (const fill of ['#7c3aed', '#e11d48', '#4f46e5', '#141414', '#52525b']) {
+      expect(podGlyphMarkOn(fill)).toBe(POD_GLYPH_MARK_LIGHT)
+    }
+    for (const fill of ['#F59E0B', '#FACC15', '#A3E635', '#EDEDEA']) {
+      expect(podGlyphMarkOn(fill)).toBe(POD_GLYPH_MARK_DARK)
+    }
+  })
+
+  it('always picks the mark with the higher contrast on its fill (never under 4.2:1)', () => {
+    const palette = ['#141414', '#c97a2b', '#1f7aec', '#16a34a', '#7c3aed', '#0d9488']
+    for (const color of [...palette, '#e11d48', '#059669', '#4f46e5', '#ea580c', '#52525b']) {
+      for (const canvas of ['#FFFFFF', '#0B0B0C']) {
+        const { fill, mark } = podGlyphColors(color, canvas)
+        const other = mark === POD_GLYPH_MARK_LIGHT ? POD_GLYPH_MARK_DARK : POD_GLYPH_MARK_LIGHT
+        expect(podContrastRatio(mark, fill)!).toBeGreaterThanOrEqual(podContrastRatio(other, fill)!)
+        expect(podContrastRatio(mark, fill)!).toBeGreaterThanOrEqual(4.2)
+      }
+    }
+  })
+})
+
+describe('time values', () => {
+  it('takes only finite times a Date can hold', () => {
+    expect(podValidTime(0)).toBe(0)
+    expect(podValidTime(POD_MAX_TIME_MS)).toBe(POD_MAX_TIME_MS)
+    expect(podValidTime(-POD_MAX_TIME_MS)).toBe(-POD_MAX_TIME_MS)
+    for (const bad of [
+      null,
+      undefined,
+      Number.NaN,
+      Infinity,
+      -Infinity,
+      POD_MAX_TIME_MS + 1,
+      1e300
+    ]) {
+      expect(podValidTime(bad)).toBeNull()
+    }
+  })
+
+  it('never labels with NaN, whatever the host sends', () => {
+    for (const bad of [Number.NaN, Infinity, 9e15, -9e15]) {
+      expect(podTimeLabel(bad, NOW)).toBe('')
+      const labels = podTimeline([say('a', bad), say('b', NOW)], NOW)
+        .filter((entry) => entry.kind === 'time')
+        .map((entry) => (entry.kind === 'time' ? entry.label : ''))
+      expect(labels).toEqual(['今日 9:30'])
+      expect(labels.join('')).not.toContain('NaN')
+    }
+    // A `now` out of range still gives a full, readable date.
+    expect(podTimeLabel(new Date(2026, 11, 6, 8, 5).getTime(), 9e15)).toBe('2026/12/6 8:05')
+  })
+
+  it('puts a line at a pause of exactly 30 minutes, not at 29:59', () => {
+    const start = NOW - 60 * MINUTE
+    expect(
+      shape([
+        say('a', start),
+        say('b', start + POD_TIMELINE_PAUSE_MS - 1000),
+        say('c', start + POD_TIMELINE_PAUSE_MS - 1000 + POD_TIMELINE_PAUSE_MS)
+      ])
+    ).toEqual(['time:今日 8:30', 'a:none', 'b:group', 'time:今日 9:29', 'c:none'])
+  })
+
+  it('starts a new day across the year end', () => {
+    const eve = new Date(2026, 11, 31, 23, 50).getTime()
+    const newYear = new Date(2027, 0, 1, 0, 5).getTime()
+    const lines = (now: number) =>
+      podTimeline([say('a', eve), say('b', newYear)], now).flatMap((entry) =>
+        entry.kind === 'time' ? [entry.label] : []
+      )
+    expect(lines(new Date(2027, 0, 1, 0, 10).getTime())).toEqual(['昨日 23:50', '今日 0:05'])
+    expect(lines(new Date(2027, 0, 3, 12, 0).getTime())).toEqual(['2026/12/31 23:50', '1/1 0:05'])
+  })
+
+  it('never runs the clock backwards when the host timed rows out of order', () => {
+    const ten = new Date(2026, 11, 6, 10, 0).getTime()
+    // 10:00, then a row timed 9:00 (observed late), then 9:45: no line for either, labels stay in order.
+    expect(
+      shape([say('a', ten), say('b', ten - 60 * MINUTE), say('c', ten - 15 * MINUTE)])
+    ).toEqual(['time:今日 10:00', 'a:none', 'b:group', 'c:group'])
+    // A row timed the day before, after one timed today, starts no "yesterday" line.
+    const justAfterMidnight = new Date(2026, 11, 6, 0, 10).getTime()
+    expect(
+      shape([say('a', justAfterMidnight), say('b', justAfterMidnight - 20 * MINUTE, 'user')])
+    ).toEqual(['time:今日 0:10', 'a:none', 'b:turn'])
+    // The next row after the pause is measured from the latest time so far.
+    expect(
+      shape([say('a', ten), say('b', ten - 60 * MINUTE), say('c', ten + 20 * MINUTE)])
+    ).toEqual(['time:今日 10:00', 'a:none', 'b:group', 'c:group'])
   })
 })

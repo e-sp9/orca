@@ -7,8 +7,48 @@ type AppConfig = {
   name?: string
   scheme?: string
   android?: { package?: string; googleServicesFile?: string }
-  ios?: { bundleIdentifier?: string; googleServicesFile?: string; entitlements?: unknown }
+  ios?: {
+    bundleIdentifier?: string
+    googleServicesFile?: string
+    entitlements?: unknown
+    infoPlist?: Record<string, unknown>
+  }
   plugins?: unknown[]
+}
+
+/** Every string under a permission key (Info.plist purpose strings, plugin permission options). */
+function permissionTexts(config: AppConfig): string[] {
+  const texts: string[] = []
+  const collect = (options: unknown) => {
+    if (options && typeof options === 'object' && !Array.isArray(options)) {
+      for (const [key, value] of Object.entries(options)) {
+        if (/(UsageDescription|Permission)$/.test(key) && typeof value === 'string') {
+          texts.push(value)
+        }
+      }
+    }
+  }
+  collect(config.ios?.infoPlist)
+  for (const plugin of config.plugins ?? []) {
+    if (Array.isArray(plugin)) {
+      collect(plugin[1])
+    }
+  }
+  return texts
+}
+
+/** The plugins with their permission strings left out, to compare everything else. */
+function withoutPermissionTexts(plugins: unknown[] | undefined): unknown[] {
+  return (plugins ?? []).map((plugin) =>
+    Array.isArray(plugin) && plugin[1] && typeof plugin[1] === 'object'
+      ? [
+          plugin[0],
+          Object.fromEntries(
+            Object.entries(plugin[1]).filter(([key]) => !/(UsageDescription|Permission)$/.test(key))
+          )
+        ]
+      : plugin
+  )
 }
 
 // app.config.js is the file Expo runs: load it natively, as Expo does, with the env of each case.
@@ -59,8 +99,21 @@ describe('app.config.js', () => {
     })
     expect(podChat.android).not.toHaveProperty('googleServicesFile')
     // Everything else (plugins, entitlements, permissions) stays the official app's.
-    expect(podChat.plugins).toEqual(official.plugins)
+    expect(withoutPermissionTexts(podChat.plugins)).toEqual(
+      withoutPermissionTexts(official.plugins)
+    )
     expect(podChat.ios?.entitlements).toEqual(official.ios?.entitlements)
+  })
+
+  it('names PodChat, not Orca, in the OS permission prompts of a PodChat build only', () => {
+    const official = permissionTexts(resolved(undefined))
+    const podChat = permissionTexts(resolved('1'))
+    expect(official.length).toBeGreaterThan(0)
+    expect(official.some((text) => /\bOrca\b/.test(text))).toBe(true)
+    expect(podChat).toHaveLength(official.length)
+    expect(podChat.some((text) => /\bOrca\b/.test(text))).toBe(false)
+    expect(podChat).toEqual(official.map((text) => text.replace(/\bOrca\b/g, 'PodChat')))
+    expect(podChat).toContain('Allow PodChat to use the camera for QR code scanning.')
   })
 })
 

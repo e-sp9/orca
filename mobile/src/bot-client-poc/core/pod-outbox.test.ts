@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest'
+import type { PodImageDraft } from './pod-chat-model'
+import {
+  POD_EMPTY_COMPOSE,
+  podComposeDiscard,
+  podComposeEdit,
+  podComposeFailed,
+  podComposeRestore,
+  podComposeSend,
+  podComposeSent,
+  type PodCompose
+} from './pod-outbox'
+
+const shot = (id: string): PodImageDraft => ({
+  id,
+  name: `${id}.png`,
+  base64: 'AA',
+  previewUri: null
+})
+const typed = (text: string, images: PodImageDraft[] = []): PodCompose =>
+  podComposeEdit(POD_EMPTY_COMPOSE, () => ({ text, images }))
+
+function sendFrom(compose: PodCompose, from: 'draft' | 'failed' = 'draft') {
+  const started = podComposeSend(compose, from)
+  if (!started) {
+    throw new Error('nothing was sent')
+  }
+  return started
+}
+
+describe('a chat composer while a message is sent', () => {
+  it('clears for the next message and clears the outbox once sent', () => {
+    const { compose, payload } = sendFrom(typed('hello', [shot('a')]))
+    expect(payload).toEqual({ text: 'hello', images: [shot('a')] })
+    expect(compose).toEqual({
+      draft: { text: '', images: [] },
+      outbox: { status: 'sending', payload }
+    })
+    expect(podComposeSent(compose)).toEqual({ draft: { text: '', images: [] }, outbox: null })
+  })
+
+  it('sends nothing empty, and nothing more while a message is on its way', () => {
+    expect(podComposeSend(typed('   '), 'draft')).toBeNull()
+    expect(podComposeSend(POD_EMPTY_COMPOSE, 'failed')).toBeNull()
+    const { compose } = sendFrom(typed('one'))
+    expect(
+      podComposeSend(
+        podComposeEdit(compose, () => ({ text: 'two', images: [] })),
+        'draft'
+      )
+    ).toBeNull()
+  })
+
+  it('puts a failed message back when nothing new was written', () => {
+    const { compose } = sendFrom(typed('hello', [shot('a')]))
+    expect(podComposeFailed(compose, 'offline')).toEqual({
+      draft: { text: 'hello', images: [shot('a')] },
+      outbox: null
+    })
+  })
+
+  it('keeps the next message typed (and pictured) during the send when the send fails', () => {
+    const { compose } = sendFrom(typed('first'))
+    const writing = podComposeEdit(compose, () => ({ text: 'second', images: [shot('b')] }))
+    const failed = podComposeFailed(writing, 'offline')
+    // The new draft is untouched; the failed message waits beside it.
+    expect(failed.draft).toEqual({ text: 'second', images: [shot('b')] })
+    expect(failed.outbox).toEqual({
+      status: 'failed',
+      payload: { text: 'first', images: [] },
+      message: 'offline'
+    })
+  })
+
+  it('sends the failed message again without touching the new draft', () => {
+    const { compose } = sendFrom(typed('first'))
+    const failed = podComposeFailed(
+      podComposeEdit(compose, () => ({ text: 'second', images: [] })),
+      'offline'
+    )
+    const retry = sendFrom(failed, 'failed')
+    expect(retry.payload).toEqual({ text: 'first', images: [] })
+    expect(retry.compose.draft.text).toBe('second')
+    expect(podComposeSent(retry.compose)).toEqual({
+      draft: { text: 'second', images: [] },
+      outbox: null
+    })
+  })
+
+  it('puts the failed message back ahead of the new draft, or drops it, on request', () => {
+    const { compose } = sendFrom(typed('first', [shot('a')]))
+    const failed = podComposeFailed(
+      podComposeEdit(compose, () => ({ text: 'second', images: [shot('b')] })),
+      'offline'
+    )
+    expect(podComposeRestore(failed)).toEqual({
+      draft: { text: 'first\nsecond', images: [shot('a'), shot('b')] },
+      outbox: null
+    })
+    expect(podComposeDiscard(failed)).toEqual({
+      draft: { text: 'second', images: [shot('b')] },
+      outbox: null
+    })
+  })
+
+  it('moves a failed message into the composer when a newer draft is sent past it', () => {
+    const { compose } = sendFrom(typed('first'))
+    const failed = podComposeFailed(
+      podComposeEdit(compose, () => ({ text: 'second', images: [] })),
+      'offline'
+    )
+    const next = sendFrom(failed)
+    expect(next.payload.text).toBe('second')
+    expect(next.compose.draft).toEqual({ text: 'first', images: [] })
+  })
+
+  it('ignores a late result for a message no longer on its way', () => {
+    expect(podComposeFailed(typed('x'), 'offline')).toEqual(typed('x'))
+    expect(podComposeSent(typed('x'))).toEqual(typed('x'))
+  })
+})

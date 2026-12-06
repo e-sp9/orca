@@ -3,6 +3,8 @@
 import { POD_PINNED_MAX } from './pod-bot-list'
 
 export const POD_PINNED_STORAGE_KEY = 'podchat.pinnedBotIds.v1'
+/** The demo host's pins, kept apart so a demo never changes the paired desktop's pinned row. */
+export const POD_PINNED_DEMO_STORAGE_KEY = 'podchat.demo.pinnedBotIds.v1'
 
 export type PodKeyValueStorage = {
   getItem(key: string): Promise<string | null>
@@ -26,21 +28,21 @@ export function parsePodPinned(raw: string | null): string[] | null {
   }
 }
 
-export function createPodPinnedStore(storage: PodKeyValueStorage) {
+export function createPodPinnedStore(
+  storage: PodKeyValueStorage,
+  key: string = POD_PINNED_STORAGE_KEY
+) {
   return {
     async load(): Promise<string[] | null> {
       try {
-        return parsePodPinned(await storage.getItem(POD_PINNED_STORAGE_KEY))
+        return parsePodPinned(await storage.getItem(key))
       } catch {
         return null
       }
     },
     async save(ids: readonly string[]): Promise<void> {
       try {
-        await storage.setItem(
-          POD_PINNED_STORAGE_KEY,
-          JSON.stringify([...new Set(ids)].slice(-POD_PINNED_MAX))
-        )
+        await storage.setItem(key, JSON.stringify([...new Set(ids)].slice(-POD_PINNED_MAX)))
       } catch {
         // A pin that fails to save stays for this session only.
       }
