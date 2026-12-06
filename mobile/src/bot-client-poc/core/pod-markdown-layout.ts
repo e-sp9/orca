@@ -2,7 +2,7 @@
 // closed), a card's single run of spans, which replies need the full width, a list row's plain
 // line, and table column widths.
 import remend, { isWithinCodeBlock } from 'remend'
-import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
+import { POD_MARKDOWN_MAX_CHARS } from './pod-markdown'
 import { podPushText, podSpansText, type PodMdBlock, type PodMdSpan } from './pod-markdown-model'
 
 /** The blocks with a caret after their last words, for a reply still being written. */
@@ -89,27 +89,28 @@ export function podMarkdownIsWide(blocks: readonly PodMdBlock[]): boolean {
   )
 }
 
+const STREAMING_TAIL_MAX_CHARS = 4_000
+
 /** A reply still arriving, with the markup its last paragraph leaves open closed (`**太字` →
  *  `**太字**`, `[words](ht` → `words`), so raw marks don't flash while it streams. Only the last
  *  paragraph: a lone `*` said earlier is no opener. An open code fence already reads to the end. */
 export function podCloseStreamingTail(text: string): string {
-  if (isWithinCodeBlock(text, text.length)) {
+  if (text.length > POD_MARKDOWN_MAX_CHARS) {
     return text
   }
   const cut = text.lastIndexOf('\n\n')
   const start = cut === -1 ? 0 : cut + 2
-  const tail = text.slice(start)
-  const closed = remend(tail, { linkMode: 'text-only', katex: false, inlineKatex: false })
-  return closed === tail ? text : text.slice(0, start) + closed
-}
-
-/** A list row's one muted line: the last message with its Markdown marks dropped. */
-export function podPreviewLine(text: string | null): string | null {
-  if (text === null) {
-    return null
+  if (text.length - start > STREAMING_TAIL_MAX_CHARS || isWithinCodeBlock(text, text.length)) {
+    return text
   }
-  const plain = botChatPreviewText(text)
-  return plain || null
+  const tail = text.slice(start)
+  const closed = remend(tail, {
+    linkMode: 'text-only',
+    katex: false,
+    inlineKatex: false,
+    htmlTags: false
+  })
+  return closed === tail ? text : text.slice(0, start) + closed
 }
 
 const CELL_MIN = 64

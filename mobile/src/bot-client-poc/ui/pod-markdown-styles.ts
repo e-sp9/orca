@@ -187,6 +187,8 @@ export function createPodMarkdownStyles(theme: PodTheme, tone: PodMarkdownTone) 
     },
     codeLang: {
       ...TIGHT,
+      flexShrink: 1,
+      minWidth: 0,
       color: theme.ink3,
       fontSize: 12,
       lineHeight: 16,

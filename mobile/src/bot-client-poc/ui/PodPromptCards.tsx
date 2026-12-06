@@ -257,14 +257,19 @@ export function PodApprovalCard({
         />
       </View>
       <PodMarkdownLine text={message.title} style={styles.draftTitle} />
+      {message.description ? (
+        <View style={[styles.draftProse, message.detail ? styles.draftDescription : null]}>
+          <PodMarkdown text={message.description} tone="card" interactive={false} />
+        </View>
+      ) : null}
       {message.detail && message.detailProse ? (
-        // A plan or a description: prose, drawn from its Markdown.
+        // A plan is drawn from its Markdown.
         <View style={styles.draftProse}>
           <PodMarkdown text={message.detail} tone="card" interactive={false} />
         </View>
       ) : message.detail ? (
         // A command or a tool's input: exactly as the tool will run it.
-        <Text numberOfLines={8} style={styles.draftBody}>
+        <Text selectable style={styles.draftBody}>
           {message.detail}
         </Text>
       ) : null}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { POD_MARKDOWN_MAX_CHARS, POD_MARKDOWN_MAX_DEPTH, podParseMarkdown } from './pod-markdown'
-import { podSpansText, type PodMdBlock, type PodMdSpan } from './pod-markdown-model'
+import type { PodMdBlock, PodMdSpan } from './pod-markdown-model'
 
 /** Every span's text with its marks drawn as tags, e.g. `今回は<b>表示</b>です`. */
 function marked(spans: readonly PodMdSpan[]): string {
@@ -183,6 +183,17 @@ describe('podParseMarkdown: links', () => {
   })
 })
 
+it.each([
+  '[label](<https://exa mple.com>)',
+  '[label](https://example.com/a&#x200B;b)',
+  '[label](<https://example.com/a\u007fb>)',
+  '[label](https://example.com/a\\!b)',
+  '[label][ref]\n\n[ref]: <https://example.com/a　b>',
+  '<https://example.com/a\uFEFFb>'
+])('keeps a link with forbidden raw characters inactive: %s', (source) => {
+  expect(paragraph(source)).toMatch(/^<none>.+<\/none>$/)
+})
+
 describe('podParseMarkdown: broken and oversized input', () => {
   it('shows unclosed marks as written instead of failing', () => {
     expect(paragraph('**閉じ忘れ と `未完')).toBe('**閉じ忘れ と `未完')
@@ -211,14 +222,22 @@ describe('podParseMarkdown: broken and oversized input', () => {
     expect(JSON.stringify(lists)).toContain('段79')
   })
 
-  it('reads a huge reply quickly and shows its tail as written', () => {
-    const huge = `${'**強調** と `code` と [リンク](https://example.com)。\n'.repeat(3000)}末尾`
-    const started = performance.now()
-    const blocks = podParseMarkdown(huge)
-    expect(performance.now() - started).toBeLessThan(2000)
-    expect(huge.length).toBeGreaterThan(POD_MARKDOWN_MAX_CHARS)
-    const last = blocks[blocks.length - 1]
-    expect(last?.type === 'paragraph' && podSpansText(last.spans).endsWith('末尾')).toBe(true)
+  it('keeps an oversized reply entirely plain, including an otherwise copyable fence', () => {
+    const huge = `**Before**\n\n\`\`\`ts\n${'x'.repeat(POD_MARKDOWN_MAX_CHARS)}\n\`\`\`\n末尾`
+    expect(podParseMarkdown(huge)).toEqual([
+      { type: 'paragraph', spans: [{ type: 'text', value: huge }] }
+    ])
+  })
+
+  it.each([256, 24])('preserves oversized %i-column tables and adjacent Markdown', (columns) => {
+    const row = (cell: string) => `|${(cell + '|').repeat(columns)}`
+    const table = [row('a'), row('-'), ...Array<string>(255).fill('| **raw** |')].join('\n')
+    expect(table.length).toBeLessThan(POD_MARKDOWN_MAX_CHARS)
+    expect(podParseMarkdown(`# Before\n\n${table}\n\n# After`)).toEqual([
+      { type: 'heading', level: 1, spans: [{ type: 'text', value: 'Before' }] },
+      { type: 'paragraph', spans: [{ type: 'text', value: table }] },
+      { type: 'heading', level: 1, spans: [{ type: 'text', value: 'After' }] }
+    ])
   })
 
   it('stays linear on input built to make regex parsers backtrack', () => {

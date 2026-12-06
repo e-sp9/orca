@@ -208,12 +208,15 @@ describe('reducePodTranscript', () => {
     })
   })
 
-  it('draws a plan or a description as prose and keeps a command as written', () => {
+  it('preserves raw Codex command and MCP details, and keeps descriptions and plans as prose', () => {
+    const command = 'printf "%s" "**literal** `value`"'
+    const json = '{"query":"**literal** `value`"}'
+    const plan = '## Plan\n\n1. **Step**'
+    const description = 'Runs the **tests**'
     const approval = (id: string, sequence: number, extra: object) =>
       item(id, sequence, {
         kind: 'approval',
         title: 'Review',
-        detail: '## Plan\n\n1. **Step**',
         options: [{ id: 'y', label: 'Allow', intent: 'allow_once' }],
         resolution: pending,
         ...extra
@@ -221,15 +224,19 @@ describe('reducePodTranscript', () => {
     const view = podTranscriptView(
       run(
         snapshot([
-          approval('plan', 1, {}),
-          approval('described', 2, { toolName: 'Bash', description: 'Runs the **tests**' }),
-          approval('command', 3, { toolName: 'Bash', detail: 'rm -rf dist/*.js' })
+          approval('plan', 1, { subject: { kind: 'plan', text: plan } }),
+          approval('command', 2, { detail: command }),
+          approval('mcp', 3, { detail: json }),
+          approval('described', 4, { description, detail: command })
         ])
       )
     )
-    expect(
-      view.messages.map((message) => message.kind === 'approval' && message.detailProse)
-    ).toEqual([true, true, false])
+    expect(view.messages).toMatchObject([
+      { kind: 'approval', detail: plan, detailProse: true },
+      { kind: 'approval', toolName: null, detail: command, detailProse: false },
+      { kind: 'approval', toolName: null, detail: json, detailProse: false },
+      { kind: 'approval', description, detail: command, detailProse: false }
+    ])
   })
 
   it('hides subagent rows and marks the stream ended', () => {

@@ -5,7 +5,6 @@ import {
   podFitTableColumns,
   podInlineSpans,
   podMarkdownIsWide,
-  podPreviewLine,
   podTableColumnWidths,
   podWithCaret
 } from './pod-markdown-layout'
@@ -46,6 +45,20 @@ describe('streaming', () => {
     expect(podCloseStreamingTail('`code')).toBe('`code`')
     expect(podCloseStreamingTail('```ts\nconst a = 1')).toBe('```ts\nconst a = 1')
     expect(podCloseStreamingTail('閉じている **太字**')).toBe('閉じている **太字**')
+  })
+
+  it('skips completion outside the streaming budget and preserves partial HTML-like text', () => {
+    const sources = [
+      `${'x'.repeat(40_000)}\n\n**open`,
+      `**${'x'.repeat(4_100)}`,
+      '<tag'.repeat(15_000),
+      '<tag'.repeat(800)
+    ]
+    const started = performance.now()
+    for (const source of sources) {
+      expect(podCloseStreamingTail(source)).toBe(source)
+    }
+    expect(performance.now() - started).toBeLessThan(1_000)
   })
 
   it('puts the caret after the last words, inside a trailing list or quote', () => {
@@ -95,20 +108,6 @@ describe('layout helpers', () => {
   it('leaves a table much wider than the room, or not yet measured, to scroll', () => {
     expect(podFitTableColumns([64, 64, 64, 300], 200)).toEqual([64, 64, 64, 300])
     expect(podFitTableColumns([120], 0)).toEqual([120])
-  })
-})
-
-describe('podPreviewLine', () => {
-  it('drops Markdown marks from a list row', () => {
-    expect(
-      podPreviewLine('### 報告\n**UI 最適化**の報告です。[検証メモ](item:123) と `code`')
-    ).toBe('報告 UI 最適化の報告です。検証メモ と code')
-    expect(podPreviewLine('1. **要点**：説明')).toBe('要点：説明')
-  })
-
-  it('keeps no-text answers empty', () => {
-    expect(podPreviewLine(null)).toBeNull()
-    expect(podPreviewLine('| a | b |')).toBeNull()
   })
 })
 

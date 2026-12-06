@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
 import { LogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import type { PodAskMessage, PodTranscript } from '../core/pod-chat-model'
 import { podTapPick } from '../core/pod-ask-answer'
@@ -72,7 +73,11 @@ describe('createRpcPodChat', () => {
         (params as { botId: string }).botId === 'b1'
           ? {
               chats: [
-                chat('home-1', { preview: 'Waiting on you', lastActiveAt: 500, live: 'needs-you' }),
+                chat('home-1', {
+                  preview: botChatPreviewText('`_ready_`'),
+                  lastActiveAt: 500,
+                  live: 'needs-you'
+                }),
                 chat('t2', { origin: 'chat', live: 'replying', lastActiveAt: 400 })
               ],
               workspaceChats: {}
@@ -87,7 +92,7 @@ describe('createRpcPodChat', () => {
         homeChatId: 'home-1',
         needsYou: 2,
         working: true,
-        preview: 'Waiting on you',
+        preview: '_ready_',
         lastActiveAt: 500
       }),
       expect.objectContaining({ id: 'b2', homeChatId: null, needsYou: 0, preview: null })

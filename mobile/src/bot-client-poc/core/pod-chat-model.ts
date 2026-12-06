@@ -125,8 +125,8 @@ export type PodApprovalMessage = {
   title: string
   toolName: string | null
   detail: string | null
-  /** The detail is prose (a plan, a description) drawn from its Markdown; otherwise it is a
-   *  command or a tool's input, shown exactly as written. */
+  description?: string
+  /** Only a plan's detail is Markdown. Commands and tool input are shown as written. */
   detailProse: boolean
   options: PodAskOption[]
   /** The decline option also carries words to the agent. */

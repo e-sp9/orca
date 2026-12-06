@@ -6,23 +6,70 @@ import MarkdownIt from 'markdown-it'
 import cjkFriendly from 'markdown-it-cjk-friendly'
 import { endLinkifyUrlsAtProsePunctuation } from '../../components/markdown/parsing/markdown-linkify-prose-boundary'
 import { podSpansOf, type PodMdToken } from './pod-markdown-inline'
+import { podHasUnsafeLinkChars } from './pod-markdown-link'
 import type { PodMdAlign, PodMdBlock, PodMdListItem, PodMdSpan } from './pod-markdown-model'
 
-/** Text past this many characters is shown as written, so a runaway reply can't stall a frame. */
+/** Replies over this length are shown as written. */
 export const POD_MARKDOWN_MAX_CHARS = 40_000
 /** Lists and quotes deeper than this draw at this depth (their words stay; the indent stops). */
 export const POD_MARKDOWN_MAX_DEPTH = 6
 
 /** Nesting this deep is near markdown-it's own limit (100), past which it drops the rest. */
 const NESTING_FALLBACK = 90
+const MAX_TABLE_COLUMNS = 24
+const MAX_TABLE_CELLS = 500
 
 // `breaks`: a single newline in a chat reply is a line break, as Orca's chat reads it.
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true }).use(cjkFriendly)
 // Every target parses as a link (file: and item: included); podLinkTarget decides what a tap does.
 markdown.validateLink = () => true
+const normalizeLink = markdown.normalizeLink
+markdown.normalizeLink = (href) => (podHasUnsafeLinkChars(href) ? '#' : normalizeLink(href))
+const parseLinkDestination = markdown.helpers.parseLinkDestination
+markdown.helpers.parseLinkDestination = (source, start, end) => {
+  const parsed = parseLinkDestination(source, start, end)
+  // Markdown escapes can remove a backslash before normalizeLink sees the destination.
+  if (parsed.ok && podHasUnsafeLinkChars(source.slice(start, parsed.pos))) {
+    parsed.str = '#'
+  }
+  return parsed
+}
 // `report.md` and `README.md` are files, not web sites: only typed schemes become links.
 markdown.linkify.set({ fuzzyLink: false, fuzzyEmail: true, fuzzyIP: false })
 endLinkifyUrlsAtProsePunctuation(markdown.linkify)
+
+// Drop oversized tables before inline parsing. The block parser's source map includes padded rows.
+markdown.core.ruler.before('inline', 'pod_table_limit', (state) => {
+  let lines: string[] | undefined
+  for (let index = 0; index < state.tokens.length; index += 1) {
+    const token = state.tokens[index]!
+    if (token.type !== 'table_open' || !token.map) {
+      continue
+    }
+    const [first, end] = token.map
+    let columns = 0
+    for (let cursor = index + 1; cursor < state.tokens.length; cursor += 1) {
+      const type = state.tokens[cursor]?.type
+      if (type === 'thead_close') {
+        break
+      }
+      if (type !== 'th_open') {
+        continue
+      }
+      columns += 1
+      if (columns > MAX_TABLE_COLUMNS || columns * (end - first - 1) > MAX_TABLE_CELLS) {
+        while (state.tokens[cursor]?.type !== 'table_close') {
+          cursor += 1
+        }
+        lines ??= state.src.split('\n')
+        token.type = 'pod_plain_table'
+        token.content = lines.slice(first, end).join('\n')
+        state.tokens.splice(index + 1, cursor - index)
+        break
+      }
+    }
+  }
+})
 
 function alignOf(token: PodMdToken): PodMdAlign {
   const align = /text-align:\s*(left|right|center)/.exec(token.attrGet('style') ?? '')?.[1]
@@ -77,6 +124,9 @@ function toBlocks(tokens: readonly PodMdToken[]): PodMdBlock[] {
   for (const token of tokens) {
     const frame = top()
     switch (token.type) {
+      case 'pod_plain_table':
+        target().blocks.push(plainParagraph(token.content))
+        break
       case 'paragraph_open':
         pending = { type: 'paragraph' }
         break
@@ -224,18 +274,19 @@ function toBlocks(tokens: readonly PodMdToken[]): PodMdBlock[] {
   return root
 }
 
-/** The reply as blocks. Past POD_MARKDOWN_MAX_CHARS the rest follows as one plain paragraph. */
+function plainParagraph(value: string): PodMdBlock {
+  return { type: 'paragraph', spans: [{ type: 'text', value }] }
+}
+
+/** The reply as blocks, or one plain paragraph when it exceeds the parsing budget. */
 export function podParseMarkdown(source: string): PodMdBlock[] {
-  const text = source.replace(/\r\n?/g, '\n')
-  const head = text.length > POD_MARKDOWN_MAX_CHARS ? text.slice(0, POD_MARKDOWN_MAX_CHARS) : text
-  const tokens = markdown.parse(head, {})
+  if (source.length > POD_MARKDOWN_MAX_CHARS) {
+    return [plainParagraph(source)]
+  }
+  const tokens = markdown.parse(source, {})
   // Past markdown-it's nesting limit the parser stops reading: show such a reply as written.
   if (tokens.some((token) => token.level >= NESTING_FALLBACK)) {
-    return [{ type: 'paragraph', spans: [{ type: 'text', value: text }] }]
+    return [plainParagraph(source)]
   }
-  const blocks = toBlocks(tokens)
-  if (head.length < text.length) {
-    blocks.push({ type: 'paragraph', spans: [{ type: 'text', value: text.slice(head.length) }] })
-  }
-  return blocks
+  return toBlocks(tokens)
 }

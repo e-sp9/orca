@@ -7,6 +7,7 @@ import type {
   AgentJournalQuestionItem,
   AgentJournalRenderItem
 } from '../../../../src/shared/agent-session/journal/agent-session-journal-types'
+import { isPlanApprovalSubject } from '../../../../src/shared/agent-session/requests/prompts/agent-session-approval-subject'
 import { agentSessionPromptQuestions } from '../../../../src/shared/agent-session/requests/prompts/agent-session-question-answer'
 import { parseNativeChatVisualDirectiveLine } from '../../../../src/shared/native-chat/visuals/native-chat-visual-directive'
 import type {
@@ -127,6 +128,8 @@ function approvalMessage(
   item: AgentJournalRenderItem,
   body: AgentJournalApprovalItem
 ): PodApprovalMessage {
+  const plan = isPlanApprovalSubject(body.subject) ? body.subject : null
+  const detail = plan?.text ?? body.detail ?? null
   let recommendedGiven = false
   const options = body.options.map((option): PodAskOption => {
     const intent = option.intent?.startsWith('allow')
@@ -145,9 +148,11 @@ function approvalMessage(
     revision: item.revision,
     title: body.displayName ?? body.title,
     toolName: body.toolName ?? null,
-    detail: body.description ?? body.detail ?? null,
-    // A description is prose; so is the detail of a request that names no tool (a plan to review).
-    detailProse: Boolean(body.description) || !body.toolName,
+    ...(body.description && body.description !== plan?.text
+      ? { description: body.description }
+      : {}),
+    detail,
+    detailProse: plan !== null,
     options,
     declineTakesFeedback: body.declineFeedback === true,
     state: promptState(body.resolution.state),

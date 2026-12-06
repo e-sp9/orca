@@ -1,5 +1,6 @@
 // An in-memory host for previews and tests: same interface as the RPC adapter, with a streamed
 // reply so the UI's streaming path is exercised without a desktop. Demo data is generic on purpose.
+import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
 import type { PodChatFacade, PodTranscriptListener } from '../core/pod-chat-facade'
 import {
   POD_APPROVAL_DECISION,
@@ -24,6 +25,10 @@ export type MockPodChatOptions = {
   schedule?: (run: () => void, ms: number) => void
 }
 
+function mockPreview(text: string | null): string | null {
+  return text ? botChatPreviewText(text) || null : null
+}
+
 export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFacade {
   const now = options.now ?? Date.now
   const delay = options.streamDelayMs ?? 90
@@ -37,6 +42,12 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       }
     })
   const bots = [...demoBots(now()), demoReportBot(now()), demoLongNameBot(now())]
+  for (const { bot, chats } of bots) {
+    bot.preview = mockPreview(bot.preview)
+    for (const { thread } of chats) {
+      thread.preview = mockPreview(thread.preview)
+    }
+  }
   const itemAsks = demoItemAsks(now())
   const listeners = new Map<string, Set<PodTranscriptListener>>()
   const uploads = new Map<string, string>()
@@ -128,8 +139,9 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       }
       if (done) {
         found.chat.replying = false
-        found.bot.bot = { ...found.bot.bot, preview: reply }
-        found.chat.thread = { ...found.chat.thread, preview: reply, live: 'idle' }
+        const preview = mockPreview(reply)
+        found.bot.bot = { ...found.bot.bot, preview }
+        found.chat.thread = { ...found.chat.thread, preview, live: 'idle' }
       }
       publish(chatId)
       if (!done) {

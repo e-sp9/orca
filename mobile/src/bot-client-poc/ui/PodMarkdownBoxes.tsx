@@ -1,6 +1,6 @@
 // The blocks that sit on their own surface in a reply: code (scrolls sideways, with a copy button)
 // and tables (scroll sideways, columns sized to their widest cell).
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { podFitTableColumns, podTableColumnWidths } from '../core/pod-markdown-layout'
 import { podSpansText, type PodMdBlock, type PodMdSpan } from '../core/pod-markdown-model'
@@ -26,30 +26,36 @@ export function MdCode({
   const theme = usePodTheme()
   const [copied, setCopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  useEffect(
-    () => () => {
-      if (timer.current) {
+  const mountedRef = useRef(false)
+  useLayoutEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (timer.current !== null) {
         clearTimeout(timer.current)
+        timer.current = null
       }
-    },
-    []
-  )
+    }
+  }, [])
   const copy = () => {
     void podCopyText(value).then((done) => {
-      if (!done) {
+      if (!done || !mountedRef.current) {
         return
       }
       setCopied(true)
-      if (timer.current) {
+      if (timer.current !== null) {
         clearTimeout(timer.current)
       }
-      timer.current = setTimeout(() => setCopied(false), COPIED_MS)
+      timer.current = setTimeout(() => {
+        timer.current = null
+        setCopied(false)
+      }, COPIED_MS)
     })
   }
   return (
     <View style={[styles.codeBox, top]}>
       <View style={styles.codeHead}>
-        <Text numberOfLines={1} style={styles.codeLang}>
+        <Text numberOfLines={1} ellipsizeMode="tail" style={styles.codeLang}>
           {lang ?? ''}
         </Text>
         {draw.interactive ? (

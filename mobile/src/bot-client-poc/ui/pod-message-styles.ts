@@ -206,10 +206,9 @@ export function createPodMessageStyles(theme: PodTheme) {
       backgroundColor: theme.surfaceSoft,
       borderRadius: 12,
       paddingHorizontal: 12,
-      paddingVertical: 10,
-      maxHeight: 214,
-      overflow: 'hidden'
+      paddingVertical: 10
     },
+    draftDescription: { marginBottom: 8 },
     draftBody: {
       fontSize: 13,
       lineHeight: 19,
