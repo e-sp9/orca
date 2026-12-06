@@ -79,10 +79,10 @@ h1{font-size:18px;margin:0 0 12px}.bars{display:flex;gap:14px;align-items:flex-e
 .bar{width:44px;border-radius:6px 6px 0 0}.labels{display:flex;gap:14px;padding:6px 8px;font-size:11px;color:#666}
 .labels span{width:44px;text-align:center}table{margin-top:16px;border-collapse:collapse;font-size:13px;width:100%}
 td,th{border-bottom:1px solid #eee;padding:6px 4px;text-align:left}</style></head><body>
-<h1>${title}</h1><div class="bars"><div class="bar" style="height:40%;background:#d4d4d0"></div>
+<h1>${title}</h1><a href="#totals">集計表へ移動</a><div class="bars"><div class="bar" style="height:40%;background:#d4d4d0"></div>
 <div class="bar" style="height:70%;background:#18181b"></div><div class="bar" style="height:90%;background:#1f7aec"></div>
 <div class="bar" style="height:55%;background:#e86f1c"></div></div><div class="labels"><span>A</span><span>B</span><span>C</span><span>D</span></div>
-<table><tr><th>項目</th><th>状態</th></tr><tr><td>テスト</td><td>完了</td></tr><tr><td>文面</td><td>確認待ち</td></tr></table>
+<table id="totals"><tr><th>項目</th><th>状態</th></tr><tr><td>テスト</td><td>完了</td></tr><tr><td>文面</td><td>確認待ち</td></tr></table>
 </body></html>`
 
 /** A bot with a very long name and preview: rows, the pill and the composer must truncate, not overflow. */

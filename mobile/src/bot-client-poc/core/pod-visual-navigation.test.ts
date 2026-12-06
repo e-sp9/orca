@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { POD_VISUAL_DOCUMENT_URL, podVisualFrameAllows } from './pod-visual-navigation'
+import { buildNativeChatVisualDocument } from '../../../../src/shared/native-chat/visuals/native-chat-visual-shell'
+import {
+  POD_VISUAL_DOCUMENT_URL,
+  podVisualDocumentForWebView,
+  podVisualFrameAllows
+} from './pod-visual-navigation'
 
 describe('the HTML document viewer', () => {
   it('loads its own document on about:blank, and its in-page anchors', () => {
     expect(POD_VISUAL_DOCUMENT_URL).toBe('about:blank')
     expect(podVisualFrameAllows('about:blank')).toBe(true)
-    expect(podVisualFrameAllows('about:blank#totals')).toBe(true)
+    const html = podVisualDocumentForWebView(
+      buildNativeChatVisualDocument({
+        html: '<a href="#節">節</a><h2 id="節">節</h2>',
+        channel: 'test',
+        theme: { colorScheme: 'light', tokens: {} }
+      })
+    )
+    const base = html.match(/<base href="([^"]+)">/)?.[1]
+    expect(base).toBe(POD_VISUAL_DOCUMENT_URL)
+    expect(podVisualFrameAllows(new URL('#節', base).href)).toBe(true)
   })
 
   it('refuses every way out of the document instead of handing it to the OS', () => {
@@ -14,6 +28,9 @@ describe('the HTML document viewer', () => {
       'http://192.168.0.10:6768/pair',
       'HTTPS://EXAMPLE.COM',
       'about:srcdoc#top',
+      'about:srcdoc',
+      'about:blank?query#top',
+      'about:srcdoc?query#top',
       'about:blankx',
       'about:blank.evil.example',
       'about:config',

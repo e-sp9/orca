@@ -5,6 +5,10 @@
 /** The base URL the viewer loads its document on. */
 export const POD_VISUAL_DOCUMENT_URL = 'about:blank'
 
+export function podVisualDocumentForWebView(document: string): string {
+  return document.replace('<base href="about:srcdoc">', `<base href="${POD_VISUAL_DOCUMENT_URL}">`)
+}
+
 /**
  * True only for the viewer's own document: `about:blank` itself, or one of its in-page anchors
  * (`about:blank#part`), which stays on the same page. Anything else is refused.

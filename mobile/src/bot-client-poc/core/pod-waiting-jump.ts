@@ -9,13 +9,15 @@ export type PodRowBox = { top: number; height: number }
 /** How much of a card's top must be in view for it to count as seen: its head and first line. */
 export const POD_CARD_HEAD = 56
 
-export function podWaitingIds(messages: readonly PodMessage[]): string[] {
-  return messages.flatMap((message) =>
+export function podIsWaiting(message: PodMessage): boolean {
+  return (
     (message.kind === 'ask' || message.kind === 'approval' || message.kind === 'item-ask') &&
     message.state === 'pending'
-      ? [message.id]
-      : []
   )
+}
+
+export function podWaitingIds(messages: readonly PodMessage[]): string[] {
+  return messages.filter(podIsWaiting).map((message) => message.id)
 }
 
 /**

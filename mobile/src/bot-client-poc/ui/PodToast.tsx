@@ -1,6 +1,6 @@
 // A short line at the bottom that fades on its own. Its timer is cleared when a newer toast replaces
 // it and when the screen goes away, so it never sets state on an unmounted view.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { usePodTheme } from './pod-theme'
 
@@ -9,7 +9,11 @@ const TOAST_MS = 2200
 export function usePodToast(): { toast: string | null; showToast: (message: string) => void } {
   const [toast, setToast] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mounted = useRef(false)
   const showToast = useCallback((message: string) => {
+    if (!mounted.current) {
+      return
+    }
     setToast(message)
     if (timer.current) {
       clearTimeout(timer.current)
@@ -19,15 +23,16 @@ export function usePodToast(): { toast: string | null; showToast: (message: stri
       setToast(null)
     }, TOAST_MS)
   }, [])
-  useEffect(
-    () => () => {
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
       if (timer.current) {
         clearTimeout(timer.current)
         timer.current = null
       }
-    },
-    []
-  )
+    }
+  }, [])
   return { toast, showToast }
 }
 

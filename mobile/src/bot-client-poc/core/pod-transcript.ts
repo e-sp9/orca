@@ -48,6 +48,10 @@ function withItems(
   return next
 }
 
+export function isPodTranscriptSnapshot(event: AgentSessionSubscribeEvent): boolean {
+  return event.type === 'snapshot' || event.type === 'reset'
+}
+
 export function reducePodTranscript(
   state: PodTranscriptState,
   event: AgentSessionSubscribeEvent

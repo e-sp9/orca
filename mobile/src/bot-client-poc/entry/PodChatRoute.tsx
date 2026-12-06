@@ -36,7 +36,7 @@ export function PodChatRoute() {
   if (mode === 'home') {
     return <Redirect href="/" />
   }
-  return <PodChatScreen demo={mode === 'demo'} />
+  return <PodChatScreen key={mode} demo={mode === 'demo'} />
 }
 
 function PodChatScreen({ demo }: { demo: boolean }) {
@@ -121,6 +121,7 @@ function PodChatScreen({ demo }: { demo: boolean }) {
     <>
       <Stack.Screen options={NO_HEADER} />
       <PodChatApp
+        key={JSON.stringify([demo ? 'demo' : 'paired', demo ? null : host?.id])}
         facade={facade}
         onPairScan={pairScan}
         onPairPaste={pairPaste}

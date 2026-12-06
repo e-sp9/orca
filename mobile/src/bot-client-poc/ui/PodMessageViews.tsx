@@ -3,6 +3,7 @@
 // the cards the bot asks through (A/B/C choices, an approval draft, an HTML document) right inside
 // the conversation.
 import { Pressable, Text, View } from 'react-native'
+import { podIsWaiting } from '../core/pod-waiting-jump'
 import type {
   PodImageMessage,
   PodMessage,
@@ -27,12 +28,12 @@ export type PodMessageHandlers = {
 export function PodTimelineView({
   entries,
   handlers,
-  onMessageLayout
+  onWaitingLayout
 }: {
   entries: readonly PodTimelineEntry[]
   handlers: PodMessageHandlers
-  /** Where each row sits in the scroll content (top and height), for jumping back to a card. */
-  onMessageLayout?: (id: string, top: number, height: number) => void
+  /** Where each waiting card sits in the scroll content (top and height), for jumping back to a card. */
+  onWaitingLayout?: (id: string, top: number, height: number) => void
 }) {
   const styles = usePodMessageStyles()
   const gapStyle: Record<PodTimelineGap, object> = {
@@ -52,9 +53,9 @@ export function PodTimelineView({
             key={entry.message.id}
             style={gapStyle[entry.gap]}
             onLayout={
-              onMessageLayout
+              onWaitingLayout && podIsWaiting(entry.message)
                 ? (event) =>
-                    onMessageLayout(
+                    onWaitingLayout(
                       entry.message.id,
                       event.nativeEvent.layout.y,
                       event.nativeEvent.layout.height

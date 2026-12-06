@@ -65,7 +65,8 @@ function previewFacade(): PodChatFacade {
           ]
         }
       : {}
-  if (params.get('fail') !== 'send') {
+  const fail = params.get('fail')
+  if (fail !== 'send' && fail !== 'unknown') {
     return { ...mock, ...many }
   }
   return {
@@ -75,7 +76,11 @@ function previewFacade(): PodChatFacade {
       new Promise((resolve) =>
         setTimeout(
           () =>
-            resolve({ status: 'rejected', message: 'ホストに接続できないため送れませんでした' }),
+            resolve(
+              fail === 'unknown'
+                ? { status: 'unknown' }
+                : { status: 'rejected', message: 'ホストに接続できないため送れませんでした' }
+            ),
           1500
         )
       )

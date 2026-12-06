@@ -31,6 +31,7 @@ import type {
 import { answerPodItemAsk, readPodHostImage, readPodItemAsks } from './rpc-pod-chat-items'
 import {
   emptyPodTranscriptState,
+  isPodTranscriptSnapshot,
   podTranscriptView,
   reducePodTranscript,
   type PodTranscriptState
@@ -191,9 +192,12 @@ export function createRpcPodChat(deps: {
       void subscribeTranscriptAfterHold(client, held, () => ended)(
         { sessionId: chatId },
         (event) => {
+          if (ended) {
+            return
+          }
           state = reducePodTranscript(state, event)
           open.set(chatId, state)
-          listener(podTranscriptView(state))
+          listener(podTranscriptView(state), isPodTranscriptSnapshot(event))
         },
         (error) => onError(agentSessionReadFailureText(error) || '会話を読めませんでした'),
         () => {}

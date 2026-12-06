@@ -9,7 +9,7 @@ export type PodDraft = { text: string; images: PodImageDraft[] }
 
 export type PodOutbox =
   | { status: 'sending'; payload: PodDraft }
-  | { status: 'failed'; payload: PodDraft; message: string }
+  | { status: 'failed' | 'unknown'; payload: PodDraft; message: string }
 
 export type PodCompose = { draft: PodDraft; outbox: PodOutbox | null }
 
@@ -32,13 +32,13 @@ export function podComposeSend(
     return null
   }
   if (from === 'failed') {
-    if (compose.outbox?.status !== 'failed') {
+    if (!compose.outbox) {
       return null
     }
     const payload = compose.outbox.payload
     return { compose: { ...compose, outbox: { status: 'sending', payload } }, payload }
   }
-  if (podDraftEmpty(compose.draft)) {
+  if (compose.outbox?.status === 'unknown' || podDraftEmpty(compose.draft)) {
     return null
   }
   // A new draft sent while an earlier message waits as failed: the failed one moves into the emptied
@@ -54,7 +54,7 @@ export function podComposeSend(
   }
 }
 
-/** The host took the message (or may have: delivery unknown is not a reason to send it twice). */
+/** The host took the message. */
 export function podComposeSent(compose: PodCompose): PodCompose {
   return compose.outbox?.status === 'sending' ? { ...compose, outbox: null } : compose
 }
@@ -74,9 +74,23 @@ export function podComposeFailed(compose: PodCompose, message: string): PodCompo
   return { ...compose, outbox: { status: 'failed', payload, message } }
 }
 
-/** Puts the failed message back into the composer ahead of what was written since. */
+export function podComposeUnknown(compose: PodCompose): PodCompose {
+  if (compose.outbox?.status !== 'sending') {
+    return compose
+  }
+  return {
+    ...compose,
+    outbox: {
+      status: 'unknown',
+      payload: compose.outbox.payload,
+      message: '届いたか確認できませんでした。再送すると重複することがあります'
+    }
+  }
+}
+
+/** Puts the retained message back into the composer ahead of what was written since. */
 export function podComposeRestore(compose: PodCompose): PodCompose {
-  if (compose.outbox?.status !== 'failed') {
+  if (!compose.outbox || compose.outbox.status === 'sending') {
     return compose
   }
   const failed = compose.outbox.payload
@@ -87,7 +101,9 @@ export function podComposeRestore(compose: PodCompose): PodCompose {
 }
 
 export function podComposeDiscard(compose: PodCompose): PodCompose {
-  return compose.outbox?.status === 'failed' ? { ...compose, outbox: null } : compose
+  return compose.outbox && compose.outbox.status !== 'sending'
+    ? { ...compose, outbox: null }
+    : compose
 }
 
 export function podComposeEdit(

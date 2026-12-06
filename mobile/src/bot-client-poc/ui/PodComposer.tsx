@@ -24,6 +24,7 @@ const INPUT_MAX = 132
 const PREVIEW = 60
 
 export type PodFailedSend = {
+  status: 'failed' | 'unknown'
   payload: PodDraft
   message: string
   onRetry: () => void
@@ -62,7 +63,9 @@ export function PodComposer(props: {
   const styles = useMemo(() => createStyles(theme), [theme])
   const [inputHeight, setInputHeight] = useState(INPUT_LINE)
   const canSend =
-    !props.sending && (props.draftText.trim().length > 0 || props.draftImages.length > 0)
+    !props.sending &&
+    props.failed?.status !== 'unknown' &&
+    (props.draftText.trim().length > 0 || props.draftImages.length > 0)
 
   // A sent (or cleared) draft brings the input back to one line.
   useEffect(() => {
@@ -232,7 +235,7 @@ function createStyles(theme: PodTheme) {
       borderColor: theme.borderStrong,
       backgroundColor: theme.surface
     },
-    failedBody: { flex: 1, minWidth: 0 },
+    failedBody: { flex: 1, minWidth: 0, paddingVertical: 5 },
     failedTitle: { fontSize: 12, fontWeight: '600', color: theme.accent },
     failedText: { fontSize: 12.5, color: theme.ink2 },
     failedAction: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 14 },
@@ -256,14 +259,15 @@ function FailedBar({
   styles: ReturnType<typeof createStyles>
   theme: PodTheme
 }) {
+  const unknown = failed.status === 'unknown'
   return (
-    <View testID="pod-send-failed" style={styles.failed} accessibilityLiveRegion="polite">
-      <View
-        style={styles.failedBody}
-        accessible
-        accessibilityLabel={`送信できませんでした。${failed.message}`}
-      >
-        <Text numberOfLines={1} style={styles.failedTitle}>
+    <View
+      testID={unknown ? 'pod-send-unknown' : 'pod-send-failed'}
+      style={styles.failed}
+      accessibilityLiveRegion="polite"
+    >
+      <View style={styles.failedBody} accessible accessibilityLabel={failed.message}>
+        <Text numberOfLines={unknown ? undefined : 1} style={styles.failedTitle}>
           {failed.message || '送信できませんでした'}
         </Text>
         <Text numberOfLines={1} style={styles.failedText}>
@@ -290,7 +294,7 @@ function FailedBar({
       <Pressable
         testID="pod-send-failed-discard"
         accessibilityRole="button"
-        accessibilityLabel="送信できなかったメッセージを破棄"
+        accessibilityLabel="メッセージを破棄"
         hitSlop={6}
         onPress={failed.onDiscard}
         style={styles.failedClose}

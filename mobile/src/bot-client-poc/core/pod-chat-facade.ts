@@ -15,7 +15,7 @@ import type {
   PodWriteOutcome
 } from './pod-chat-model'
 
-export type PodTranscriptListener = (transcript: PodTranscript) => void
+export type PodTranscriptListener = (transcript: PodTranscript, snapshot: boolean) => void
 
 export interface PodChatFacade {
   readonly source: 'rpc' | 'mock'

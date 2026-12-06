@@ -6,6 +6,10 @@ export const POD_PINNED_STORAGE_KEY = 'podchat.pinnedBotIds.v1'
 /** The demo host's pins, kept apart so a demo never changes the paired desktop's pinned row. */
 export const POD_PINNED_DEMO_STORAGE_KEY = 'podchat.demo.pinnedBotIds.v1'
 
+export function podHostPinnedKey(hostId: string): string {
+  return `${POD_PINNED_STORAGE_KEY}.${encodeURIComponent(hostId)}`
+}
+
 export type PodKeyValueStorage = {
   getItem(key: string): Promise<string | null>
   setItem(key: string, value: string): Promise<void>

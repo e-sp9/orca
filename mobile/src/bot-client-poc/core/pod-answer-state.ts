@@ -13,13 +13,19 @@ export type PodLocalAnswer = {
   /** The card as answered here, drawn over the host's waiting copy. */
   shown: PodPromptMessage
   /** When the host's reply (or its absence) settled the phase; null while submitting. */
-  settledAt: number | null
+  settledSeq: number | null
+}
+
+let sequence = 0
+
+export function nextPodSequence(): number {
+  return ++sequence
 }
 
 export type PodLocalAnswers = ReadonlyMap<string, PodLocalAnswer>
 
 /** One read of the host's cards: when the read was asked for, and what it returned. */
-export type PodHostCardRead = { startedAt: number; messages: readonly PodMessage[] }
+export type PodHostCardRead = { startedSeq: number; messages: readonly PodMessage[] }
 
 export function podAnswerSubmitting(
   answers: PodLocalAnswers,
@@ -29,7 +35,7 @@ export function podAnswerSubmitting(
   return new Map(answers).set(prompt.id, {
     phase: 'submitting',
     shown: podPromptAnsweredLocally(prompt, pick),
-    settledAt: null
+    settledSeq: null
   })
 }
 
@@ -38,7 +44,7 @@ export function podAnswerSettled(
   answers: PodLocalAnswers,
   promptId: string,
   outcome: PodWriteOutcome,
-  at: number
+  seq: number
 ): PodLocalAnswers {
   const current = answers.get(promptId)
   if (!current) {
@@ -51,7 +57,7 @@ export function podAnswerSettled(
     next.set(promptId, {
       ...current,
       phase: outcome.status === 'accepted' ? 'confirmed' : 'unknown',
-      settledAt: at
+      settledSeq: seq
     })
   }
   return next
@@ -74,25 +80,25 @@ export function podReopenUnlanded(
   read: PodHostCardRead
 ): { answers: PodLocalAnswers; reopened: string[] } {
   const reopened: string[] = []
+  let next: Map<string, PodLocalAnswer> | undefined
   for (const message of read.messages) {
     const local = answers.get(message.id)
     if (
       local?.phase === 'unknown' &&
-      local.settledAt !== null &&
-      read.startedAt >= local.settledAt &&
-      waiting(message)
+      local.settledSeq !== null &&
+      read.startedSeq > local.settledSeq
     ) {
-      reopened.push(message.id)
+      if (waiting(message)) {
+        next ??= new Map(answers)
+        reopened.push(message.id)
+        next.delete(message.id)
+      } else if ('state' in message && message.state === 'answered') {
+        next ??= new Map(answers)
+        next.set(message.id, { ...local, phase: 'confirmed' })
+      }
     }
   }
-  if (reopened.length === 0) {
-    return { answers, reopened }
-  }
-  const next = new Map(answers)
-  for (const id of reopened) {
-    next.delete(id)
-  }
-  return { answers: next, reopened }
+  return { answers: next ?? answers, reopened }
 }
 
 /** The cards to draw as answered, for podShownMessages. */
@@ -104,7 +110,7 @@ export function podAnsweredHere(answers: PodLocalAnswers): ReadonlyMap<string, P
   return shown
 }
 
-/** A card is still on its way to the host (no second answer until it settles). */
-export function podAnswerInFlight(answers: PodLocalAnswers, promptId: string): boolean {
-  return answers.get(promptId)?.phase === 'submitting'
+/** Only a refusal or a fresh pending card allows another answer. */
+export function podAnswerBlocked(answers: PodLocalAnswers, promptId: string): boolean {
+  return answers.has(promptId)
 }

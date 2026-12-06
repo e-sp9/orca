@@ -9,7 +9,11 @@ import {
   buildNativeChatVisualDocument,
   newNativeChatVisualChannel
 } from '../../../../src/shared/native-chat/visuals/native-chat-visual-shell'
-import { POD_VISUAL_DOCUMENT_URL, podVisualFrameAllows } from '../core/pod-visual-navigation'
+import {
+  POD_VISUAL_DOCUMENT_URL,
+  podVisualDocumentForWebView,
+  podVisualFrameAllows
+} from '../core/pod-visual-navigation'
 import type { PodThemeMode } from './pod-theme'
 
 const EVERY_ORIGIN = ['*']
@@ -17,11 +21,13 @@ const EVERY_ORIGIN = ['*']
 export function PodVisualFrame({ html, mode }: { html: string; mode: PodThemeMode }) {
   const document = useMemo(
     () =>
-      buildNativeChatVisualDocument({
-        html,
-        channel: newNativeChatVisualChannel(),
-        theme: { colorScheme: mode, tokens: {} }
-      }),
+      podVisualDocumentForWebView(
+        buildNativeChatVisualDocument({
+          html,
+          channel: newNativeChatVisualChannel(),
+          theme: { colorScheme: mode, tokens: {} }
+        })
+      ),
     [html, mode]
   )
   return (

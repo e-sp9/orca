@@ -91,7 +91,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       working: found.bot.chats.some((chat) => chat.replying),
       lastActiveAt: now()
     }
-    listeners.get(chatId)?.forEach((listener) => listener(view(chatId, found.chat)))
+    listeners.get(chatId)?.forEach((listener) => listener(view(chatId, found.chat), false))
   }
 
   /** Streams a reply a few characters at a time, as the host's batches would. */
@@ -180,7 +180,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       const set = listeners.get(chatId) ?? new Set()
       set.add(listener)
       listeners.set(chatId, set)
-      listener(view(chatId, found.chat))
+      listener(view(chatId, found.chat), true)
       return () => {
         set.delete(listener)
       }

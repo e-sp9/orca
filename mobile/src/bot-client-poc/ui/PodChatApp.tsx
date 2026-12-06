@@ -12,7 +12,7 @@ import {
   podPinnedBots,
   type PodListFilter
 } from '../core/pod-bot-list'
-import { podAnsweredHere, type PodHostCardRead } from '../core/pod-answer-state'
+import { podAnsweredHere } from '../core/pod-answer-state'
 import type { PodPinnedStore } from '../core/pod-pinned-store'
 import { podShownMessages } from '../core/pod-shown-messages'
 import { PodChatPane } from './PodChatPane'
@@ -70,6 +70,7 @@ export function PodChatApp(props: PodChatAppProps) {
         <PodStatusBar mode={mode} />
         {props.facade ? (
           <PodChatShell
+            key={JSON.stringify([props.facade.source, props.facade.getHost().hostId])}
             {...props}
             facade={props.facade}
             insets={insets}
@@ -106,8 +107,12 @@ function PodChatShell(
   const wide = width >= POD_TWO_PANE_MIN_WIDTH
   const host = usePodHost(facade)
   const { bots, loading, error, reload: reloadBots } = usePodBots(facade)
+  const store = useMemo(
+    () => (demo ? podDemoPinnedStore : podAsyncPinnedStore(host.hostId)),
+    [demo, host.hostId]
+  )
   const { pinnedIds, toggle: togglePin } = usePodPinned(
-    props.pinnedStore ?? (demo ? podDemoPinnedStore : podAsyncPinnedStore),
+    props.pinnedStore ?? store,
     props.initialPinnedIds
   )
   const pinned = useMemo(() => podPinnedBots(bots, pinnedIds), [bots, pinnedIds])
@@ -145,34 +150,32 @@ function PodChatShell(
     null
   const thread = threads.find((each) => each.chatId === chatId) ?? null
   const itemsChatId = thread?.itemsChatId ?? null
-  const { transcript, receivedAt, error: transcriptError } = usePodTranscript(facade, chatId)
+  const scope = JSON.stringify([selectedBotId, chatId])
+  const {
+    transcript,
+    read: transcriptRead,
+    error: transcriptError,
+    reload: reloadTranscript
+  } = usePodTranscript(facade, selectedBotId, chatId)
   const {
     itemAsks,
-    readAt: itemsReadAt,
+    read: itemsRead,
     reload: reloadItems
-  } = usePodItemAsks(facade, selectedBotId, itemsChatId)
-  // The host's latest copies of the open chat's cards, to settle answers whose delivery is unknown.
-  const transcriptRead = useMemo<PodHostCardRead | null>(
-    () =>
-      transcript && receivedAt !== null
-        ? { startedAt: receivedAt, messages: transcript.messages }
-        : null,
-    [transcript, receivedAt]
-  )
-  const itemsRead = useMemo<PodHostCardRead | null>(
-    () => (itemsReadAt !== null ? { startedAt: itemsReadAt, messages: itemAsks } : null),
-    [itemAsks, itemsReadAt]
-  )
+  } = usePodItemAsks(facade, selectedBotId, chatId, itemsChatId)
   const actions = usePodChatActions({
     facade,
     chatId,
+    scope,
     showToast,
     pickImages: props.pickImages,
     onNoPicker: () => setSheet({ kind: 'attach' }),
-    onAnswered: () => {
+    onAnswered: (prompt, unknown) => {
       reloadBots()
       reloadThreads()
       reloadItems()
+      if (unknown && prompt.kind !== 'item-ask') {
+        reloadTranscript()
+      }
     },
     transcriptRead,
     itemsRead
@@ -285,6 +288,7 @@ function PodChatShell(
 
   const chat = (
     <PodChatPane
+      key={scope}
       bot={bot}
       glyphOf={glyphOf}
       thread={thread}
@@ -299,6 +303,7 @@ function PodChatShell(
       sending={actions.sending}
       failed={
         actions.failed && {
+          status: actions.failed.status,
           payload: actions.failed.payload,
           message: actions.failed.message,
           onRetry: () => void actions.retryFailed(),

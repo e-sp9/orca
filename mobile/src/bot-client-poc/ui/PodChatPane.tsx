@@ -90,7 +90,6 @@ export function PodChatPane(props: PodChatPaneProps) {
   const last = messages.at(-1)
   const showTyping =
     props.transcript?.replying === true && !(last?.kind === 'text' && last.streaming)
-  const chatId = props.transcript?.chatId
   const headerTop = props.topInset + 8
   // Content under the header and its fade can't be read: a card counts as seen below this line.
   const coveredTop = headerTop + HEADER_ROW + 10
@@ -108,13 +107,7 @@ export function PodChatPane(props: PodChatPaneProps) {
   }, [waiting, coveredTop])
   useEffect(measureAbove, [measureAbove])
 
-  // A newly opened chat starts at its end. The keyboard keeps the latest rows in view only for the
-  // composer: typing into an older card's field must not throw that card off screen.
-  useEffect(() => {
-    nearEnd.current = true
-    boxes.current = new Map()
-    scrollY.current = 0
-  }, [chatId])
+  // Keep the composer in view when its keyboard opens without scrolling away from card inputs.
   useEffect(() => {
     if (keyboard > 0 && composerFocused.current) {
       scroll.current?.scrollToEnd({ animated: true })
@@ -186,7 +179,7 @@ export function PodChatPane(props: PodChatPaneProps) {
         <PodTimelineView
           entries={entries}
           handlers={props.handlers}
-          onMessageLayout={(id, top, height) => {
+          onWaitingLayout={(id, top, height) => {
             boxes.current.set(id, { top, height })
             measureAbove()
           }}

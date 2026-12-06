@@ -8,6 +8,7 @@ import {
   podComposeRestore,
   podComposeSend,
   podComposeSent,
+  podComposeUnknown,
   type PodCompose
 } from './pod-outbox'
 
@@ -112,6 +113,25 @@ describe('a chat composer while a message is sent', () => {
     const next = sendFrom(failed)
     expect(next.payload.text).toBe('second')
     expect(next.compose.draft).toEqual({ text: 'first', images: [] })
+  })
+
+  it('retains an unconfirmed message and its attachments beside a newer draft', () => {
+    const { compose } = sendFrom(typed('first', [shot('a')]))
+    const unknown = podComposeUnknown(compose)
+    expect(unknown.outbox).toMatchObject({
+      status: 'unknown',
+      payload: { text: 'first', images: [shot('a')] }
+    })
+    const newer = { text: 'second', images: [shot('b')] }
+    const writing = podComposeEdit(unknown, () => newer)
+    expect(podComposeSend(writing, 'draft')).toBeNull()
+    expect(sendFrom(writing, 'failed').payload).toEqual({ text: 'first', images: [shot('a')] })
+    expect(sendFrom(writing, 'failed').compose.draft).toEqual(newer)
+    expect(podComposeRestore(writing)).toEqual({
+      draft: { text: 'first\nsecond', images: [shot('a'), shot('b')] },
+      outbox: null
+    })
+    expect(podComposeDiscard(writing)).toEqual({ draft: newer, outbox: null })
   })
 
   it('ignores a late result for a message no longer on its way', () => {
