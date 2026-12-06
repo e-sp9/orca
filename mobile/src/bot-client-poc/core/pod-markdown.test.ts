@@ -240,6 +240,33 @@ describe('podParseMarkdown: broken and oversized input', () => {
     ])
   })
 
+  it('keeps a wide pipe-separated paragraph with a mismatched delimiter row as Markdown', () => {
+    const header = `|${'**word**|'.repeat(25)}`
+    expect(paragraph(`${header}\n|${'-|'.repeat(24)}`)).toContain('<strong>word</strong>')
+  })
+
+  it('preserves oversized table text inside a quote and list item without container markers', () => {
+    const header = `|${'x|'.repeat(25)}`
+    const delimiter = `|${'-|'.repeat(25)}`
+    const row = '| **raw** |'
+    const table = {
+      type: 'paragraph',
+      spans: [{ type: 'text', value: [header, delimiter, row].join('\n') }]
+    }
+    const heading = { type: 'heading', level: 2, spans: [{ type: 'text', value: 'After' }] }
+    expect(podParseMarkdown(`> ${header}\n> ${delimiter}\n> ${row}\n> ## After`)).toEqual([
+      { type: 'quote', blocks: [table, heading] }
+    ])
+    expect(podParseMarkdown(`- ${header}\n  ${delimiter}\n  ${row}\n  ## After`)).toEqual([
+      {
+        type: 'list',
+        ordered: false,
+        start: 1,
+        items: [{ checked: null, blocks: [table, heading] }]
+      }
+    ])
+  })
+
   it('stays linear on input built to make regex parsers backtrack', () => {
     const nasty = [
       '*'.repeat(20000),

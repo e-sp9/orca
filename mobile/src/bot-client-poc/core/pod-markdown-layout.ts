@@ -110,7 +110,9 @@ export function podCloseStreamingTail(text: string): string {
     inlineKatex: false,
     htmlTags: false
   })
-  return closed === tail ? text : text.slice(0, start) + closed
+  return closed === tail || start + closed.length > POD_MARKDOWN_MAX_CHARS
+    ? text
+    : text.slice(0, start) + closed
 }
 
 const CELL_MIN = 64

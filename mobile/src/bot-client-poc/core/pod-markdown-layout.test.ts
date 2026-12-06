@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { podParseMarkdown } from './pod-markdown'
+import { POD_MARKDOWN_MAX_CHARS, podParseMarkdown } from './pod-markdown'
 import {
   podCloseStreamingTail,
   podFitTableColumns,
@@ -59,6 +59,14 @@ describe('streaming', () => {
       expect(podCloseStreamingTail(source)).toBe(source)
     }
     expect(performance.now() - started).toBeLessThan(1_000)
+  })
+
+  it('skips completion when closing the tail would exceed the Markdown character budget', () => {
+    const tail = '\n\n**open'
+    const fits = 'x'.repeat(POD_MARKDOWN_MAX_CHARS - tail.length - 2) + tail
+    const overflows = 'x' + fits
+    expect(podCloseStreamingTail(fits)).toBe(fits + '**')
+    expect(podCloseStreamingTail(overflows)).toBe(overflows)
   })
 
   it('puts the caret after the last words, inside a trailing list or quote', () => {

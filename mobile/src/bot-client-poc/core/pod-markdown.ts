@@ -7,6 +7,7 @@ import cjkFriendly from 'markdown-it-cjk-friendly'
 import { endLinkifyUrlsAtProsePunctuation } from '../../components/markdown/parsing/markdown-linkify-prose-boundary'
 import { podSpansOf, type PodMdToken } from './pod-markdown-inline'
 import { podHasUnsafeLinkChars } from './pod-markdown-link'
+import { podLimitTableBlocks } from './pod-markdown-table-limit'
 import type { PodMdAlign, PodMdBlock, PodMdListItem, PodMdSpan } from './pod-markdown-model'
 
 /** Replies over this length are shown as written. */
@@ -16,8 +17,6 @@ export const POD_MARKDOWN_MAX_DEPTH = 6
 
 /** Nesting this deep is near markdown-it's own limit (100), past which it drops the rest. */
 const NESTING_FALLBACK = 90
-const MAX_TABLE_COLUMNS = 24
-const MAX_TABLE_CELLS = 500
 
 // `breaks`: a single newline in a chat reply is a line break, as Orca's chat reads it.
 const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true }).use(cjkFriendly)
@@ -38,38 +37,7 @@ markdown.helpers.parseLinkDestination = (source, start, end) => {
 markdown.linkify.set({ fuzzyLink: false, fuzzyEmail: true, fuzzyIP: false })
 endLinkifyUrlsAtProsePunctuation(markdown.linkify)
 
-// Drop oversized tables before inline parsing. The block parser's source map includes padded rows.
-markdown.core.ruler.before('inline', 'pod_table_limit', (state) => {
-  let lines: string[] | undefined
-  for (let index = 0; index < state.tokens.length; index += 1) {
-    const token = state.tokens[index]!
-    if (token.type !== 'table_open' || !token.map) {
-      continue
-    }
-    const [first, end] = token.map
-    let columns = 0
-    for (let cursor = index + 1; cursor < state.tokens.length; cursor += 1) {
-      const type = state.tokens[cursor]?.type
-      if (type === 'thead_close') {
-        break
-      }
-      if (type !== 'th_open') {
-        continue
-      }
-      columns += 1
-      if (columns > MAX_TABLE_COLUMNS || columns * (end - first - 1) > MAX_TABLE_CELLS) {
-        while (state.tokens[cursor]?.type !== 'table_close') {
-          cursor += 1
-        }
-        lines ??= state.src.split('\n')
-        token.type = 'pod_plain_table'
-        token.content = lines.slice(first, end).join('\n')
-        state.tokens.splice(index + 1, cursor - index)
-        break
-      }
-    }
-  }
-})
+podLimitTableBlocks(markdown)
 
 function alignOf(token: PodMdToken): PodMdAlign {
   const align = /text-align:\s*(left|right|center)/.exec(token.attrGet('style') ?? '')?.[1]
