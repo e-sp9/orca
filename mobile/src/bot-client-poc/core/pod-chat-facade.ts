@@ -21,9 +21,11 @@ export interface PodChatFacade {
   readonly source: 'rpc' | 'mock'
   getHost(): PodHostLink
   subscribeHost(listener: () => void): () => void
-  listBots(): Promise<PodBot[]>
+  /** Reads (lists, items, images) repeat on their own across a connection switch; `signal` stops
+   *  them once the screen moved on. A failed list rejects with a PodReadError. */
+  listBots(signal?: AbortSignal): Promise<PodBot[]>
   /** Home first, then needs-you, replying, newest; closed chats last. */
-  listThreads(botId: string): Promise<PodThread[]>
+  listThreads(botId: string, signal?: AbortSignal): Promise<PodThread[]>
   /** A new chat with the bot; resolves to its chat id. */
   startThread(botId: string): Promise<string>
   /** Streams one chat: a snapshot first, then each change. Returns the unsubscribe. */
@@ -40,7 +42,11 @@ export interface PodChatFacade {
     message: { text: string; imagePaths: readonly string[] }
   ): Promise<PodWriteOutcome>
   /** The bot's items waiting on the owner with an open ask, scoped to one chat when `itemsChatId` is set. */
-  listItemAsks(botId: string, itemsChatId: string | null): Promise<PodItemAskMessage[]>
+  listItemAsks(
+    botId: string,
+    itemsChatId: string | null,
+    signal?: AbortSignal
+  ): Promise<PodItemAskMessage[]>
   /** Answers a chat's question or approval, or an item's ask (a comment naming the ask). */
   answer(chatId: string, prompt: PodPromptMessage, pick: PodPromptPick): Promise<PodWriteOutcome>
   /** An image on the host as a data URI; null when it can't be read (the bubble keeps a placeholder).

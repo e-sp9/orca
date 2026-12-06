@@ -184,6 +184,8 @@ export type PodHostLink = {
   name: string
   path: PodConnectionPath
   state: 'connected' | 'connecting' | 'disconnected'
+  /** Which connection the transport is on: it moves on a switch even when path and state stay. */
+  epoch?: number
 }
 
 export type PodImageDraft = {

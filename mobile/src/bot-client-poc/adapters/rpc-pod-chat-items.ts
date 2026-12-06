@@ -15,9 +15,14 @@ import {
 } from '../../../../src/shared/bots/bot-items'
 import { commentOnBotItem, readBotItem, readBotItems } from '../../bots/items/bot-item-operations'
 import { readHostChatImage } from '../../session/native-chat/visual/mobile-native-chat-image-preview'
+import { isLogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { PodItemAskMessage, PodWriteOutcome } from '../core/pod-chat-model'
 import { podItemAskMessage, podOpenItemAsk, type PodItemComment } from '../core/pod-item-ask'
+import { podReadAgainIfSwitched, podRetryRead } from '../core/pod-read-recovery'
+
+/** How a read repeats across a connection switch: the screen's signal, and the waits (tests pass zeros). */
+export type PodReadRepeat = { signal?: AbortSignal; delaysMs?: readonly number[] }
 
 /** Items whose newest page is read for the ask's own copy and images; the rest use the list's copy. */
 export const RPC_POD_ITEM_DETAIL_READS = 5
@@ -29,18 +34,28 @@ function askImages(events: readonly BotItemEvent[], askId: string) {
   return event ? botItemCommentImages(event.data).map(({ path, name }) => ({ path, name })) : []
 }
 
-/** The bot's items in Needs you with an open ask, oldest activity last. */
+/** The bot's items in Needs you with an open ask, oldest activity last. A list a connection switch
+ *  interrupted is read again (the official reader keeps the transport's words as its message). */
 export async function readPodItemAsks(
   client: RpcClient,
   botId: string,
   itemsChatId: string | null,
-  now: number = Date.now()
+  now: number = Date.now(),
+  repeat: PodReadRepeat = {}
 ): Promise<PodItemAskMessage[]> {
-  const read = await readBotItems(client, botId, { chatIds: itemsChatId ? [itemsChatId] : null })
-  if (read.kind !== 'read') {
-    throw new Error(read.message || 'Bot の項目を読めませんでした')
-  }
-  const waiting = read.value.items.filter((item) => botItemGroupOf(item, null, now) === 'needs_you')
+  const listed = await podRetryRead(
+    async () => {
+      const read = await readBotItems(client, botId, {
+        chatIds: itemsChatId ? [itemsChatId] : null
+      })
+      if (read.kind !== 'read') {
+        throw new Error(read.message || 'Bot の項目を読めませんでした')
+      }
+      return read.value
+    },
+    { retryable: isLogicalClientCutoverError, ...repeat }
+  )
+  const waiting = listed.items.filter((item) => botItemGroupOf(item, null, now) === 'needs_you')
   // Sorts the filtered copy in place: Hermes (the app's engine) has no Array#toSorted.
   waiting.sort((a, b) => b.lastActivityAt - a.lastActivityAt)
   const asks = await Promise.all(
@@ -117,12 +132,17 @@ export async function answerPodItemAsk(
 }
 
 /** A host image as a data URI, or null (older hosts, missing files, a dropped link, an abort). The
- *  official reader takes the caller's signal, so leaving the screen stops the read. */
+ *  official reader takes the caller's signal, so leaving the screen stops the read; it answers null
+ *  for any failure, so a null whose read crossed a connection switch is read again. */
 export async function readPodHostImage(
   client: RpcClient,
   path: string,
   workspaceId: string | null,
-  signal: AbortSignal = new AbortController().signal
+  signal: AbortSignal = new AbortController().signal,
+  delaysMs?: readonly number[]
 ): Promise<string | null> {
-  return readHostChatImage({ client, worktreeId: workspaceId ?? '' }, path, signal)
+  return podReadAgainIfSwitched(
+    () => readHostChatImage({ client, worktreeId: workspaceId ?? '' }, path, signal),
+    { missed: (uri) => uri === null, epoch: () => client.getGeneration?.(), signal, delaysMs }
+  )
 }

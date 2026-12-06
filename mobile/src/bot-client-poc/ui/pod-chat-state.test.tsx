@@ -3,11 +3,18 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { podTapPick } from '../core/pod-ask-answer'
 import type { PodChatFacade, PodTranscriptListener } from '../core/pod-chat-facade'
-import type { PodAskMessage, PodThread, PodWriteOutcome } from '../core/pod-chat-model'
+import type {
+  PodAskMessage,
+  PodBot,
+  PodHostLink,
+  PodThread,
+  PodWriteOutcome
+} from '../core/pod-chat-model'
 import { createPodPinnedStore, podHostPinnedKey } from '../core/pod-pinned-store'
+import { POD_SWITCH_INTERRUPTED, PodReadError } from '../core/pod-read-recovery'
 import { usePodToast } from './PodToast'
 import { usePodChatActions } from './use-pod-chat-actions'
-import { usePodItemAsks, usePodThreads, usePodTranscript } from './use-pod-chat-data'
+import { usePodBots, usePodItemAsks, usePodThreads, usePodTranscript } from './use-pod-chat-data'
 import { usePodPinned } from './use-pod-pinned'
 
 vi.mock('react-native', () => ({ StyleSheet: { create: (styles: unknown) => styles } }))
@@ -22,10 +29,12 @@ afterEach(() => {
 
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((done, fail) => {
     resolve = done
+    reject = fail
   })
-  return { promise, resolve }
+  return { promise, resolve, reject }
 }
 
 it('isolates pinned ids and ignores delayed loads from a previous storage generation', async () => {
@@ -231,4 +240,199 @@ it('does not schedule a toast after the screen unmounts', () => {
   tree = undefined
   notify('late')
   expect(vi.getTimerCount()).toBe(0)
+})
+
+const SWITCHED = 'RPC interrupted by connection migration'
+
+/** A host link the test moves: reconnecting, switching paths, a replacement session. */
+function hostLink() {
+  let link: PodHostLink = { hostId: 'h', name: 'desk', path: 'relay', state: 'connected', epoch: 1 }
+  const listeners = new Set<() => void>()
+  return {
+    getHost: () => link,
+    subscribeHost: (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    move(next: Partial<PodHostLink>) {
+      link = { ...link, ...next }
+      listeners.forEach((listener) => listener())
+    }
+  }
+}
+
+const listedBot: PodBot = {
+  id: 'b1',
+  name: 'Release',
+  homeChatId: 'home-1',
+  needsYou: 0,
+  working: false,
+  paused: false,
+  preview: null,
+  lastActiveAt: null,
+  avatarColor: null,
+  workspaceId: null,
+  createdAt: null
+}
+
+/** Each listBots call waits on its own deferred; `signals` keeps what the hook passed. */
+function botLists() {
+  const reads: Array<ReturnType<typeof deferred<PodBot[]>>> = []
+  const signals: Array<AbortSignal | undefined> = []
+  return {
+    reads,
+    signals,
+    listBots: (signal?: AbortSignal) => {
+      const read = deferred<PodBot[]>()
+      reads.push(read)
+      signals.push(signal)
+      return read.promise
+    }
+  }
+}
+
+function mountBots(facade: PodChatFacade) {
+  let current!: ReturnType<typeof usePodBots>
+  function Screen() {
+    current = usePodBots(facade)
+    return null
+  }
+  act(() => {
+    tree = create(<Screen />)
+  })
+  return {
+    get current() {
+      return current
+    }
+  }
+}
+
+it('stays loading while the list repeats, shows the failure only after, and reads again when the link switches', async () => {
+  const link = hostLink()
+  const lists = botLists()
+  const bots = mountBots({ ...createMockPodChat(), ...link, listBots: lists.listBots })
+  expect(bots.current).toMatchObject({ bots: [], loading: true, error: null })
+  await act(async () => lists.reads[0]?.reject(new PodReadError(POD_SWITCH_INTERRUPTED, SWITCHED)))
+  expect(bots.current).toMatchObject({
+    bots: [],
+    loading: false,
+    error: { reason: POD_SWITCH_INTERRUPTED, detail: SWITCHED }
+  })
+  // A state repeat on the same connection is not a switch.
+  act(() => link.move({}))
+  expect(lists.reads).toHaveLength(1)
+  // Relay to Direct while connected: the list reads again on its own.
+  act(() => link.move({ path: 'direct', epoch: 2 }))
+  expect(lists.reads).toHaveLength(2)
+  expect(bots.current).toMatchObject({ loading: true, error: null })
+  await act(async () => lists.reads[1]?.resolve([listedBot]))
+  expect(bots.current).toMatchObject({ bots: [listedBot], loading: false, error: null })
+})
+
+it('reads again on reconnecting, and keeps the list it has when a later read fails', async () => {
+  const link = hostLink()
+  const lists = botLists()
+  const bots = mountBots({ ...createMockPodChat(), ...link, listBots: lists.listBots })
+  await act(async () => lists.reads[0]?.resolve([listedBot]))
+  act(() => link.move({ state: 'connecting' }))
+  expect(lists.reads).toHaveLength(1)
+  act(() => link.move({ state: 'connected' }))
+  expect(lists.reads).toHaveLength(2)
+  await act(async () => lists.reads[1]?.reject(new PodReadError(POD_SWITCH_INTERRUPTED, SWITCHED)))
+  expect(bots.current.bots).toEqual([listedBot])
+  expect(bots.current.error?.reason).toBe(POD_SWITCH_INTERRUPTED)
+  // A quiet read keeps the failure over the list until it answers.
+  act(() => bots.current.reload())
+  expect(bots.current.error?.reason).toBe(POD_SWITCH_INTERRUPTED)
+  await act(async () => lists.reads[2]?.resolve([listedBot]))
+  expect(bots.current).toMatchObject({ bots: [listedBot], error: null })
+})
+
+it('retries by hand after the repeats ran out, and a pull shows its spinner until the list answers', async () => {
+  const lists = botLists()
+  const bots = mountBots({ ...createMockPodChat(), listBots: lists.listBots })
+  await act(async () => lists.reads[0]?.reject(new Error(SWITCHED)))
+  expect(bots.current.error).toEqual({ reason: null, detail: SWITCHED })
+  act(() => bots.current.retry())
+  expect(bots.current).toMatchObject({ loading: true, refreshing: false, error: null, bots: [] })
+  await act(async () => lists.reads[1]?.resolve([listedBot]))
+  expect(bots.current).toMatchObject({ bots: [listedBot], error: null })
+  act(() => bots.current.refresh())
+  expect(bots.current.refreshing).toBe(true)
+  await act(async () => lists.reads[2]?.resolve([listedBot]))
+  expect(bots.current.refreshing).toBe(false)
+})
+
+it('stops an older list read when a newer one starts and when the screen unmounts', async () => {
+  const lists = botLists()
+  const bots = mountBots({ ...createMockPodChat(), listBots: lists.listBots })
+  act(() => bots.current.retry())
+  expect(lists.signals[0]?.aborted).toBe(true)
+  // The older read answering late changes nothing.
+  await act(async () => lists.reads[0]?.resolve([listedBot]))
+  expect(bots.current).toMatchObject({ bots: [], loading: true })
+  act(() => tree?.unmount())
+  tree = undefined
+  expect(lists.signals[1]?.aborted).toBe(true)
+})
+
+it("stops a bot's thread and item reads when the scope moves, and reads them again when the link switches", async () => {
+  const link = hostLink()
+  const threadSignals: Array<[string, AbortSignal | undefined]> = []
+  const itemSignals: Array<[string | null, AbortSignal | undefined]> = []
+  const mounted = mountChat({
+    ...createMockPodChat(),
+    ...link,
+    listThreads: (bot, signal) => {
+      threadSignals.push([bot, signal])
+      return new Promise<PodThread[]>(() => {})
+    },
+    listItemAsks: (_, chat, signal) => {
+      itemSignals.push([chat, signal])
+      return new Promise(() => {})
+    },
+    openTranscript: () => ignore
+  })
+  await mounted.select('a', 'chat-a')
+  await mounted.select('b', 'chat-b')
+  expect(threadSignals.map(([bot, signal]) => [bot, signal?.aborted])).toEqual([
+    ['a', true],
+    ['b', false]
+  ])
+  expect(itemSignals.map(([chat, signal]) => [chat, signal?.aborted])).toEqual([
+    ['chat-a', true],
+    ['chat-b', false]
+  ])
+  act(() => link.move({ epoch: 2 }))
+  expect(threadSignals.map(([bot, signal]) => [bot, signal?.aborted])).toEqual([
+    ['a', true],
+    ['b', true],
+    ['b', false]
+  ])
+  expect(itemSignals.at(-1)?.[0]).toBe('chat-b')
+  expect(itemSignals).toHaveLength(3)
+})
+
+it('reopens only a chat whose stream failed when the link comes back', async () => {
+  const link = hostLink()
+  const opened: Array<{ chat: string; fail: (message: string) => void }> = []
+  const mounted = mountChat({
+    ...createMockPodChat(),
+    ...link,
+    listThreads: async () => [],
+    listItemAsks: async () => [],
+    openTranscript: (chat, _, onError) => {
+      opened.push({ chat, fail: onError })
+      return ignore
+    }
+  })
+  await mounted.select('a', 'chat-a')
+  act(() => link.move({ epoch: 2 }))
+  expect(opened).toHaveLength(1)
+  act(() => opened[0]?.fail('会話を読めませんでした'))
+  expect(mounted.current.transcript.error).toBe('会話を読めませんでした')
+  act(() => link.move({ epoch: 3 }))
+  expect(opened.map((each) => each.chat)).toEqual(['chat-a', 'chat-a'])
 })

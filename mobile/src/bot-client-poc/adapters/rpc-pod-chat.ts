@@ -1,12 +1,8 @@
 // PodChat over the official phone transport. Every call goes through an operation or helper the
 // official app already uses (typed RPC operations, the structured-session mutation envelope, the
 // attachment uploader, the visual reader), so Direct / Relay, E2EE and reconnect stay upstream's.
-import { orderBotChats, type BotChatTreeChat } from '../../../../src/shared/bots/bot-chat-tree'
 import { structuredAgentSessionHolderId } from '../../../../src/shared/agent-session/view/structured-agent-session-holder'
-import { botsListRead, type PhoneBot } from '../../bots/host-bots-operations'
 import { botSessionStart } from '../../bots/bot-sheet-operations'
-import { botChatTreeRead } from '../../bots/use-phone-bot-chat-tree'
-import { readHostMethodReply } from '../../host-screen/sidebar-feed/host-sidebar-feed-operations'
 import { uploadMobileAgentSessionAttachment } from '../../files/attachments/mobile-agent-session-attachment-upload'
 import {
   agentSessionReadFailureText,
@@ -21,14 +17,10 @@ import type { ConnectionState } from '../../transport/connection/connection-stat
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { podAnswerRequest } from '../core/pod-ask-answer'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type {
-  PodBot,
-  PodConnectionPath,
-  PodHostLink,
-  PodThread,
-  PodWriteOutcome
-} from '../core/pod-chat-model'
+import type { PodConnectionPath, PodHostLink, PodWriteOutcome } from '../core/pod-chat-model'
+import { podReadAgainIfSwitched } from '../core/pod-read-recovery'
 import { answerPodItemAsk, readPodHostImage, readPodItemAsks } from './rpc-pod-chat-items'
+import { createRpcPodChatLists } from './rpc-pod-chat-lists'
 import {
   emptyPodTranscriptState,
   isPodTranscriptSnapshot,
@@ -36,9 +28,6 @@ import {
   reducePodTranscript,
   type PodTranscriptState
 } from '../core/pod-transcript'
-
-/** Bots whose Home Chat is read for the list's preview line; the rest list without one. */
-export const RPC_POD_CHAT_PREVIEW_READS = 12
 
 export function podHostState(state: ConnectionState): PodHostLink['state'] {
   switch (state) {
@@ -57,38 +46,6 @@ export function podHostState(state: ConnectionState): PodHostLink['state'] {
 export function podConnectionPath(client: Pick<RpcClient, 'getActivePath'>): PodConnectionPath {
   const path = client.getActivePath?.()
   return path === 'relay' ? 'relay' : path === 'lan' || path === 'tailscale' ? 'direct' : 'unknown'
-}
-
-export function podBotFromListing(
-  bot: PhoneBot,
-  needsYou: Readonly<Record<string, number>>
-): PodBot {
-  return {
-    id: bot.id,
-    name: bot.name,
-    homeChatId: bot.chatSessionId ?? null,
-    needsYou: needsYou[bot.id] ?? 0,
-    working: false,
-    paused: bot.paused,
-    preview: null,
-    lastActiveAt: bot.updatedAt ?? null,
-    avatarColor: typeof bot.avatarColor === 'string' ? bot.avatarColor : null,
-    workspaceId: bot.folderWorkspaceId,
-    createdAt: bot.createdAt ?? null
-  }
-}
-
-export function podThreadFromChat(chat: BotChatTreeChat): PodThread {
-  return {
-    chatId: chat.liveSessionId ?? chat.chatId,
-    itemsChatId: chat.chatId,
-    title: chat.title,
-    home: chat.origin === 'home',
-    live: chat.live,
-    lastActiveAt: chat.lastActiveAt,
-    preview: chat.preview ?? null,
-    closed: chat.closed
-  }
 }
 
 function writeOutcome(
@@ -115,31 +72,26 @@ export function createRpcPodChat(deps: {
   host: { id: string; name: string }
   /** The host's runtime capabilities (`useHostStatusGates`), read at each write. */
   capabilities?: () => readonly string[]
+  /** The waits before a read interrupted by a connection switch goes again (tests pass zeros). */
+  retryDelaysMs?: readonly number[]
 }): PodChatFacade {
   const { client, host } = deps
   const capabilities = deps.capabilities ?? (() => [])
   // The latest state of each open chat: writes need its runtime fence.
   const open = new Map<string, PodTranscriptState>()
-
-  const readThreads = async (botId: string): Promise<PodThread[]> => {
-    const answer = readHostMethodReply(
-      await botChatTreeRead.request(client, { botId }),
-      botChatTreeRead.interpret
-    )
-    if (answer.kind !== 'answered') {
-      throw new Error('チャット一覧を読めませんでした')
-    }
-    return orderBotChats(answer.value.chats).map(podThreadFromChat)
-  }
+  const delaysMs = deps.retryDelaysMs
+  const lists = createRpcPodChatLists(client, delaysMs)
 
   return {
     source: 'rpc',
     getHost() {
+      const epoch = client.getGeneration?.()
       return {
         hostId: host.id,
         name: host.name,
         path: podConnectionPath(client),
-        state: podHostState(client.getState())
+        state: podHostState(client.getState()),
+        ...(epoch === undefined ? {} : { epoch })
       }
     },
     subscribeHost(listener) {
@@ -150,34 +102,8 @@ export function createRpcPodChat(deps: {
         offPath()
       }
     },
-    async listBots() {
-      const answer = readHostMethodReply(await botsListRead.request(client), botsListRead.interpret)
-      if (answer.kind !== 'answered') {
-        throw new Error('Bot 一覧を読めませんでした')
-      }
-      const bots = answer.value.bots.map((bot) => podBotFromListing(bot, answer.value.needsYou))
-      // Fill each row's preview and activity from its Home Chat, a bounded number at a time.
-      const previews = await Promise.all(
-        bots
-          .slice(0, RPC_POD_CHAT_PREVIEW_READS)
-          .map((bot) => readThreads(bot.id).catch(() => null))
-      )
-      return bots.map((bot, index) => {
-        const threads = previews[index]
-        if (!threads) {
-          return bot
-        }
-        const home = threads.find((thread) => thread.home) ?? threads[0]
-        return {
-          ...bot,
-          working: threads.some((thread) => thread.live === 'replying'),
-          preview: home?.preview ?? bot.preview,
-          lastActiveAt:
-            Math.max(bot.lastActiveAt ?? 0, ...threads.map((t) => t.lastActiveAt)) || null
-        }
-      })
-    },
-    listThreads: readThreads,
+    listBots: lists.listBots,
+    listThreads: lists.listThreads,
     async startThread(botId) {
       const started = botSessionStart.interpret(await botSessionStart.request(client, { botId }))
       return started.sessionId
@@ -288,10 +214,19 @@ export function createRpcPodChat(deps: {
         })
       )
     },
-    listItemAsks: (botId, itemsChatId) => readPodItemAsks(client, botId, itemsChatId),
-    readImage: (path, workspaceId, signal) => readPodHostImage(client, path, workspaceId, signal),
+    listItemAsks: (botId, itemsChatId, signal) =>
+      readPodItemAsks(client, botId, itemsChatId, Date.now(), { signal, delaysMs }),
+    readImage: (path, workspaceId, signal) =>
+      readPodHostImage(client, path, workspaceId, signal, delaysMs),
     async readVisual(chatId, file) {
-      const read = await readMobileNativeChatVisual({ client, sessionId: chatId }, file)
+      const read = await podReadAgainIfSwitched(
+        () => readMobileNativeChatVisual({ client, sessionId: chatId }, file),
+        {
+          missed: (each) => each.kind === 'unreachable',
+          epoch: () => client.getGeneration?.(),
+          delaysMs
+        }
+      )
       return read.kind === 'ready'
         ? { kind: 'ready', html: read.html }
         : { kind: 'unavailable', reason: read.kind }

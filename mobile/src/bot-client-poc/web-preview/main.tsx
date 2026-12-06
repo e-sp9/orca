@@ -1,11 +1,14 @@
 // Mounts PodChat on the in-memory host. Query: ?view=list|chat|welcome|glyphs &theme=dark|system
 // &bot=<id> &fail=send (every send is refused after a moment, to show a failed send)
+// &fail=bots (the bot list fails as a connection switch leaves it) &fail=bots-later (the first list
+// answers, later ones fail), both until `window.podPreview.botsFailing` is set false
 // &threads=many (each bot lists 24 extra chats, to show the chat sheet scrolling).
 import { useMemo } from 'react'
 import { AppRegistry, ScrollView, Text, View } from 'react-native'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodGlyphShape, PodImageDraft } from '../core/pod-chat-model'
+import { POD_SWITCH_INTERRUPTED, PodReadError } from '../core/pod-read-recovery'
 import { PodBotGlyph } from '../ui/PodBotGlyph'
 import { PodChatApp } from '../ui/PodChatApp'
 import { podTheme, PodThemeContext } from '../ui/pod-theme'
@@ -66,6 +69,24 @@ function previewFacade(): PodChatFacade {
         }
       : {}
   const fail = params.get('fail')
+  if (fail === 'bots' || fail === 'bots-later') {
+    // The headless check flips this to let the next read answer (a retry, a pull).
+    const control = { botsFailing: fail === 'bots' }
+    Object.assign(window, { podPreview: control })
+    return {
+      ...mock,
+      ...many,
+      listBots: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        if (control.botsFailing) {
+          throw new PodReadError(POD_SWITCH_INTERRUPTED, 'RPC interrupted by connection migration')
+        }
+        const bots = await mock.listBots()
+        control.botsFailing = fail === 'bots-later'
+        return bots
+      }
+    }
+  }
   if (fail !== 'send' && fail !== 'unknown') {
     return { ...mock, ...many }
   }

@@ -1,5 +1,6 @@
-// A fake RpcClient for adapter tests: canned replies by method, a record of every call, and the
-// subscribe listeners so a test can push stream frames.
+// A fake RpcClient for adapter tests: canned replies by method (a reply that throws rejects the
+// request), a record of every call, the subscribe listeners so a test can push stream frames, and
+// the connection epoch a switch moves.
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 
 export type FakeRpcCall = { method: string; params: unknown }
@@ -9,6 +10,7 @@ export function fakeRpcClient(replies: FakeRpcReplies) {
   const calls: FakeRpcCall[] = []
   const streams: Array<(raw: unknown) => void> = []
   let next = 0
+  let generation = 1
   const port = {
     sendRequest: async (method: string, params?: unknown) => {
       calls.push({ method, params })
@@ -29,8 +31,17 @@ export function fakeRpcClient(replies: FakeRpcReplies) {
     },
     getState: () => 'connected' as const,
     getActivePath: () => 'relay' as const,
+    getGeneration: () => generation,
     onStateChange: () => () => {}
   }
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the adapter uses only these members.
-  return { client: port as unknown as RpcClient, calls, streams }
+  return {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the adapter uses only these members.
+    client: port as unknown as RpcClient,
+    calls,
+    streams,
+    /** The transport moved to a new connection (Direct ⇄ Relay, a replacement session). */
+    switchConnection: () => {
+      generation += 1
+    }
+  }
 }

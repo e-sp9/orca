@@ -1,9 +1,19 @@
 // The talk list: the すべて / 要確認 filter beside search and ＋ as floating circles, three pinned bots
 // large, a compact list, and the host this phone talks to at the bottom. No title bar, no bottom tab
-// bar: white on a phone, a soft grey sidebar beside an open chat.
+// bar: white on a phone, a soft grey sidebar beside an open chat. Pull down to read the list again;
+// a failed read shows PodBotsFailure's card, or its slim row above a list it couldn't refresh.
 import { useMemo } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
+} from 'react-native'
 import type { PodBot, PodGlyph, PodHostLink } from '../core/pod-chat-model'
+import type { PodReadFailure } from '../core/pod-read-recovery'
 import {
   podListedBots,
   podNeedsYouTotal,
@@ -11,6 +21,7 @@ import {
   type PodListFilter
 } from '../core/pod-bot-list'
 import { PodBotGlyph } from './PodBotGlyph'
+import { PodBotsFailure, PodBotsStaleRow } from './PodBotsFailure'
 import { PodDemoTag } from './PodDemoTag'
 import { PlusIcon, SearchIcon } from './PodIcons'
 import { POD_TOUCH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
@@ -28,7 +39,10 @@ export type PodTalkListProps = {
   searchOpen: boolean
   host: PodHostLink
   loading: boolean
-  error: string | null
+  /** A pull to refresh is out. */
+  refreshing: boolean
+  /** The newest read failed after its repeats; `bots` are the last ones read. */
+  error: PodReadFailure | null
   now: number
   onSelectBot: (botId: string) => void
   onTogglePin: (botId: string) => void
@@ -37,6 +51,8 @@ export type PodTalkListProps = {
   onToggleSearch: () => void
   onNewThread: () => void
   onOpenHost: () => void
+  onRefresh: () => void
+  onRetry: () => void
 }
 
 const PATH_LABEL: Record<PodHostLink['path'], string> = {
@@ -64,6 +80,9 @@ export function PodTalkList(props: PodTalkListProps) {
         ? theme.accent
         : theme.ink3
   const needsActive = props.filter === 'needs-you'
+  // With no bots to show, a failure replaces the list; over a list, a slim row says it is stale.
+  const failedEmpty = props.error !== null && props.bots.length === 0
+  const failedStale = props.error !== null && props.bots.length > 0
 
   return (
     <View style={styles.pane} testID="pod-talk-list">
@@ -129,10 +148,24 @@ export function PodTalkList(props: PodTalkListProps) {
       ) : null}
 
       <ScrollView
+        testID="pod-talk-scroll"
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={props.refreshing}
+            onRefresh={props.onRefresh}
+            tintColor={theme.ink3}
+            colors={[theme.ink]}
+            progressBackgroundColor={theme.floating}
+          />
+        }
       >
+        {failedStale && props.error ? (
+          <PodBotsStaleRow failure={props.error} onRetry={props.onRetry} />
+        ) : null}
+
         {showPinned && props.pinned.length > 0 ? (
           <View style={styles.pinnedGrid}>
             {props.pinned.map((bot) => {
@@ -171,11 +204,13 @@ export function PodTalkList(props: PodTalkListProps) {
           </View>
         ) : null}
 
-        {props.error ? <Text style={styles.notice}>{props.error}</Text> : null}
-        {props.loading && props.bots.length === 0 ? (
+        {failedEmpty && props.error ? (
+          <PodBotsFailure failure={props.error} onRetry={props.onRetry} />
+        ) : null}
+        {props.loading && props.bots.length === 0 && !failedEmpty ? (
           <Text style={styles.notice}>読み込み中…</Text>
         ) : null}
-        {!props.loading && listed.length === 0 ? (
+        {!props.loading && !failedEmpty && listed.length === 0 ? (
           <Text style={styles.notice}>
             {needsActive ? '要確認の項目はありません' : '該当する Bot はありません'}
           </Text>

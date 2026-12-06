@@ -106,7 +106,8 @@ function PodChatShell(
   const { width } = useWindowDimensions()
   const wide = width >= POD_TWO_PANE_MIN_WIDTH
   const host = usePodHost(facade)
-  const { bots, loading, error, reload: reloadBots } = usePodBots(facade)
+  const botList = usePodBots(facade)
+  const { bots, reload: reloadBots } = botList
   const store = useMemo(
     () => (demo ? podDemoPinnedStore : podAsyncPinnedStore(host.hostId)),
     [demo, host.hostId]
@@ -267,8 +268,9 @@ function PodChatShell(
       query={query}
       searchOpen={searchOpen}
       host={host}
-      loading={loading}
-      error={error}
+      loading={botList.loading}
+      refreshing={botList.refreshing}
+      error={botList.error}
       now={now}
       onSelectBot={selectBot}
       onTogglePin={(botId) => {
@@ -283,6 +285,12 @@ function PodChatShell(
       }}
       onNewThread={() => void newThread()}
       onOpenHost={() => setSheet({ kind: 'host' })}
+      onRefresh={() => {
+        botList.refresh()
+        reloadThreads()
+        reloadItems()
+      }}
+      onRetry={botList.retry}
     />
   )
 
@@ -393,9 +401,13 @@ function PodChatShell(
             setSheet(null)
           }}
           onRefresh={() => {
-            reloadBots()
+            botList.retry()
             reloadThreads()
             reloadItems()
+            // A chat that failed to open opens again; a live one keeps its stream.
+            if (transcriptError) {
+              reloadTranscript()
+            }
             setSheet(null)
           }}
           onRepair={props.onPairScan}

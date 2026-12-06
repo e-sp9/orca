@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { LogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import type { PodAskMessage, PodTranscript } from '../core/pod-chat-model'
 import { podTapPick } from '../core/pod-ask-answer'
+import { POD_SWITCH_INTERRUPTED, PodReadError, podReadFailure } from '../core/pod-read-recovery'
 import { fakeRpcClient as fakeClient } from './pod-fake-rpc-client.test-fixture'
 import { createRpcPodChat, podConnectionPath, podHostState } from './rpc-pod-chat'
 
@@ -95,7 +97,13 @@ describe('createRpcPodChat', () => {
       'bots.chatTree',
       'bots.chatTree'
     ])
-    expect(pod.getHost()).toEqual({ hostId: 'h', name: 'desk', path: 'relay', state: 'connected' })
+    expect(pod.getHost()).toEqual({
+      hostId: 'h',
+      name: 'desk',
+      path: 'relay',
+      state: 'connected',
+      epoch: 1
+    })
   })
 
   it('starts a chat with bots.session.start', async () => {
@@ -236,5 +244,181 @@ describe('createRpcPodChat', () => {
       method: 'agentSession.readVisual',
       params: { sessionId: 'chat-1', file: 'cost.html' }
     })
+  })
+})
+
+const botsList = () => ({
+  bots: [bot('b1', 'Release', 'home-1')],
+  botsEnabled: true,
+  hideBotCreatedWorkspaces: false,
+  needsYou: {}
+})
+
+const noChats = () => ({ chats: [], workspaceChats: {} })
+
+/** Throws the official cutover error for the first `times` calls, then answers. */
+function interruptedFirst<T>(times: number, answer: () => T): () => T {
+  let calls = 0
+  return () => {
+    calls += 1
+    if (calls <= times) {
+      throw new LogicalClientCutoverError()
+    }
+    return answer()
+  }
+}
+
+const NO_WAIT = [0, 0, 0]
+
+describe('reads across a connection switch', () => {
+  it('reads the bot list again when a switch interrupts it', async () => {
+    const { client, calls } = fakeClient({
+      'bots.list': interruptedFirst(1, botsList),
+      'bots.chatTree': interruptedFirst(1, noChats)
+    })
+    const pod = createRpcPodChat({
+      client,
+      host: { id: 'h', name: 'desk' },
+      retryDelaysMs: NO_WAIT
+    })
+    await expect(pod.listBots()).resolves.toEqual([expect.objectContaining({ id: 'b1' })])
+    expect(calls.map((call) => call.method)).toEqual([
+      'bots.list',
+      'bots.list',
+      'bots.chatTree',
+      'bots.chatTree'
+    ])
+  })
+
+  it('fails with the switch named in Japanese and the transport words as detail once repeats run out', async () => {
+    const { client, calls } = fakeClient({
+      'bots.list': interruptedFirst(99, botsList)
+    })
+    const pod = createRpcPodChat({
+      client,
+      host: { id: 'h', name: 'desk' },
+      retryDelaysMs: NO_WAIT
+    })
+    const failure: unknown = await pod.listBots().catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(PodReadError)
+    expect(podReadFailure(failure)).toEqual({
+      reason: POD_SWITCH_INTERRUPTED,
+      detail: 'RPC interrupted by connection migration'
+    })
+    expect(calls.filter((call) => call.method === 'bots.list')).toHaveLength(NO_WAIT.length + 1)
+  })
+
+  it('does not repeat a list the host refused, and stops for a screen that left', async () => {
+    const refused = fakeClient({
+      'bots.list': () => {
+        throw new Error('host is busy')
+      }
+    })
+    const pod = createRpcPodChat({
+      client: refused.client,
+      host: { id: 'h', name: 'desk' },
+      retryDelaysMs: NO_WAIT
+    })
+    expect(podReadFailure(await pod.listBots().catch((error: unknown) => error))).toEqual({
+      reason: null,
+      detail: 'host is busy'
+    })
+    expect(refused.calls).toHaveLength(1)
+
+    const switching = fakeClient({ 'bots.list': interruptedFirst(99, botsList) })
+    const left = createRpcPodChat({
+      client: switching.client,
+      host: { id: 'h', name: 'desk' },
+      retryDelaysMs: NO_WAIT
+    })
+    const gone = new AbortController()
+    gone.abort()
+    await expect(left.listBots(gone.signal)).rejects.toBeInstanceOf(PodReadError)
+    expect(switching.calls).toHaveLength(1)
+  })
+
+  it("reads a bot's chats again when a switch interrupts them", async () => {
+    const { client, calls } = fakeClient({
+      'bots.chatTree': interruptedFirst(2, () => ({ chats: [chat('home-1')], workspaceChats: {} }))
+    })
+    const pod = createRpcPodChat({
+      client,
+      host: { id: 'h', name: 'desk' },
+      retryDelaysMs: NO_WAIT
+    })
+    await expect(pod.listThreads('b1')).resolves.toEqual([
+      expect.objectContaining({ chatId: 'home-1', home: true })
+    ])
+    expect(calls).toHaveLength(3)
+  })
+
+  it('reports the host link with the connection epoch a switch moves', () => {
+    const { client, switchConnection } = fakeClient({})
+    const pod = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+    expect(pod.getHost().epoch).toBe(1)
+    switchConnection()
+    expect(pod.getHost().epoch).toBe(2)
+  })
+
+  it('never sends a message or an answer again after a switch: both settle as unknown', async () => {
+    const { client, calls, streams } = fakeClient({
+      'agentSession.hold': () => ({ ok: true }),
+      'agentSession.release': () => ({ ok: true }),
+      'agentSession.send': () => {
+        throw new LogicalClientCutoverError()
+      },
+      'agentSession.respondToQuestion': () => {
+        throw new LogicalClientCutoverError()
+      }
+    })
+    const pod = createRpcPodChat({
+      client,
+      host: { id: 'h', name: 'desk' },
+      retryDelaysMs: NO_WAIT
+    })
+    const views: PodTranscript[] = []
+    const close = pod.openTranscript(
+      'chat-1',
+      (view) => views.push(view),
+      () => {}
+    )
+    await flush()
+    streams[0]?.({
+      type: 'snapshot',
+      sessionId: 'chat-1',
+      fence: 4,
+      page: {
+        items: [
+          {
+            itemId: 'q',
+            revision: 2,
+            sequence: 1,
+            observedAt: 1,
+            body: {
+              kind: 'question',
+              question: 'Next?',
+              options: [{ id: 'a', label: 'A' }],
+              resolution: {
+                state: 'pending',
+                selectedOptionId: null,
+                resolvedBy: null,
+                resolvedAt: null
+              }
+            }
+          }
+        ],
+        removedItemIds: []
+      }
+    })
+    await expect(pod.send('chat-1', { text: 'once', imagePaths: [] })).resolves.toEqual({
+      status: 'unknown'
+    })
+    const ask = views.at(-1)?.messages[0] as PodAskMessage
+    await expect(pod.answer('chat-1', ask, podTapPick(ask, 'a'))).resolves.toEqual({
+      status: 'unknown'
+    })
+    expect(calls.filter((call) => call.method === 'agentSession.send')).toHaveLength(1)
+    expect(calls.filter((call) => call.method === 'agentSession.respondToQuestion')).toHaveLength(1)
+    close()
   })
 })

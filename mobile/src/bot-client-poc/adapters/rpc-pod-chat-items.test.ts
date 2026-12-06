@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { LogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import {
   BOTS_ITEM_COMMENT_QUESTION_ID_RUNTIME_CAPABILITY,
   BOTS_ITEM_COMMENT_REQUEST_ID_RUNTIME_CAPABILITY,
@@ -71,14 +72,19 @@ const ALL_CAPABILITIES = [
   BOTS_ITEM_COMMENT_SKIPPED_RUNTIME_CAPABILITY
 ]
 
-function pod(replies: Parameters<typeof fakeRpcClient>[0], capabilities: readonly string[]) {
+function pod(
+  replies: Parameters<typeof fakeRpcClient>[0],
+  capabilities: readonly string[],
+  retryDelaysMs?: readonly number[]
+) {
   const fake = fakeRpcClient(replies)
   return {
     ...fake,
     pod: createRpcPodChat({
       client: fake.client,
       host: { id: 'h', name: 'desk' },
-      capabilities: () => capabilities
+      capabilities: () => capabilities,
+      retryDelaysMs
     })
   }
 }
@@ -282,5 +288,118 @@ describe('host images', () => {
   it('reads as null when the host refuses, so the bubble keeps its placeholder', async () => {
     const { pod: facade } = pod({}, [])
     await expect(facade.readImage('/Users/me/missing.png', 'ws-1')).resolves.toBeNull()
+  })
+})
+
+describe('item and image reads across a connection switch', () => {
+  const NO_WAIT = [0, 0, 0]
+
+  it("reads a chat's waiting items again when a switch interrupts the list", async () => {
+    let lists = 0
+    const { pod: facade, calls } = pod(
+      {
+        'bots.items.owner.list': () => {
+          lists += 1
+          if (lists === 1) {
+            throw new LogicalClientCutoverError()
+          }
+          return listed
+        },
+        'bots.items.owner.show': () => ({ item: item('needs_you'), events: [questionEvent] })
+      },
+      [],
+      NO_WAIT
+    )
+    const waiting = await firstAsk(facade)
+    expect(waiting.askId).toBe('e41')
+    expect(calls.filter((call) => call.method === 'bots.items.owner.list')).toHaveLength(2)
+  })
+
+  it('stops repeating the item list for a chat that is no longer open', async () => {
+    const { pod: facade, calls } = pod(
+      {
+        'bots.items.owner.list': () => {
+          throw new LogicalClientCutoverError()
+        }
+      },
+      [],
+      NO_WAIT
+    )
+    const gone = new AbortController()
+    gone.abort()
+    await expect(facade.listItemAsks('b1', 'home-1', gone.signal)).rejects.toThrow(
+      'RPC interrupted by connection migration'
+    )
+    expect(calls).toHaveLength(1)
+  })
+
+  it('never posts an item answer twice when a switch interrupts the comment', async () => {
+    const { pod: facade, calls } = pod(
+      {
+        'bots.items.owner.list': () => listed,
+        'bots.items.owner.show': () => ({ item: item('needs_you'), events: [questionEvent] }),
+        'bots.items.owner.comment': () => {
+          throw new LogicalClientCutoverError()
+        }
+      },
+      ALL_CAPABILITIES,
+      NO_WAIT
+    )
+    const waiting = await firstAsk(facade)
+    const outcome = await facade.answer('home-1', waiting, podTapPick(waiting, '0'))
+    expect(outcome.status).not.toBe('accepted')
+    expect(calls.filter((call) => call.method === 'bots.items.owner.comment')).toHaveLength(1)
+  })
+
+  it('reads an image again when its read crossed a switch, not when the host refused it', async () => {
+    let reads = 0
+    const fake = fakeRpcClient({
+      'agentSessionAttachment.read': () => {
+        reads += 1
+        if (reads === 1) {
+          fake.switchConnection()
+          throw new LogicalClientCutoverError()
+        }
+        return { isImage: true, mimeType: 'image/png', content: 'iVBOR' }
+      }
+    })
+    const facade = createRpcPodChat({
+      client: fake.client,
+      host: { id: 'h', name: 'desk' },
+      retryDelaysMs: NO_WAIT
+    })
+    await expect(
+      facade.readImage('/store/agent-session-attachments/u/switch.png', 'ws-1')
+    ).resolves.toBe('data:image/png;base64,iVBOR')
+    expect(reads).toBe(2)
+
+    const refused = fakeRpcClient({})
+    const refusing = createRpcPodChat({
+      client: refused.client,
+      host: { id: 'h', name: 'desk' },
+      retryDelaysMs: NO_WAIT
+    })
+    await expect(refusing.readImage('/Users/me/missing.png', 'ws-1')).resolves.toBeNull()
+    expect(refused.calls).toHaveLength(1)
+  })
+
+  it('does not read an image again for a bubble that left the screen', async () => {
+    const leaving = new AbortController()
+    const fake = fakeRpcClient({
+      'agentSessionAttachment.read': () => {
+        fake.switchConnection()
+        leaving.abort()
+        throw new LogicalClientCutoverError()
+      }
+    })
+    const facade = createRpcPodChat({
+      client: fake.client,
+      host: { id: 'h', name: 'desk' },
+      retryDelaysMs: NO_WAIT
+    })
+    await expect(
+      facade.readImage('/store/agent-session-attachments/u/left.png', 'ws-1', leaving.signal)
+    ).resolves.toBeNull()
+    expect(fake.calls).toHaveLength(1)
   })
 })
