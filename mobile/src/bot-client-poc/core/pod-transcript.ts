@@ -146,6 +146,8 @@ function approvalMessage(
     title: body.displayName ?? body.title,
     toolName: body.toolName ?? null,
     detail: body.description ?? body.detail ?? null,
+    // A description is prose; so is the detail of a request that names no tool (a plan to review).
+    detailProse: Boolean(body.description) || !body.toolName,
     options,
     declineTakesFeedback: body.declineFeedback === true,
     state: promptState(body.resolution.state),

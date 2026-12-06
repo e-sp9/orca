@@ -18,6 +18,7 @@ import {
 } from '../core/pod-ask-answer'
 import { PodHostImage, type PodImageLoader } from './PodHostImage'
 import { DocIcon } from './PodIcons'
+import { PodMarkdown, PodMarkdownLine } from './PodMarkdown'
 import { usePodMessageStyles } from './pod-message-styles'
 import { usePodTheme } from './pod-theme'
 
@@ -40,7 +41,11 @@ function ItemAskBody({
   const styles = usePodMessageStyles()
   return (
     <>
-      {message.context ? <Text style={styles.itemContext}>{message.context}</Text> : null}
+      {message.context ? (
+        <View style={styles.itemContext}>
+          <PodMarkdown text={message.context} tone="card" />
+        </View>
+      ) : null}
       {message.images.length > 0 ? (
         <View style={styles.itemImages}>
           {message.images.map((image) => (
@@ -136,8 +141,10 @@ export function PodAskCard({
             key={question.id}
             style={[styles.question, questionIndex > 0 && styles.questionGap]}
           >
-            {question.header ? <Text style={styles.cardHeader}>{question.header}</Text> : null}
-            <Text style={styles.cardQuestion}>{question.question}</Text>
+            {question.header ? (
+              <PodMarkdownLine text={question.header} style={styles.cardHeader} />
+            ) : null}
+            <PodMarkdownLine text={question.question} style={styles.cardQuestion} />
             <View style={styles.choices}>
               {question.options.map((option, index) => {
                 const picked = chosen.includes(option.id)
@@ -164,9 +171,10 @@ export function PodAskCard({
                     </View>
                     <View style={styles.choiceBody}>
                       <View style={styles.choiceLine}>
-                        <Text style={[styles.choiceLabel, picked && styles.choiceLabelPicked]}>
-                          {option.label}
-                        </Text>
+                        <PodMarkdownLine
+                          text={option.label}
+                          style={[styles.choiceLabel, picked && styles.choiceLabelPicked]}
+                        />
                         {option.recommended ? (
                           <View style={styles.recommended}>
                             <Text style={styles.recommendedText}>推奨</Text>
@@ -174,7 +182,7 @@ export function PodAskCard({
                         ) : null}
                       </View>
                       {option.description ? (
-                        <Text style={styles.choiceDesc}>{option.description}</Text>
+                        <PodMarkdownLine text={option.description} style={styles.choiceDesc} />
                       ) : null}
                     </View>
                   </Pressable>
@@ -248,8 +256,14 @@ export function PodApprovalCard({
           label={pending ? '承認待ち' : selected?.intent === 'deny' ? '差し戻し済み' : '承認済み'}
         />
       </View>
-      <Text style={styles.draftTitle}>{message.title}</Text>
-      {message.detail ? (
+      <PodMarkdownLine text={message.title} style={styles.draftTitle} />
+      {message.detail && message.detailProse ? (
+        // A plan or a description: prose, drawn from its Markdown.
+        <View style={styles.draftProse}>
+          <PodMarkdown text={message.detail} tone="card" interactive={false} />
+        </View>
+      ) : message.detail ? (
+        // A command or a tool's input: exactly as the tool will run it.
         <Text numberOfLines={8} style={styles.draftBody}>
           {message.detail}
         </Text>

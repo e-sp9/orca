@@ -1,0 +1,208 @@
+// A bot's Markdown drawn in PodChat's own type: paragraphs and headings with room between them,
+// numbered and bulleted lists on a hanging indent, task boxes, quotes, code that scrolls sideways
+// with a copy button, tables that scroll sideways, and links that open only on the web or in mail.
+// Item and file links show their words as quiet chips and open nothing.
+import { useMemo, type ReactNode } from 'react'
+import { StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native'
+import { podParseMarkdown } from '../core/pod-markdown'
+import { podCloseStreamingTail, podInlineSpans, podWithCaret } from '../core/pod-markdown-layout'
+import type { PodMdBlock, PodMdListItem } from '../core/pod-markdown-model'
+import {
+  POD_MARKDOWN_METRICS,
+  usePodMarkdownStyles,
+  type PodMarkdownMetrics,
+  type PodMarkdownTone
+} from './pod-markdown-styles'
+import { drawSpans, type Draw } from './pod-markdown-spans'
+import { CheckIcon } from './PodIcons'
+import { MdCode, MdTable } from './PodMarkdownBoxes'
+import { usePodTheme } from './pod-theme'
+
+/** Space above a block, from what came before it. */
+function gapBefore(previous: PodMdBlock | undefined, block: PodMdBlock, m: PodMarkdownMetrics) {
+  if (!previous) {
+    return 0
+  }
+  if (block.type === 'heading') {
+    return m.headingTop
+  }
+  if (previous.type === 'heading') {
+    return m.headingBottom
+  }
+  const boxed = (each: PodMdBlock) =>
+    each.type === 'code' || each.type === 'table' || each.type === 'quote' || each.type === 'rule'
+  return boxed(block) || boxed(previous) ? m.blockGap : m.paragraphGap
+}
+
+function textStyle(draw: Draw, block: PodMdBlock): StyleProp<TextStyle> {
+  const { styles } = draw
+  if (block.type === 'heading') {
+    return [styles.h1, styles.h2, styles.h3, styles.h4][block.level - 1]
+  }
+  return draw.muted ? [styles.text, styles.quoteText] : styles.text
+}
+
+function drawBlocks(blocks: readonly PodMdBlock[], draw: Draw, depth: number): ReactNode[] {
+  return blocks.map((block, index) => {
+    const top = { marginTop: gapBefore(blocks[index - 1], block, draw.metrics) }
+    switch (block.type) {
+      case 'paragraph':
+      case 'heading':
+        return (
+          <Text
+            key={index}
+            selectable={draw.selectable}
+            accessibilityRole={block.type === 'heading' ? 'header' : undefined}
+            style={[textStyle(draw, block), top]}
+          >
+            {drawSpans(block.spans, draw)}
+          </Text>
+        )
+      case 'list':
+        return <MdList key={index} list={block} draw={draw} depth={depth} style={top} />
+      case 'quote':
+        return (
+          <View key={index} style={[draw.styles.quote, top]}>
+            <View style={draw.styles.quoteBar} />
+            <View style={draw.styles.quoteBody}>
+              {drawBlocks(block.blocks, { ...draw, muted: true }, depth + 1)}
+            </View>
+          </View>
+        )
+      case 'code':
+        return <MdCode key={index} lang={block.lang} value={block.value} draw={draw} top={top} />
+      case 'table':
+        return <MdTable key={index} table={block} draw={draw} top={top} />
+      case 'rule':
+        return <View key={index} style={[draw.styles.rule, top]} />
+    }
+  })
+}
+
+function ListMarker({
+  list,
+  item,
+  index,
+  draw,
+  depth
+}: {
+  list: Extract<PodMdBlock, { type: 'list' }>
+  item: PodMdListItem
+  index: number
+  draw: Draw
+  depth: number
+}) {
+  const { styles, metrics } = draw
+  const theme = usePodTheme()
+  if (item.checked !== null) {
+    return (
+      <View style={styles.taskCol}>
+        <View style={[styles.taskBox, item.checked && styles.taskBoxDone]}>
+          {item.checked ? <CheckIcon color={theme.surfaceSoft} size={12} width={3} /> : null}
+        </View>
+      </View>
+    )
+  }
+  if (list.ordered) {
+    const widest = String(list.start + list.items.length - 1).length
+    return (
+      <Text style={[styles.number, { width: metrics.numberWidth + (widest - 1) * 9 }]}>
+        {`${list.start + index}.`}
+      </Text>
+    )
+  }
+  const shape = depth === 0 ? styles.bulletDot : depth === 1 ? styles.bulletRing : styles.bulletDash
+  return (
+    <View style={styles.bulletCol}>
+      <View style={shape} />
+    </View>
+  )
+}
+
+function MdList({
+  list,
+  draw,
+  depth,
+  style
+}: {
+  list: Extract<PodMdBlock, { type: 'list' }>
+  draw: Draw
+  depth: number
+  style: { marginTop: number }
+}) {
+  const gap = depth === 0 ? draw.metrics.itemGap : draw.metrics.nestedItemGap
+  // A nested list keeps close to the item that holds it.
+  const listTop = depth === 0 ? style : { marginTop: Math.min(style.marginTop, gap) }
+  return (
+    <View style={listTop} accessibilityRole="list">
+      {list.items.map((item, index) => (
+        <View key={index} style={[draw.styles.itemRow, index > 0 && { marginTop: gap }]}>
+          <ListMarker list={list} item={item} index={index} draw={draw} depth={depth} />
+          <View style={draw.styles.itemBody}>
+            {drawBlocks(item.blocks, item.checked ? { ...draw, muted: true } : draw, depth + 1)}
+          </View>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+/** A bot's reply (or a card's context) drawn from its Markdown. */
+export function PodMarkdown({
+  text,
+  streaming = false,
+  tone = 'bubble',
+  selectable = false,
+  interactive = true,
+  blocks: parsed
+}: {
+  text: string
+  streaming?: boolean
+  tone?: PodMarkdownTone
+  selectable?: boolean
+  interactive?: boolean
+  /** The text's blocks, when the caller has read them already. */
+  blocks?: readonly PodMdBlock[]
+}) {
+  const styles = usePodMarkdownStyles(tone)
+  const blocks = useMemo(() => {
+    const read = parsed ?? podParseMarkdown(streaming ? podCloseStreamingTail(text) : text)
+    return streaming ? podWithCaret(read) : read
+  }, [parsed, text, streaming])
+  const draw: Draw = {
+    styles,
+    metrics: POD_MARKDOWN_METRICS[tone],
+    selectable,
+    interactive,
+    muted: false
+  }
+  return <View style={styles.root}>{drawBlocks(blocks, draw, 0)}</View>
+}
+
+/** A card's one run of text (a question, a choice) with its Markdown marks drawn, not shown. */
+export function PodMarkdownLine({
+  text,
+  style,
+  numberOfLines
+}: {
+  text: string
+  style: StyleProp<TextStyle>
+  numberOfLines?: number
+}) {
+  const styles = usePodMarkdownStyles('card')
+  const spans = useMemo(() => podInlineSpans(podParseMarkdown(text)), [text])
+  const size = StyleSheet.flatten(style)?.fontSize ?? POD_MARKDOWN_METRICS.card.fontSize
+  const draw: Draw = {
+    styles,
+    metrics: POD_MARKDOWN_METRICS.card,
+    selectable: false,
+    interactive: false,
+    muted: false,
+    codeSize: size - 1.5
+  }
+  return (
+    <Text style={style} numberOfLines={numberOfLines}>
+      {drawSpans(spans, draw)}
+    </Text>
+  )
+}

@@ -9,6 +9,7 @@ import type {
   PodVisualRead
 } from '../core/pod-chat-model'
 import { podRelativeTime } from '../core/pod-bot-list'
+import { podPreviewLine } from '../core/pod-markdown-layout'
 import { PodSheet, PodSheetRow } from './PodSheet'
 import { PodVisualFrame } from './PodVisualFrame'
 import { usePodTheme, type PodThemeMode } from './pod-theme'
@@ -72,7 +73,7 @@ export function PodChatSheets(props: {
               key={each.chatId}
               testID={`pod-thread-${each.chatId}`}
               label={each.home ? 'Home' : each.title}
-              detail={each.preview}
+              detail={podPreviewLine(each.preview)}
               current={each.chatId === props.chatId}
               trailingAccent={each.live === 'needs-you'}
               trailing={

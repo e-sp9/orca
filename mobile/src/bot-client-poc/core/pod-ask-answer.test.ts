@@ -54,6 +54,7 @@ function approval(extra: Partial<PodApprovalMessage> = {}): PodApprovalMessage {
     title: 'Run tests',
     toolName: 'Bash',
     detail: null,
+    detailProse: false,
     options: [
       { ...option('allow_once'), intent: 'allow', recommended: true },
       { ...option('reject_once'), intent: 'deny' }

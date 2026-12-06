@@ -15,6 +15,7 @@ import {
   demoItemAsks,
   demoLongNameBot
 } from './mock-pod-chat-demo-extras'
+import { demoReportBot } from './mock-pod-chat-demo-report'
 
 export type MockPodChatOptions = {
   now?: () => number
@@ -35,7 +36,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
         setTimeout(run, ms)
       }
     })
-  const bots = [...demoBots(now()), demoLongNameBot(now())]
+  const bots = [...demoBots(now()), demoReportBot(now()), demoLongNameBot(now())]
   const itemAsks = demoItemAsks(now())
   const listeners = new Map<string, Set<PodTranscriptListener>>()
   const uploads = new Map<string, string>()

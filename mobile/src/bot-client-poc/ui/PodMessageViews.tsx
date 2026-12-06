@@ -2,7 +2,10 @@
 // left and ink bubbles on the right (close together within a run, apart where the turn passes), and
 // the cards the bot asks through (A/B/C choices, an approval draft, an HTML document) right inside
 // the conversation.
+import { useMemo } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { podParseMarkdown } from '../core/pod-markdown'
+import { podCloseStreamingTail, podMarkdownIsWide } from '../core/pod-markdown-layout'
 import { podIsWaiting } from '../core/pod-waiting-jump'
 import type {
   PodImageMessage,
@@ -13,6 +16,7 @@ import type {
 import type { PodTimelineEntry, PodTimelineGap } from '../core/pod-timeline'
 import { PodHostImage, type PodImageLoader } from './PodHostImage'
 import { DocIcon } from './PodIcons'
+import { PodMarkdown } from './PodMarkdown'
 import { PodApprovalCard, PodAskCard, type PodAnswerHandler } from './PodPromptCards'
 import { usePodMessageStyles } from './pod-message-styles'
 import { usePodTheme } from './pod-theme'
@@ -95,13 +99,33 @@ export function PodMessageView({
 
 function TextBubble({ message }: { message: PodTextMessage }) {
   const styles = usePodMessageStyles()
-  const user = message.role === 'user'
+  if (message.role === 'user') {
+    // Your own words are shown exactly as typed: `**` and `_` stay.
+    return (
+      <View style={styles.userBubble} testID={`pod-msg-${message.id}`}>
+        <Text selectable style={styles.userText}>
+          {message.text}
+          {message.streaming ? <Text style={styles.caret}> ▍</Text> : null}
+        </Text>
+      </View>
+    )
+  }
+  return <BotTextBubble message={message} />
+}
+
+/** A bot's reply, drawn from its Markdown. */
+function BotTextBubble({ message }: { message: PodTextMessage }) {
+  const styles = usePodMessageStyles()
+  const blocks = useMemo(
+    () => podParseMarkdown(message.streaming ? podCloseStreamingTail(message.text) : message.text),
+    [message.text, message.streaming]
+  )
   return (
-    <View style={user ? styles.userBubble : styles.botBubble} testID={`pod-msg-${message.id}`}>
-      <Text selectable style={user ? styles.userText : styles.botText}>
-        {message.text}
-        {message.streaming ? <Text style={styles.caret}> ▍</Text> : null}
-      </Text>
+    <View
+      style={[styles.botBubble, podMarkdownIsWide(blocks) && styles.botBubbleWide]}
+      testID={`pod-msg-${message.id}`}
+    >
+      <PodMarkdown text={message.text} blocks={blocks} streaming={message.streaming} selectable />
     </View>
   )
 }

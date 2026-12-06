@@ -13,6 +13,7 @@ import {
   View
 } from 'react-native'
 import type { PodBot, PodGlyph, PodHostLink } from '../core/pod-chat-model'
+import { podPreviewLine } from '../core/pod-markdown-layout'
 import type { PodReadFailure } from '../core/pod-read-recovery'
 import {
   podListedBots,
@@ -247,7 +248,7 @@ export function PodTalkList(props: PodTalkListProps) {
                 </View>
                 <View style={styles.rowTop}>
                   <Text numberOfLines={1} style={styles.rowPreview}>
-                    {bot.preview ?? (bot.paused ? '一時停止中' : ' ')}
+                    {podPreviewLine(bot.preview) ?? (bot.paused ? '一時停止中' : ' ')}
                   </Text>
                   {bot.needsYou > 0 ? (
                     <View style={styles.needsBadge}>

@@ -44,6 +44,16 @@ export type PodTheme = {
   answeredBg: string
   answeredText: string
   shadow: string
+  /** Markdown inside a bot bubble: code blocks and tables sit on their own surface. */
+  codeBg: string
+  codeBorder: string
+  /** Inline `code`, item / file chips. */
+  inlineCodeBg: string
+  chipBg: string
+  /** A quote's left bar and a rule's line. */
+  quoteBar: string
+  rule: string
+  tableHeadBg: string
 }
 
 export const POD_LIGHT: PodTheme = {
@@ -75,7 +85,14 @@ export const POD_LIGHT: PodTheme = {
   backdrop: 'rgba(0,0,0,0.32)',
   answeredBg: '#F0F0F0',
   answeredText: '#5C5C5C',
-  shadow: '#000000'
+  shadow: '#000000',
+  codeBg: '#FAFAF9',
+  codeBorder: '#E3E3E1',
+  inlineCodeBg: '#E5E5E3',
+  chipBg: '#E5E5E3',
+  quoteBar: '#CFCFCC',
+  rule: '#DCDCDA',
+  tableHeadBg: '#F3F3F1'
 }
 
 // Dark keeps Light's restraint: near-black canvas, one step lighter surfaces, hairlines bright
@@ -109,7 +126,14 @@ export const POD_DARK: PodTheme = {
   backdrop: 'rgba(0,0,0,0.62)',
   answeredBg: '#2A2A2E',
   answeredText: '#C9C9C9',
-  shadow: '#000000'
+  shadow: '#000000',
+  codeBg: '#161618',
+  codeBorder: '#36363B',
+  inlineCodeBg: '#34343A',
+  chipBg: '#34343A',
+  quoteBar: '#55555C',
+  rule: '#3C3C42',
+  tableHeadBg: '#1E1E21'
 }
 
 export function podTheme(mode: PodThemeMode): PodTheme {

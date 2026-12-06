@@ -66,7 +66,7 @@ export function demoBots(now: number): MockBot[] {
             text(
               'r1',
               'assistant',
-              'おはようございます。今日アクションが必要な項目を 2 件に絞りました。\n1. ステージング環境の最終確認\n2. 変更履歴の公開文面',
+              'おはようございます。今日アクションが必要な項目を 2 件に絞りました。\n\n1. **ステージング環境の最終確認**。E2E テストの結果を見て、移行のタイミングを決めます。\n2. **変更履歴の公開文面**。下書きは `CHANGELOG.md` にあります。言い回しの確認をお願いします。',
               40
             ),
             {
@@ -88,7 +88,7 @@ export function demoBots(now: number): MockBot[] {
               questions: [
                 {
                   id: 'q1',
-                  question: '次にどの確認から進めますか？',
+                  question: '次に**どの確認**から進めますか？',
                   header: null,
                   multiSelect: false,
                   allowsFreeText: false,
@@ -97,7 +97,7 @@ export function demoBots(now: number): MockBot[] {
                     {
                       id: 'a',
                       label: 'ステージングで E2E テストを流す',
-                      description: null,
+                      description: '`pnpm test:e2e` を実行し、**15 分**ほどで結果が出ます',
                       recommended: true,
                       intent: 'neutral'
                     },
@@ -175,6 +175,7 @@ export function demoBots(now: number): MockBot[] {
               toolName: 'gh pr create',
               detail:
                 'feat(nav): モバイル目次を折りたたみ式に変更\n対象: main ・ lint / test / build 通過',
+              detailProse: false,
               declineTakesFeedback: true,
               state: 'pending',
               selectedOptionId: null,

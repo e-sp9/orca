@@ -13,38 +13,54 @@ const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' })
 
 export function createPodMessageStyles(theme: PodTheme) {
   return StyleSheet.create({
+    // Close within one side's run, clearly apart where the turn passes, and room around a time line.
     gapNone: { marginTop: 0 },
-    gapGroup: { marginTop: 4 },
-    gapTurn: { marginTop: 14 },
+    gapGroup: { marginTop: 6 },
+    gapTurn: { marginTop: 18 },
     timeLabel: {
       alignSelf: 'center',
       color: theme.ink3,
       fontSize: 12,
       lineHeight: 16,
-      paddingTop: 16,
-      paddingBottom: 8,
+      letterSpacing: 0.2,
+      paddingTop: 20,
+      paddingBottom: 18,
       fontVariant: ['tabular-nums']
     },
     botBubble: {
       alignSelf: 'flex-start',
-      maxWidth: '88%',
+      maxWidth: '90%',
       backgroundColor: theme.surfaceSoft,
-      paddingHorizontal: 15,
-      paddingVertical: 10,
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      paddingBottom: 13,
       borderRadius: 20
     },
+    /** A reply with code or a table takes the full width, so those blocks scroll inside it. */
+    botBubbleWide: { width: '90%' },
     userBubble: {
       alignSelf: 'flex-end',
       maxWidth: '84%',
       backgroundColor: theme.userBubble,
-      paddingHorizontal: 15,
+      paddingHorizontal: 16,
       paddingVertical: 10,
-      borderRadius: 20
+      borderRadius: 22
     },
-    botText: { color: theme.ink, fontSize: 15, lineHeight: 22 },
-    userText: { color: theme.userText, fontSize: 15, lineHeight: 22 },
+    userText: {
+      color: theme.userText,
+      fontSize: 16,
+      lineHeight: 24,
+      letterSpacing: 0.2,
+      includeFontPadding: false
+    },
     caret: { color: theme.ink3 },
-    typing: { flexDirection: 'row', gap: 5, paddingVertical: 15, paddingHorizontal: 16 },
+    typing: {
+      flexDirection: 'row',
+      gap: 5,
+      paddingTop: 15,
+      paddingBottom: 15,
+      paddingHorizontal: 16
+    },
     typingDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: theme.ink3 },
     alignEnd: { alignSelf: 'flex-end' },
     alignStart: { alignSelf: 'flex-start' },
@@ -114,7 +130,7 @@ export function createPodMessageStyles(theme: PodTheme) {
     statusDone: { backgroundColor: theme.answeredBg },
     statusDot: { width: 6, height: 6, borderRadius: 3 },
     statusText: { fontSize: 11, fontWeight: '600', lineHeight: 15 },
-    itemContext: { fontSize: 13.5, lineHeight: 20, color: theme.ink2, marginBottom: 10 },
+    itemContext: { marginBottom: 12 },
     itemImages: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
     question: { marginBottom: 2 },
     questionGap: { marginTop: 12 },
@@ -185,6 +201,14 @@ export function createPodMessageStyles(theme: PodTheme) {
       color: theme.ink,
       lineHeight: 22,
       marginBottom: 8
+    },
+    draftProse: {
+      backgroundColor: theme.surfaceSoft,
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      maxHeight: 214,
+      overflow: 'hidden'
     },
     draftBody: {
       fontSize: 13,

@@ -199,12 +199,37 @@ describe('reducePodTranscript', () => {
       kind: 'approval',
       title: 'Run command',
       detail: 'npm test',
+      detailProse: false,
       declineTakesFeedback: true,
       options: [
         { id: 'y', intent: 'allow', recommended: true },
         { id: 'n', intent: 'deny', recommended: false }
       ]
     })
+  })
+
+  it('draws a plan or a description as prose and keeps a command as written', () => {
+    const approval = (id: string, sequence: number, extra: object) =>
+      item(id, sequence, {
+        kind: 'approval',
+        title: 'Review',
+        detail: '## Plan\n\n1. **Step**',
+        options: [{ id: 'y', label: 'Allow', intent: 'allow_once' }],
+        resolution: pending,
+        ...extra
+      } as AgentJournalItemBody)
+    const view = podTranscriptView(
+      run(
+        snapshot([
+          approval('plan', 1, {}),
+          approval('described', 2, { toolName: 'Bash', description: 'Runs the **tests**' }),
+          approval('command', 3, { toolName: 'Bash', detail: 'rm -rf dist/*.js' })
+        ])
+      )
+    )
+    expect(
+      view.messages.map((message) => message.kind === 'approval' && message.detailProse)
+    ).toEqual([true, true, false])
   })
 
   it('hides subagent rows and marks the stream ended', () => {

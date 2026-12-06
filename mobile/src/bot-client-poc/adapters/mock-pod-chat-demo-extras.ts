@@ -41,7 +41,7 @@ export function demoItemAsks(now: number): Record<string, PodItemAskMessage[]> {
           askId: 'e41',
           askedAt: now - 3 * 60_000,
           shape: {
-            body: 'ステージングで移行リハーサルが完了しました（差分のスクショを添付）。',
+            body: 'ステージングで**移行リハーサル**が完了しました（差分のスクショを添付）。手順は [移行手順書](item:9) と `migrate --dry-run` の出力を参照してください。',
             decisions: [
               {
                 question: '本番の移行はいつ実行しますか？',
