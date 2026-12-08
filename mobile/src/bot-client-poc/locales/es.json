@@ -1,0 +1,9 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Permite que PodChat use la cámara para escanear códigos QR.",
+    "NSLocalNetworkUsageDescription": "PodChat se conecta a la aplicación de escritorio en tu LAN.",
+    "NSMicrophoneUsageDescription": "Permite que PodChat use tu micrófono para el dictado por voz, transcrito en este teléfono o en tu ordenador vinculado.",
+    "NSPhotoLibraryAddUsageDescription": "Permite que PodChat guarde imágenes de tus sesiones en Fotos.",
+    "NSPhotoLibraryUsageDescription": "Permite que PodChat adjunte fotos de tu fototeca a una sesión de terminal en tu ordenador vinculado."
+  }
+}

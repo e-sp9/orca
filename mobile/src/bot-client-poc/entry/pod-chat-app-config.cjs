@@ -1,16 +1,12 @@
-// PodChat installs next to the official Orca app, so an EXPO_PUBLIC_ORCA_POD_CHAT=1 build takes its own
-// name, application id and URL scheme. It also drops the Firebase config: the official
-// google-services.json names only dev.orca.app (Gradle refuses any other package), and PodChat leaves
-// push to the official app for now, so it never registers a push token. The OS permission prompts
-// ("Allow Orca to …") name PodChat instead, and PodChat's own artwork replaces every official
-// image; every other word and setting stays the official one.
-// Without the flag the official config passes through untouched.
+// PodChat installs beside Orca with its own app identity, artwork and localized permission prompts.
+// The official Firebase config names only dev.orca.app, and PodChat does not register push tokens.
 const POD_CHAT_APP_ID = 'dev.esp9.podchat'
 const POD_CHAT_NAME = 'PodChat'
 
 // PodChat's own geometric artwork (a chat bubble holding three bot shapes) for the app icon, the
 // Android adaptive icon, the launch screen and the Android notification icon.
 const POD_CHAT_ASSETS = './src/bot-client-poc/assets'
+const POD_CHAT_LOCALES = './src/bot-client-poc/locales'
 /** PodChat's ink, behind the icon's white bubble. */
 const POD_CHAT_ICON_BACKGROUND = '#0E0E0E'
 /** The launch screen follows the system theme: PodChat's white canvas or its Dark one. */
@@ -93,10 +89,18 @@ function withPodChatAppConfig(config, env = process.env) {
   const plugins = Array.isArray(config.plugins)
     ? config.plugins.map(withPodChatPlugin)
     : config.plugins
+  const locales = Object.fromEntries(
+    Object.keys(config.locales ?? {}).map((locale) => [
+      locale,
+      `${POD_CHAT_LOCALES}/${locale}.json`
+    ])
+  )
   return {
     ...config,
     name: POD_CHAT_NAME,
+    slug: 'podchat',
     scheme: 'podchat',
+    locales,
     icon: `${POD_CHAT_ASSETS}/icon.png`,
     // The legacy top-level launch screen, kept only while the official config still has one.
     ...(config.splash

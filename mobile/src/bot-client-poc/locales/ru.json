@@ -1,0 +1,9 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "Разрешите PodChat использовать камеру для сканирования QR-кодов.",
+    "NSLocalNetworkUsageDescription": "PodChat подключается к настольному приложению в вашей локальной сети.",
+    "NSMicrophoneUsageDescription": "Разрешите PodChat использовать микрофон для голосовой диктовки. Речь распознаётся на этом телефоне или на связанном компьютере.",
+    "NSPhotoLibraryAddUsageDescription": "Разрешите PodChat сохранять изображения из ваших сессий в Фото.",
+    "NSPhotoLibraryUsageDescription": "Разрешите PodChat прикреплять фотографии из медиатеки к сессии терминала на связанном компьютере."
+  }
+}

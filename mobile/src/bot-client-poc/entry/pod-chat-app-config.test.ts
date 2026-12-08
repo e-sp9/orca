@@ -1,11 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { inflateSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { extractPairingCodeFromUrl } from '../../pairing/pairing'
 
 type AppConfig = {
   name?: string
+  slug?: string
   scheme?: string
+  locales?: Record<string, string>
   icon?: string
   splash?: Record<string, unknown>
   android?: {
@@ -86,15 +89,30 @@ function imagePaths(value: unknown): string[] {
 const MOBILE_ROOT = new URL('../../../', import.meta.url)
 const PODCHAT_ASSETS = './src/bot-client-poc/assets/'
 
-/** A PNG's size and whether it has an alpha channel, from its IHDR chunk. */
-function pngInfo(path: string): { width: number; height: number; alpha: boolean } {
+function expectPng(path: string, size: number, colorType: 2 | 6): void {
   const bytes = readFileSync(new URL(path, MOBILE_ROOT))
-  expect(bytes.subarray(1, 4).toString('ascii')).toBe('PNG')
-  const colorType = bytes[25]
-  return {
-    width: bytes.readUInt32BE(16),
-    height: bytes.readUInt32BE(20),
-    alpha: colorType === 4 || colorType === 6
+  expect(bytes.subarray(0, 8).toString('hex'), path).toBe('89504e470d0a1a0a')
+  expect(bytes.readUInt32BE(8), path).toBe(13)
+  expect(bytes.toString('ascii', 12, 16), path).toBe('IHDR')
+  expect(bytes.readUInt32BE(16), path).toBe(size)
+  expect(bytes.readUInt32BE(20), path).toBe(size)
+  expect(bytes[25], path).toBe(colorType)
+
+  const imageData: Buffer[] = []
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const length = bytes.readUInt32BE(offset)
+    const chunk = bytes.toString('ascii', offset + 4, offset + 8)
+    expect(chunk, path).not.toBe('tRNS')
+    if (chunk === 'IDAT') {
+      imageData.push(bytes.subarray(offset + 8, offset + 8 + length))
+    }
+    offset += length + 12
+  }
+  if (colorType === 6) {
+    expect(bytes[24], path).toBe(8)
+    expect(bytes[28], path).toBe(0)
+    // The first pixel has no neighbors, so PNG row filters leave its alpha byte unchanged.
+    expect(inflateSync(Buffer.concat(imageData))[4], path).toBe(0)
   }
 }
 
@@ -128,30 +146,36 @@ function resolved(flag: string | undefined): AppConfig {
 
 describe('app.config.js', () => {
   it('leaves the official app as it is without the flag', () => {
-    const official = resolved(undefined)
-    for (const flag of [undefined, '', '0', 'true']) {
-      const config = resolved(flag)
-      expect(config).toEqual(official)
-      expect(config.name).toBe('Orca')
-      expect(config.scheme).toBe('orca')
-      expect(config.android?.package).toBe('dev.orca.app')
-      expect(config.android?.googleServicesFile).toBe('./google-services.json')
-      expect(config.ios?.bundleIdentifier).toBe('com.stably.orca.mobile')
+    const apsEnvironment =
+      process.env.ORCA_IOS_APS_ENVIRONMENT === 'production' ? 'production' : 'development'
+    const official = {
+      ...appJson.expo,
+      buildCacheProvider: { plugin: './scripts/native-build-cache.cjs' },
+      ios: {
+        ...appJson.expo.ios,
+        entitlements: { 'aps-environment': apsEnvironment }
+      },
+      plugins: appJson.expo.plugins?.map((plugin) =>
+        plugin === 'expo-notifications'
+          ? [
+              'expo-notifications',
+              {
+                enableBackgroundRemoteNotifications: true,
+                mode: apsEnvironment,
+                icon: './assets/notification-icon.png'
+              }
+            ]
+          : plugin
+      )
     }
-    // The official artwork, exactly as app.json and app.config.js give it.
-    expect(official.icon).toBe(appJson.expo.icon)
-    expect(official.splash).toEqual(appJson.expo.splash)
-    expect(official.android?.adaptiveIcon).toEqual(appJson.expo.android?.adaptiveIcon)
-    expect(pluginOptions(official, 'expo-splash-screen')).toEqual(
-      pluginOptions(appJson.expo, 'expo-splash-screen')
-    )
-    expect(pluginOptions(official, 'expo-notifications')).toMatchObject({
-      icon: './assets/notification-icon.png'
-    })
+    for (const flag of [undefined, '', '0', 'true']) {
+      expect(resolved(flag)).toEqual(official)
+    }
     // Without the flag the PodChat step hands back the very config it was given.
     const config = structuredClone(appJson.expo)
     for (const flag of [undefined, '', '0', 'true']) {
       expect(withPodChatAppConfig(config, { EXPO_PUBLIC_ORCA_POD_CHAT: flag })).toBe(config)
+      expect(config).toEqual(appJson.expo)
     }
   })
 
@@ -160,11 +184,13 @@ describe('app.config.js', () => {
     const podChat = resolved('1')
     expect(podChat).toMatchObject({
       name: 'PodChat',
+      slug: 'podchat',
       scheme: 'podchat',
       android: { package: 'dev.esp9.podchat' },
       ios: { bundleIdentifier: 'dev.esp9.podchat' }
     })
     expect(podChat.android).not.toHaveProperty('googleServicesFile')
+    expect(podChat).not.toHaveProperty('extra.eas.projectId')
     // Everything else (plugins, entitlements) stays the official app's.
     expect(withoutPodChatOptions(podChat.plugins)).toEqual(withoutPodChatOptions(official.plugins))
     expect(podChat.ios?.entitlements).toEqual(official.ios?.entitlements)
@@ -177,10 +203,8 @@ describe('app.config.js', () => {
     expect(JSON.stringify(podChat)).not.toMatch(/google-services|GoogleService-Info/)
 
     // An iOS Firebase config is dropped too, and the config it came from is left as it was.
-    const official: AppConfig = {
-      ...structuredClone(appJson.expo),
-      ios: { ...appJson.expo.ios, googleServicesFile: './GoogleService-Info.plist' }
-    }
+    const official = structuredClone(appJson.expo)
+    official.ios = { ...official.ios, googleServicesFile: './GoogleService-Info.plist' }
     const before = structuredClone(official)
     const built = withPodChatAppConfig(official, { EXPO_PUBLIC_ORCA_POD_CHAT: '1' })
     expect(built.android).not.toHaveProperty('googleServicesFile')
@@ -234,24 +258,29 @@ describe('app.config.js', () => {
   })
 
   it("draws PodChat's artwork at the sizes the stores and launchers expect", () => {
-    // The App Store refuses an icon with an alpha channel; the others sit on a background colour.
-    expect(pngInfo(`${PODCHAT_ASSETS}icon.png`)).toEqual({
-      width: 1024,
-      height: 1024,
-      alpha: false
-    })
+    expectPng(`${PODCHAT_ASSETS}icon.png`, 1024, 2)
     for (const file of ['adaptive-icon.png', 'splash-icon.png', 'splash-icon-dark.png']) {
-      expect(pngInfo(`${PODCHAT_ASSETS}${file}`)).toEqual({
-        width: 1024,
-        height: 1024,
-        alpha: true
-      })
+      expectPng(`${PODCHAT_ASSETS}${file}`, 1024, 6)
     }
-    expect(pngInfo(`${PODCHAT_ASSETS}notification-icon.png`)).toEqual({
-      width: 96,
-      height: 96,
-      alpha: true
-    })
+    expectPng(`${PODCHAT_ASSETS}notification-icon.png`, 96, 6)
+  })
+
+  it('uses PodChat permission prompts in every supported iOS locale', () => {
+    const official = appJson.expo.locales ?? {}
+    const podChat = resolved('1').locales ?? {}
+    expect(Object.keys(podChat)).toHaveLength(11)
+    expect(Object.keys(podChat).sort()).toEqual(Object.keys(official).sort())
+    for (const [locale, path] of Object.entries(podChat)) {
+      expect(path).toBe(`./src/bot-client-poc/locales/${locale}.json`)
+      const json = readFileSync(new URL(path, MOBILE_ROOT), 'utf8')
+      const localized: { ios: Record<string, string> } = JSON.parse(json)
+      const source = JSON.parse(readFileSync(new URL(official[locale], MOBILE_ROOT), 'utf8'))
+      expect(Object.keys(localized.ios).sort()).toEqual(Object.keys(source.ios).sort())
+      expect(JSON.stringify(localized), path).not.toMatch(/orca/i)
+      for (const value of Object.values(localized.ios)) {
+        expect(value, path).toContain('PodChat')
+      }
+    }
   })
 
   it('names PodChat, not Orca, in the OS permission prompts of a PodChat build only', () => {
