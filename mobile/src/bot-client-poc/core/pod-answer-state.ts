@@ -1,7 +1,7 @@
 import { podPromptAnsweredLocally } from './pod-ask-answer'
 import type { PodMessage, PodPromptMessage, PodPromptPick, PodWriteOutcome } from './pod-chat-model'
 
-export type PodAnswerPhase = 'submitting' | 'unknown' | 'confirmed' | 'rejected'
+export type PodAnswerPhase = 'submitting' | 'unknown' | 'confirmed' | 'ended-unknown' | 'rejected'
 
 export type PodLocalAnswer = {
   phase: PodAnswerPhase
@@ -75,15 +75,8 @@ function waiting(message: PodMessage): boolean {
   )
 }
 
-/**
- * Settles every `unknown` answer a read asked for after the answer settled can speak for. A card
- * the read still lists as waiting opens again; one it lists as answered is confirmed. A Bot item
- * the host's waiting list of its chat no longer holds is confirmed too: the host lists only what
- * still waits, so the answer landed (or the item moved on without it) and the card must not stay
- * "結果を確認中" for the rest of the visit. A read that started earlier proves nothing (it may
- * predate the answer), and a `submitting` or `confirmed` answer is left alone. Returns the same map
- * when nothing changed.
- */
+/** A fresh read can reopen a waiting card or confirm an observed answer. An omitted item
+ * closes without an answer because the waiting list cannot distinguish delivery from withdrawal. */
 export function podReopenUnlanded(
   answers: PodLocalAnswers,
   read: PodHostCardRead
@@ -93,7 +86,7 @@ export function podReopenUnlanded(
   for (const message of read.messages) {
     const local = answers.get(message.id)
     if (
-      local?.phase === 'unknown' &&
+      (local?.phase === 'unknown' || local?.phase === 'ended-unknown') &&
       local.settledSeq !== null &&
       read.startedSeq > local.settledSeq
     ) {
@@ -103,11 +96,14 @@ export function podReopenUnlanded(
         next.set(message.id, {
           ...local,
           phase: 'rejected',
-          error: '回答が届いていませんでした。もう一度回答できます'
+          error:
+            local.phase === 'unknown'
+              ? '回答が届いていませんでした。もう一度回答できます'
+              : undefined
         })
       } else if ('state' in message && message.state === 'answered') {
         next ??= new Map(answers)
-        next.set(message.id, { ...local, phase: 'confirmed' })
+        next.set(message.id, { ...local, phase: 'confirmed', shown: message })
       }
     }
   }
@@ -123,7 +119,11 @@ export function podReopenUnlanded(
         !listed.has(id)
       ) {
         next ??= new Map(answers)
-        next.set(id, { ...local, phase: 'confirmed' })
+        next.set(id, {
+          ...local,
+          phase: 'ended-unknown',
+          shown: { ...local.shown, state: 'ended-unknown', answered: {}, answeredText: undefined }
+        })
       }
     }
   }
@@ -137,7 +137,9 @@ export function podAnsweredHere(answers: PodLocalAnswers): ReadonlyMap<string, P
     if (local.phase !== 'rejected') {
       shown.set(
         id,
-        local.phase === 'confirmed' ? local.shown : { ...local.shown, state: 'pending' }
+        local.phase === 'confirmed' || local.phase === 'ended-unknown'
+          ? local.shown
+          : { ...local.shown, state: 'pending' }
       )
     }
   }

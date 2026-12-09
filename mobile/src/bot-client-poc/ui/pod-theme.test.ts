@@ -35,6 +35,15 @@ describe('pod theme', () => {
     }
   )
 
+  it('keeps light status text and the off switch distinct on their surfaces', () => {
+    const theme = POD_LIGHT
+    for (const background of [theme.group, theme.surface, theme.surfaceSoft]) {
+      expect(podContrastRatio(theme.statusAccent, background)).toBeGreaterThanOrEqual(4.5)
+      expect(podContrastRatio(theme.switchOff, background)).toBeGreaterThanOrEqual(3)
+    }
+    expect(podContrastRatio(theme.switchOff, theme.switchKnob)).toBeGreaterThanOrEqual(3)
+  })
+
   it('keeps the settled pill and the choice key readable on their own fills', () => {
     for (const theme of [POD_LIGHT, POD_DARK]) {
       expect(podContrastRatio(theme.answeredText, theme.answeredBg)!).toBeGreaterThanOrEqual(4.5)

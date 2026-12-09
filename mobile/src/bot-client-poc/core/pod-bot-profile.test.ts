@@ -4,7 +4,6 @@ import {
   podBotStatusLabel,
   podHostPathLabel,
   podHostStateLabel,
-  podPreviewLine,
   podThemeChoice
 } from './pod-bot-profile'
 
@@ -43,28 +42,5 @@ describe('the theme in use', () => {
     expect(podThemeChoice('dark', true)).toBe('system')
     expect(podThemeChoice('dark', false)).toBe('dark')
     expect(podThemeChoice('light', false)).toBe('light')
-  })
-})
-
-describe('a row’s preview line', () => {
-  it('drops the Markdown marks a host left in', () => {
-    expect(podPreviewLine('_ready_')).toBe('ready')
-    expect(podPreviewLine('**完了**しました。`CHANGELOG.md` を確認')).toBe(
-      '完了しました。CHANGELOG.md を確認'
-    )
-    expect(podPreviewLine('- [手順書](item:9) を参照')).toBe('手順書 を参照')
-  })
-
-  it('keeps plain words, and marks that are not emphasis', () => {
-    expect(podPreviewLine('影響のあるパッケージは 3 件でした')).toBe(
-      '影響のあるパッケージは 3 件でした'
-    )
-    expect(podPreviewLine('2 * 3 in snake_case_name')).toBe('2 * 3 in snake_case_name')
-  })
-
-  it('has no line for nothing', () => {
-    expect(podPreviewLine(null)).toBeNull()
-    expect(podPreviewLine('')).toBeNull()
-    expect(podPreviewLine('**')).toBe('**')
   })
 })

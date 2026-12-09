@@ -8,6 +8,7 @@ import type { PodImageDraft } from '../core/pod-chat-model'
 import type { PodPinnedStore } from '../core/pod-pinned-store'
 import { PodChatShell } from './PodChatShell'
 import { PodPairingWelcome } from './PodPairingWelcome'
+import { usePodSafeArea } from './use-pod-safe-area'
 import { PodStatusBar } from './PodStatusBar'
 import { PodThemeContext, podTheme, type PodThemeMode } from './pod-theme'
 
@@ -22,7 +23,7 @@ export type PodChatAppProps = {
   initialThemeMode?: PodThemeMode
   initialBotId?: string
   initialView?: 'list' | 'chat'
-  insets?: { top: number; bottom: number }
+  insets?: { top: number; bottom: number; left?: number; right?: number }
   /** Pinned bot ids until the saved ones load (or when none were saved). */
   initialPinnedIds?: readonly string[]
   /** Where pins persist; AsyncStorage by default (the demo host's under a key of its own). */
@@ -35,7 +36,13 @@ export function PodChatApp(props: PodChatAppProps) {
   const [picked, setMode] = useState<PodThemeMode | null>(props.initialThemeMode ?? null)
   const mode: PodThemeMode = picked ?? (system === 'dark' ? 'dark' : 'light')
   const theme = podTheme(mode)
-  const insets = props.insets ?? { top: 0, bottom: 0 }
+  const safeArea = usePodSafeArea()
+  const insets = {
+    top: props.insets?.top ?? 0,
+    bottom: props.insets?.bottom ?? 0,
+    left: props.insets?.left ?? safeArea?.left ?? 0,
+    right: props.insets?.right ?? safeArea?.right ?? 0
+  }
   return (
     <PodThemeContext.Provider value={theme}>
       <View style={[styles.root, { backgroundColor: theme.bg }]}>

@@ -4,7 +4,7 @@
 // composer's dock leads back to any that scrolled out of sight, and a small round button brings a
 // chat scrolled well up back to its newest row. The header's … opens the chat's menu right under
 // it; "チャット内を検索" puts a search row under the header that scrolls to each hit.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Platform,
   Pressable,
@@ -12,6 +12,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type GestureResponderEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollViewInstance
@@ -38,19 +39,14 @@ import { PodFade, podFadeStops, type PodFadeStop } from './PodFade'
 import { PodComposer, type PodFailedSend } from './PodComposer'
 import { ChevronDownIcon } from './PodIcons'
 import { PodTimelineView, type PodMessageHandlers } from './PodMessageViews'
-import {
-  POD_CHAT_MAX_WIDTH,
-  PodThemeContext,
-  podChatTheme,
-  podFloatShadow,
-  usePodTheme,
-  type PodTheme
-} from './pod-theme'
+import { PodThemeContext, podChatTheme, podFloatShadow, usePodTheme } from './pod-theme'
 import { usePodChatFollow } from './use-pod-chat-follow'
 import { usePodChatSearch } from './use-pod-chat-search'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
 import { usePodKeyboardHeight } from './use-pod-keyboard'
 import { POD_WAITING_CHIP_ROW, PodWaitingChip } from './PodWaitingChip'
+import { PodOverlayBackground, podPressOrigin, type PodFocusTarget } from './PodOverlay'
+import { podChatPaneStyles } from './pod-chat-pane-styles'
 import { PodWorking } from './PodWorking'
 
 export type PodChatPaneProps = {
@@ -67,6 +63,13 @@ export type PodChatPaneProps = {
   now: number
   topInset: number
   bottomInset: number
+  leftInset: number
+  rightInset: number
+  menu: { origin: PodFocusTarget } | null
+  onOpenMenu: (origin: PodFocusTarget) => void
+  onCloseMenu: () => void
+  creatingThread: boolean
+  onSearchOpen: (open: boolean) => void
   draftText: string
   draftImages: readonly PodImageDraft[]
   sending: boolean
@@ -77,10 +80,10 @@ export type PodChatPaneProps = {
   onDraftText: (text: string) => void
   onRemoveImage: (id: string) => void
   onSend: () => void
-  onAttach: () => void
+  onAttach: (event: GestureResponderEvent) => void
   onBack: () => void
-  onOpenThreads: () => void
-  onOpenProfile: () => void
+  onOpenThreads: (origin: PodFocusTarget) => void
+  onOpenProfile: (origin: PodFocusTarget) => void
   onNewThread: () => void
   /** Reads the bot list, the chats and the waiting items again. */
   onRefresh: () => void
@@ -124,13 +127,13 @@ const paneStyles = StyleSheet.create({
 
 function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const theme = usePodTheme()
-  const styles = useMemo(() => createStyles(theme), [theme])
+  const styles = useMemo(() => podChatPaneStyles(theme, DOCK_TOP), [theme])
   const scroll = useRef<ScrollViewInstance | null>(null)
   const keyboard = usePodKeyboardHeight()
   const composerFocused = useRef(false)
   const [composerHeight, setComposerHeight] = useState(54)
   const [awayFromLatest, setAwayFromLatest] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
+  const menuOpen = props.menu !== null
   const [searchFocused, setSearchFocused] = useState(false)
   const messages = useMemo(() => props.transcript?.messages ?? [], [props.transcript])
   const entries = useMemo(() => podTimeline(messages, props.now), [messages, props.now])
@@ -143,13 +146,18 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   // Every row's place in the scroll content: waiting cards are jumped back to, search hits too.
   const boxes = useRef(new Map<string, PodRowBox>())
   const scrollY = useRef(0)
-  const jumpToRow = useRef<(id: string) => void>(() => {})
+  const pendingSearchJump = useRef<string | null>(null)
+  const jumpToRow = useRef<(id: string) => boolean>(() => false)
   const search = usePodChatSearch(
     messages,
-    useCallback((id: string) => jumpToRow.current(id), [])
+    useCallback((id: string | null) => {
+      pendingSearchJump.current = id !== null && !jumpToRow.current(id) ? id : null
+    }, [])
   )
   const closeSearch = () => {
+    pendingSearchJump.current = null
     search.close()
+    props.onSearchOpen(false)
     // The field goes away without a blur on some platforms.
     setSearchFocused(false)
   }
@@ -225,14 +233,15 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
     [chipShown, dockHeight]
   )
 
-  const jumpTo = (id: string | undefined) => {
+  const jumpTo = (id: string | undefined): boolean => {
     const box = id ? boxes.current.get(id) : undefined
     if (box) {
       follow.leave()
       scroll.current?.scrollTo({ y: podJumpOffset(box, coveredTop), animated: true })
     }
+    return box !== undefined
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     jumpToRow.current = jumpTo
   })
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -246,183 +255,160 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   }
   return (
     <View style={styles.pane} testID="pod-chat-pane">
-      <ScrollView
-        ref={scroll}
-        style={styles.messages}
-        contentContainerStyle={[
-          styles.messagesContent,
-          { paddingTop: chromeBottom + 26, paddingBottom: dockHeight + 22 }
-        ]}
-        onScroll={onScroll}
-        scrollEventThrottle={64}
-        {...follow.scrollProps}
-        // A drag's and a glide's last scroll event can be dropped by the throttle: where they end
-        // is taken from their own events.
-        onScrollEndDrag={(event) => {
-          onScroll(event)
-          follow.scrollProps.onScrollEndDrag()
-        }}
-        onMomentumScrollEnd={(event) => {
-          onScroll(event)
-          follow.scrollProps.onMomentumScrollEnd()
-        }}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-      >
-        {props.error ? <Text style={styles.notice}>{props.error}</Text> : null}
-        {!props.transcript && !props.error ? (
-          <Text style={styles.notice}>会話を読み込み中…</Text>
-        ) : null}
-        {props.transcript && messages.length === 0 ? (
-          <View style={styles.hello} testID="pod-chat-empty">
-            <PodBotGlyph glyph={props.glyph} size={64} ringColor={theme.bg} />
-            <Text numberOfLines={2} style={styles.helloName}>
-              {props.bot.name}
-            </Text>
-            <Text style={styles.helloText}>話しかけると、ここで会話が始まります</Text>
-          </View>
-        ) : null}
-        <PodTimelineView
-          entries={entries}
-          handlers={{ ...props.handlers, onToggleDetail: follow.holdForDetail }}
-          highlightId={search.currentId}
-          onRowLayout={(id, top, height, isWaiting) => {
-            boxes.current.set(id, { top, height })
-            if (isWaiting) {
-              measureAbove()
-            }
+      <PodOverlayBackground covered={menuOpen} style={styles.content}>
+        <ScrollView
+          ref={scroll}
+          style={styles.messages}
+          contentContainerStyle={[
+            styles.messagesContent,
+            { paddingTop: chromeBottom + 26, paddingBottom: dockHeight + 22 }
+          ]}
+          onScroll={onScroll}
+          scrollEventThrottle={64}
+          {...follow.scrollProps}
+          // A drag's and a glide's last scroll event can be dropped by the throttle: where they end
+          // is taken from their own events.
+          onScrollEndDrag={(event) => {
+            onScroll(event)
+            follow.scrollProps.onScrollEndDrag()
           }}
-        />
-        {working ? (
-          <View style={styles.workingGap}>
-            <PodWorking glyph={props.glyph} />
-          </View>
-        ) : null}
-      </ScrollView>
-
-      <PodFade id="pod-fade-chat-top" color={theme.bg} edge="top" stops={topStops} />
-      <PodChatHeader
-        top={headerTop}
-        bot={props.bot}
-        glyph={props.glyph}
-        thread={props.thread}
-        sidebar={props.sidebar}
-        needsElsewhere={props.needsElsewhere}
-        needsInOtherThreads={props.needsInOtherThreads}
-        demo={props.demo}
-        onBack={props.onBack}
-        onOpenThreads={props.onOpenThreads}
-        menuOpen={menuOpen}
-        onOpenMenu={() => setMenuOpen(true)}
-      />
-      {search.open ? (
-        <PodChatSearchBar
-          top={headerBottom + 8}
-          query={search.query}
-          count={search.count}
-          canStep={search.canStep}
-          onQuery={search.change}
-          onStep={search.step}
-          onClose={closeSearch}
-          onFocusChange={setSearchFocused}
-        />
-      ) : null}
-
-      <PodFade id="pod-fade-chat-bottom" color={theme.bg} edge="bottom" stops={bottomStops} />
-      {awayFromLatest ? (
-        <View pointerEvents="box-none" style={[styles.latestWrap, { bottom: dockHeight + 10 }]}>
-          <Pressable
-            testID="pod-jump-latest"
-            accessibilityRole="button"
-            accessibilityLabel="最新のメッセージへ"
-            hitSlop={8}
-            onPress={follow.jumpToLatest}
-            style={[styles.latest, podFloatShadow(theme)]}
-          >
-            <ChevronDownIcon color={theme.ink} size={16} />
-          </Pressable>
-        </View>
-      ) : null}
-      <View style={[styles.dock, { paddingBottom: dockBottom }]}>
-        {chipShown ? (
-          <View style={styles.chipColumn}>
-            <PodWaitingChip count={above.length} onPress={() => jumpTo(above[0])} />
-          </View>
-        ) : null}
-        <View onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}>
-          <PodComposer
-            botName={props.bot.name}
-            draftText={props.draftText}
-            draftImages={props.draftImages}
-            sending={props.sending}
-            failed={props.failed}
-            onFocus={() => {
-              composerFocused.current = true
-              if (keyboard > 0) {
-                scroll.current?.scrollToEnd({ animated: true })
+          onMomentumScrollEnd={(event) => {
+            onScroll(event)
+            follow.scrollProps.onMomentumScrollEnd()
+          }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        >
+          {props.error ? <Text style={styles.notice}>{props.error}</Text> : null}
+          {!props.transcript && !props.error ? (
+            <Text style={styles.notice}>会話を読み込み中…</Text>
+          ) : null}
+          {props.transcript && messages.length === 0 ? (
+            <View style={styles.hello} testID="pod-chat-empty">
+              <PodBotGlyph glyph={props.glyph} size={64} ringColor={theme.bg} />
+              <Text numberOfLines={2} style={styles.helloName}>
+                {props.bot.name}
+              </Text>
+              <Text style={styles.helloText}>話しかけると、ここで会話が始まります</Text>
+            </View>
+          ) : null}
+          <PodTimelineView
+            entries={entries}
+            handlers={{ ...props.handlers, onToggleDetail: follow.holdForDetail }}
+            highlightId={search.currentId}
+            onRowLayout={(id, top, height, isWaiting) => {
+              boxes.current.set(id, { top, height })
+              if (id === search.currentId && id === pendingSearchJump.current) {
+                pendingSearchJump.current = null
+                jumpTo(id)
+              }
+              if (isWaiting) {
+                measureAbove()
               }
             }}
-            onBlur={() => {
-              composerFocused.current = false
-            }}
-            onDraftText={props.onDraftText}
-            onRemoveImage={props.onRemoveImage}
-            onSend={props.onSend}
-            onAttach={props.onAttach}
           />
+          {working ? (
+            <View style={styles.workingGap}>
+              <PodWorking glyph={props.glyph} />
+            </View>
+          ) : null}
+        </ScrollView>
+
+        <PodFade id="pod-fade-chat-top" color={theme.bg} edge="top" stops={topStops} />
+        <PodChatHeader
+          top={headerTop}
+          bot={props.bot}
+          glyph={props.glyph}
+          thread={props.thread}
+          sidebar={props.sidebar}
+          needsElsewhere={props.needsElsewhere}
+          needsInOtherThreads={props.needsInOtherThreads}
+          demo={props.demo}
+          onBack={props.onBack}
+          onOpenThreads={(event) => props.onOpenThreads(podPressOrigin(event))}
+          menuOpen={menuOpen}
+          onOpenMenu={(event) => props.onOpenMenu(podPressOrigin(event))}
+        />
+        {search.open ? (
+          <PodChatSearchBar
+            top={headerBottom + 8}
+            query={search.query}
+            count={search.count}
+            canStep={search.canStep}
+            onQuery={search.change}
+            onStep={search.step}
+            onClose={closeSearch}
+            onFocusChange={setSearchFocused}
+          />
+        ) : null}
+
+        <PodFade id="pod-fade-chat-bottom" color={theme.bg} edge="bottom" stops={bottomStops} />
+        {awayFromLatest ? (
+          <View pointerEvents="box-none" style={[styles.latestWrap, { bottom: dockHeight + 10 }]}>
+            <Pressable
+              testID="pod-jump-latest"
+              accessibilityRole="button"
+              accessibilityLabel="最新のメッセージへ"
+              hitSlop={8}
+              onPress={follow.jumpToLatest}
+              style={[styles.latest, podFloatShadow(theme)]}
+            >
+              <ChevronDownIcon color={theme.ink} size={16} />
+            </Pressable>
+          </View>
+        ) : null}
+        <View style={[styles.dock, { paddingBottom: dockBottom }]}>
+          {chipShown ? (
+            <View style={styles.chipColumn}>
+              <PodWaitingChip count={above.length} onPress={() => jumpTo(above[0])} />
+            </View>
+          ) : null}
+          <View onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}>
+            <PodComposer
+              botName={props.bot.name}
+              draftText={props.draftText}
+              draftImages={props.draftImages}
+              sending={props.sending}
+              failed={props.failed}
+              onFocus={() => {
+                composerFocused.current = true
+                if (keyboard > 0) {
+                  scroll.current?.scrollToEnd({ animated: true })
+                }
+              }}
+              onBlur={() => {
+                composerFocused.current = false
+              }}
+              onDraftText={props.onDraftText}
+              onRemoveImage={props.onRemoveImage}
+              onSend={props.onSend}
+              onAttach={props.onAttach}
+            />
+          </View>
         </View>
-      </View>
-      {menuOpen ? (
+      </PodOverlayBackground>
+      {props.menu ? (
         <PodChatMenu
           top={headerBottom + 8}
-          right={12}
-          onClose={() => setMenuOpen(false)}
-          onOpenProfile={props.onOpenProfile}
-          onSearch={search.openSearch}
-          onOpenThreads={props.onOpenThreads}
+          insets={{
+            top: props.topInset,
+            left: props.leftInset,
+            right: props.rightInset,
+            bottom: props.bottomInset
+          }}
+          origin={props.menu.origin}
+          onClose={props.onCloseMenu}
+          onOpenProfile={() => props.onOpenProfile(props.menu?.origin ?? null)}
+          onSearch={() => {
+            search.openSearch()
+            props.onSearchOpen(true)
+          }}
+          onOpenThreads={() => props.onOpenThreads(props.menu?.origin ?? null)}
           onNewThread={props.onNewThread}
+          creatingThread={props.creatingThread}
           onRefresh={props.onRefresh}
         />
       ) : null}
     </View>
   )
-}
-
-function createStyles(theme: PodTheme) {
-  return StyleSheet.create({
-    pane: { flex: 1, backgroundColor: theme.bg },
-    messages: { flex: 1 },
-    messagesContent: {
-      paddingHorizontal: 16,
-      width: '100%',
-      maxWidth: POD_CHAT_MAX_WIDTH,
-      alignSelf: 'center'
-    },
-    notice: { color: theme.ink3, fontSize: 13, textAlign: 'center', paddingVertical: 10 },
-    hello: { alignItems: 'center', paddingTop: 72, paddingHorizontal: 24, gap: 8 },
-    helloName: {
-      color: theme.ink,
-      fontSize: 18,
-      fontWeight: '600',
-      textAlign: 'center',
-      marginTop: 8
-    },
-    helloText: { color: theme.ink3, fontSize: 13.5, textAlign: 'center' },
-    workingGap: { marginTop: 14 },
-    latestWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
-    latest: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      alignItems: 'center',
-      justifyContent: 'center'
-    },
-    dock: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: DOCK_TOP },
-    chipColumn: {
-      width: '100%',
-      maxWidth: POD_CHAT_MAX_WIDTH + 24,
-      alignSelf: 'center',
-      paddingHorizontal: 16
-    }
-  })
 }

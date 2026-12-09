@@ -2,7 +2,14 @@
 // says whether it is connected; a tap opens the host, theme and refresh sheet) and ＋. On the
 // search screen the filter chips take their place, in one row that scrolls sideways.
 import { useMemo } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import {
+  type GestureResponderEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View
+} from 'react-native'
 import type { PodHostLink } from '../core/pod-chat-model'
 import type { PodListFilter } from '../core/pod-bot-list'
 import { PodDemoTag } from './PodDemoTag'
@@ -14,7 +21,8 @@ export function PodTalkListTop(props: {
   wide: boolean
   canvas: string
   host: PodHostLink
-  onOpenHost: () => void
+  onOpenHost: (event: GestureResponderEvent) => void
+  creatingThread: boolean
   onNewThread: () => void
 }) {
   const theme = usePodTheme()
@@ -49,6 +57,7 @@ export function PodTalkListTop(props: {
         accessibilityRole="button"
         accessibilityLabel="新しいチャット"
         onPress={props.onNewThread}
+        disabled={props.creatingThread}
         style={[styles.circle, podFloatShadow(theme)]}
       >
         <PlusIcon color={theme.ink} size={20} />

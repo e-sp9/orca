@@ -1,3 +1,4 @@
+import type { GestureResponderEvent } from 'react-native'
 // What a chat draws: a quiet time line where a day starts or after a pause, bot bubbles on the left
 // and your own on the right (close together within a run, apart where the turn passes; a short line
 // as a compact pill), and the cards the bot asks through (A/B/C choices, an approval, an HTML
@@ -23,10 +24,10 @@ import { usePodMessageStyles } from './pod-message-styles'
 import { usePodTheme } from './pod-theme'
 
 export type PodMessageHandlers = PodPromptControls & {
-  onOpenVisual: (visual: PodVisualMessage) => void
+  onOpenVisual: (visual: PodVisualMessage, event: GestureResponderEvent) => void
   /** Reads a host image for the open chat (its workspace is the adapter's business). */
   loadImage: PodImageLoader
-  onOpenImage: (uri: string, name: string) => void
+  onOpenImage: (uri: string, name: string, event: GestureResponderEvent) => void
 }
 
 export function PodTimelineView({
@@ -183,7 +184,7 @@ function VisualCard({
   onOpen
 }: {
   message: PodVisualMessage
-  onOpen: (visual: PodVisualMessage) => void
+  onOpen: (visual: PodVisualMessage, event: GestureResponderEvent) => void
 }) {
   const styles = usePodMessageStyles()
   const theme = usePodTheme()
@@ -192,7 +193,7 @@ function VisualCard({
       testID={`pod-visual-${message.id}`}
       accessibilityRole="button"
       accessibilityLabel={`${message.title ?? message.file} を開く`}
-      onPress={() => onOpen(message)}
+      onPress={(event) => onOpen(message, event)}
       style={({ pressed }) => [styles.fileCard, pressed && styles.fileCardPressed]}
     >
       <View style={styles.fileIcon}>

@@ -109,6 +109,20 @@ describe('searching inside a chat', () => {
     expect(podChatSearchHits([text('u', 'user', '**そのまま**')], '**')).toEqual(['u'])
   })
 
+  it('searches rendered strike text and headers, preserving literal code', () => {
+    const rows = [
+      text('strike', 'assistant', '~~期限~~は金曜、`_ready_`'),
+      {
+        ...ask,
+        questions: [{ ...ask.questions[0]!, header: '[見出し](https://example.com/hidden)' }]
+      }
+    ]
+    expect(podChatSearchHits(rows, '期限は金曜')).toEqual(['strike'])
+    expect(podChatSearchHits(rows, '_ready_')).toEqual(['strike'])
+    expect(podChatSearchHits(rows, '見出し')).toEqual(['ask'])
+    expect(podChatSearchHits(rows, 'hidden')).toEqual([])
+  })
+
   it('reads a card’s headings, not its choices or command', () => {
     expect(podChatSearchHits(messages, 'どの確認')).toEqual(['ask'])
     expect(podChatSearchHits(messages, 'release')).toEqual(['v1', 'ask'])

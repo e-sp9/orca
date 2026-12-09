@@ -4,8 +4,15 @@
 // and fades under them: the bot's glyph and name, what it is doing, and the few things that can be
 // set for it from the phone. Every row does something or reports something real; nothing here
 // stands in for a feature PodChat doesn't have.
-import { useMemo, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useMemo, useRef, type ComponentRef } from 'react'
+import {
+  type GestureResponderEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View
+} from 'react-native'
 import {
   podBotStatus,
   podBotStatusLabel,
@@ -20,6 +27,13 @@ import { PodDemoTag } from './PodDemoTag'
 import { PodFade, type PodFadeStop } from './PodFade'
 import { BackIcon, CopyIcon, DesktopIcon, MoreIcon } from './PodIcons'
 import { ChatIcon, ComposeIcon, PinIcon, PulseIcon, ThemeIcon } from './PodMenuIcons'
+import { PodToast } from './PodToast'
+import {
+  PodOverlayBackground,
+  podPressOrigin,
+  usePodOverlayFocus,
+  type PodFocusTarget
+} from './PodOverlay'
 import { PodPopover, type PodPopoverItem } from './PodPopover'
 import {
   PodGroup,
@@ -52,9 +66,17 @@ export type PodBotProfileProps = {
   demo: boolean
   topInset: number
   bottomInset: number
+  leftInset: number
+  rightInset: number
+  origin: PodFocusTarget
+  menu: { origin: PodFocusTarget } | null
+  onOpenMenu: (origin: PodFocusTarget) => void
+  onCloseMenu: () => void
+  creatingThread: boolean
+  toast: string | null
   onBack: () => void
-  onOpenThreads: () => void
-  onOpenHost: () => void
+  onOpenThreads: (event: GestureResponderEvent) => void
+  onOpenHost: (event: GestureResponderEvent) => void
   onTogglePin: () => void
   onNewThread: () => void
   onTheme: (choice: PodThemeChoice) => void
@@ -79,7 +101,9 @@ export function PodBotProfile(props: PodBotProfileProps) {
 function Profile(props: PodBotProfileProps) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
-  const [menuOpen, setMenuOpen] = useState(false)
+  const menuOpen = props.menu !== null
+  const back = useRef<ComponentRef<typeof View>>(null)
+  usePodOverlayFocus(() => back.current, props.origin)
   const stacked = usePodStackedControl()
   usePodDismiss(props.onBack, POD_LAYER.profile)
   const { bot, host } = props
@@ -115,131 +139,146 @@ function Profile(props: PodBotProfileProps) {
     }
   ]
   return (
-    <View style={[StyleSheet.absoluteFill, styles.pane]} testID="pod-profile">
-      <ScrollView
-        testID="pod-profile-scroll"
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: headerBottom + 20, paddingBottom: props.bottomInset + 40 }
-        ]}
-      >
-        <View style={styles.hero}>
-          <PodBotGlyph
-            glyph={props.glyph}
-            size={GLYPH}
-            starred={props.pinned}
-            ringColor={theme.bg}
-          />
-          <Text
-            testID="pod-profile-name"
-            accessibilityRole="header"
-            numberOfLines={3}
-            style={styles.name}
-          >
-            {bot.name}
-          </Text>
-        </View>
-
-        <PodGroup>
-          <PodGroupRow
-            first
-            testID="pod-profile-threads"
-            icon={(color) => <ChatIcon color={color} />}
-            label="チャット履歴"
-            value={props.chatCount === null ? null : `${props.chatCount} 件`}
-            chevron
-            onPress={props.onOpenThreads}
-          />
-          <PodGroupRow
-            testID="pod-profile-host"
-            icon={(color) => <DesktopIcon color={color} size={20} />}
-            label="接続先ホスト"
-            value={`${host.name} · ${podHostStateLabel(host.state)}`}
-            chevron
-            onPress={props.onOpenHost}
-          />
-          <PodGroupRow
-            testID="pod-profile-status"
-            icon={(color) => <PulseIcon color={color} />}
-            label="ステータス"
-            value={podBotStatusLabel(status)}
-            valueAccent={status.kind === 'needs-you'}
-          />
-        </PodGroup>
-
-        <PodGroupHeading>Bot を設定</PodGroupHeading>
-        <PodGroup>
-          <PodGroupRow
-            first
-            testID="pod-profile-pin"
-            icon={(color) => <PinIcon color={color} />}
-            label="ピン留め"
-            control={<PodSwitch on={props.pinned} testID="pod-profile-pin-switch" />}
-            accessibilityRole="switch"
-            accessibilityState={{ checked: props.pinned }}
-            accessibilityLabel="ピン留め"
-            onPress={props.onTogglePin}
-          />
-          <PodGroupRow
-            testID="pod-profile-new-thread"
-            icon={(color) => <ComposeIcon color={color} />}
-            label="新しいチャットを始める"
-            chevron
-            onPress={props.onNewThread}
-          />
-          <PodGroupRow
-            testID="pod-profile-theme-row"
-            icon={(color) => <ThemeIcon color={color} />}
-            label="外観テーマ"
-            stacked={stacked}
-            control={
-              <PodThemeSegments
-                testID="pod-profile-theme"
-                choice={podThemeChoice(props.mode, props.followingSystem)}
-                onChoice={props.onTheme}
-              />
-            }
-          />
-        </PodGroup>
-        <PodGroupNote>
-          ピン留めした Bot は一覧の上部に大きく表示されます。外観テーマは PodChat
-          全体に適用されます。
-        </PodGroupNote>
-      </ScrollView>
-
-      <PodFade id="pod-fade-profile-top" color={theme.bg} edge="top" stops={fade} />
-      <View style={[styles.header, { top: headerTop }]} pointerEvents="box-none">
-        <Pressable
-          testID="pod-profile-back"
-          accessibilityRole="button"
-          accessibilityLabel="チャットに戻る"
-          onPress={props.onBack}
-          style={[styles.circle, podFloatShadow(theme)]}
+    <View
+      style={[StyleSheet.absoluteFill, styles.pane]}
+      testID="pod-profile"
+      accessibilityViewIsModal
+    >
+      <PodOverlayBackground covered={menuOpen} style={styles.scroll}>
+        <ScrollView
+          testID="pod-profile-scroll"
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.content,
+            { paddingTop: headerBottom + 20, paddingBottom: 16 }
+          ]}
         >
-          <BackIcon color={theme.ink} />
-        </Pressable>
-        <View style={styles.headerRight} pointerEvents="box-none">
-          {props.demo ? <PodDemoTag floating /> : null}
+          <View style={styles.hero}>
+            <PodBotGlyph
+              glyph={props.glyph}
+              size={GLYPH}
+              starred={props.pinned}
+              ringColor={theme.bg}
+            />
+            <Text
+              testID="pod-profile-name"
+              accessibilityRole="header"
+              numberOfLines={3}
+              style={styles.name}
+            >
+              {bot.name}
+            </Text>
+          </View>
+
+          <PodGroup>
+            <PodGroupRow
+              first
+              testID="pod-profile-threads"
+              icon={(color) => <ChatIcon color={color} />}
+              label="チャット履歴"
+              value={props.chatCount === null ? null : `${props.chatCount} 件`}
+              chevron
+              onPress={props.onOpenThreads}
+            />
+            <PodGroupRow
+              testID="pod-profile-host"
+              icon={(color) => <DesktopIcon color={color} size={20} />}
+              label="接続先ホスト"
+              value={`${host.name} · ${podHostStateLabel(host.state)}`}
+              chevron
+              onPress={props.onOpenHost}
+            />
+            <PodGroupRow
+              testID="pod-profile-status"
+              icon={(color) => <PulseIcon color={color} />}
+              label="ステータス"
+              value={podBotStatusLabel(status)}
+              valueAccent={status.kind === 'needs-you'}
+            />
+          </PodGroup>
+
+          <PodGroupHeading>Bot を設定</PodGroupHeading>
+          <PodGroup>
+            <PodGroupRow
+              first
+              testID="pod-profile-pin"
+              icon={(color) => <PinIcon color={color} />}
+              label="ピン留め"
+              control={<PodSwitch on={props.pinned} testID="pod-profile-pin-switch" />}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: props.pinned }}
+              accessibilityLabel="ピン留め"
+              onPress={props.onTogglePin}
+            />
+            <PodGroupRow
+              testID="pod-profile-new-thread"
+              icon={(color) => <ComposeIcon color={color} />}
+              label="新しいチャットを始める"
+              chevron
+              onPress={props.onNewThread}
+              disabled={props.creatingThread}
+            />
+            <PodGroupRow
+              testID="pod-profile-theme-row"
+              icon={(color) => <ThemeIcon color={color} />}
+              label="外観テーマ"
+              stacked={stacked}
+              control={
+                <PodThemeSegments
+                  testID="pod-profile-theme"
+                  choice={podThemeChoice(props.mode, props.followingSystem)}
+                  onChoice={props.onTheme}
+                />
+              }
+            />
+          </PodGroup>
+          <PodGroupNote>
+            ピン留めした Bot は一覧の上部に大きく表示されます。外観テーマは PodChat
+            全体に適用されます。
+          </PodGroupNote>
+        </ScrollView>
+
+        <PodFade id="pod-fade-profile-top" color={theme.bg} edge="top" stops={fade} />
+        <View style={[styles.header, { top: headerTop }]} pointerEvents="box-none">
           <Pressable
-            testID="pod-profile-menu"
+            ref={back}
+            testID="pod-profile-back"
             accessibilityRole="button"
-            accessibilityLabel="メニュー"
-            accessibilityState={{ expanded: menuOpen }}
-            onPress={() => setMenuOpen(true)}
+            accessibilityLabel="チャットに戻る"
+            onPress={props.onBack}
             style={[styles.circle, podFloatShadow(theme)]}
           >
-            <MoreIcon color={theme.ink} />
+            <BackIcon color={theme.ink} />
           </Pressable>
+          <View style={styles.headerRight} pointerEvents="box-none">
+            {props.demo ? <PodDemoTag floating /> : null}
+            <Pressable
+              testID="pod-profile-menu"
+              accessibilityRole="button"
+              accessibilityLabel="メニュー"
+              accessibilityState={{ expanded: menuOpen }}
+              onPress={(event) => props.onOpenMenu(podPressOrigin(event))}
+              style={[styles.circle, podFloatShadow(theme)]}
+            >
+              <MoreIcon color={theme.ink} />
+            </Pressable>
+          </View>
         </View>
-      </View>
-      {menuOpen ? (
+        <PodToast message={props.toast} bottom={props.bottomInset} docked />
+      </PodOverlayBackground>
+      {props.menu ? (
         <PodPopover
           testID="pod-profile-popover"
           top={headerBottom + 8}
-          right={12}
+          insets={{
+            top: props.topInset,
+            left: props.leftInset,
+            right: props.rightInset,
+            bottom: props.bottomInset
+          }}
+          origin={props.menu.origin}
           items={menu}
-          onClose={() => setMenuOpen(false)}
+          onClose={props.onCloseMenu}
         />
       ) : null}
     </View>

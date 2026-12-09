@@ -1,8 +1,10 @@
+import { PodImageFrame } from './PodHostImage'
+import type { PodFocusTarget } from './PodOverlay'
 // PodChat's sheets: switch or start a chat, the host this phone talks to (with the theme and a
 // list refresh, which the list's own corner button opens), and the near full-screen viewers for an
 // inline HTML document and a host image. Every row carries a small icon; the chat's own menu is the
 // popover under its … button (PodChatMenu), not a sheet.
-import { Image, StyleSheet, Text } from 'react-native'
+import { StyleSheet, Text } from 'react-native'
 import type {
   PodBot,
   PodHostLink,
@@ -14,7 +16,6 @@ import { podRelativeTime } from '../core/pod-bot-list'
 import {
   podHostPathLabel,
   podHostStateLabel,
-  podPreviewLine,
   podThemeChoice,
   type PodThemeChoice
 } from '../core/pod-bot-profile'
@@ -59,6 +60,9 @@ export function PodChatSheets(props: {
   followingSystem: boolean
   now: number
   bottomInset: number
+  topInset: number
+  origin: PodFocusTarget
+  creatingThread: boolean
   onClose: () => void
   onPickThread: (chatId: string) => void
   onNewThread: () => void
@@ -77,6 +81,8 @@ export function PodChatSheets(props: {
           title={`${bot.name} のチャット`}
           onClose={props.onClose}
           bottomInset={bottomInset}
+          topInset={props.topInset}
+          origin={props.origin}
           testID="pod-sheet-threads"
           footer={
             <>
@@ -84,6 +90,7 @@ export function PodChatSheets(props: {
                 icon={(color) => <ComposeIcon color={color} size={18} />}
                 label="新しいチャットを始める"
                 onPress={props.onNewThread}
+                disabled={props.creatingThread}
                 testID="pod-thread-new"
               />
               <PodSheetRow
@@ -107,7 +114,7 @@ export function PodChatSheets(props: {
                 )
               }
               label={each.home ? 'Home' : each.title}
-              detail={podPreviewLine(each.preview)}
+              detail={each.preview}
               current={each.chatId === props.chatId}
               trailingAccent={each.live === 'needs-you'}
               trailing={
@@ -128,6 +135,8 @@ export function PodChatSheets(props: {
           title="接続先と設定"
           onClose={props.onClose}
           bottomInset={bottomInset}
+          topInset={props.topInset}
+          origin={props.origin}
           testID="pod-sheet-host"
         >
           <PodSheetRow
@@ -173,7 +182,13 @@ export function PodChatSheets(props: {
       ) : null}
 
       {sheet.kind === 'attach' ? (
-        <PodSheet title="添付" onClose={props.onClose} bottomInset={bottomInset}>
+        <PodSheet
+          title="添付"
+          onClose={props.onClose}
+          bottomInset={bottomInset}
+          topInset={props.topInset}
+          origin={props.origin}
+        >
           <PodSheetRow
             icon={(color) => <ImageIcon color={color} size={18} />}
             label="この環境では写真ピッカーが未接続です"
@@ -188,6 +203,8 @@ export function PodChatSheets(props: {
           title={sheet.visual.title ?? sheet.visual.file}
           onClose={props.onClose}
           bottomInset={bottomInset}
+          topInset={props.topInset}
+          origin={props.origin}
           testID="pod-sheet-visual"
         >
           {sheet.read === null ? (
@@ -210,9 +227,11 @@ export function PodChatSheets(props: {
           title={sheet.name}
           onClose={props.onClose}
           bottomInset={bottomInset}
+          topInset={props.topInset}
+          origin={props.origin}
           testID="pod-sheet-image"
         >
-          <Image source={{ uri: sheet.uri }} style={styles.image} resizeMode="contain" />
+          <PodImageFrame key={sheet.uri} uri={sheet.uri} name={sheet.name} contain />
         </PodSheet>
       ) : null}
     </>
@@ -220,6 +239,5 @@ export function PodChatSheets(props: {
 }
 
 const styles = StyleSheet.create({
-  sheetNotice: { fontSize: 13, textAlign: 'center', paddingVertical: 24 },
-  image: { flex: 1, width: '100%' }
+  sheetNotice: { fontSize: 13, textAlign: 'center', paddingVertical: 24 }
 })

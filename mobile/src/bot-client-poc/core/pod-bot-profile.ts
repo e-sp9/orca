@@ -1,6 +1,5 @@
 // What a bot's profile screen and the sheets say in words, kept pure so the wording is tested
 // without a renderer: the bot's state, the host link, the theme in use, and a chat's one-line preview.
-import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
 import type { PodBot, PodHostLink } from './pod-chat-model'
 
 export type PodBotStatus =
@@ -68,13 +67,4 @@ export const POD_THEME_CHOICES: readonly { choice: PodThemeChoice; label: string
 
 export function podThemeChoice(mode: 'light' | 'dark', followingSystem: boolean): PodThemeChoice {
   return followingSystem ? 'system' : mode
-}
-
-/**
- * A chat's or a bot's last line as plain words for its one muted row line. Hosts already send it
- * plain; this goes over it once more, so a `_mark_` or `**mark**` an older host (or the demo) left
- * in never shows as written.
- */
-export function podPreviewLine(preview: string | null | undefined): string | null {
-  return preview ? botChatPreviewText(preview) || null : null
 }

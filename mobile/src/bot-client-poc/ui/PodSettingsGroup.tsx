@@ -3,7 +3,14 @@
 // words, a chevron, a switch, or the theme's three choices). Also the quiet heading above a group
 // and the small note under it.
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import {
+  type GestureResponderEvent,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View
+} from 'react-native'
 import { POD_THEME_CHOICES, type PodThemeChoice } from '../core/pod-bot-profile'
 import { ChevronRightIcon } from './PodMenuIcons'
 import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
@@ -54,7 +61,8 @@ export function PodGroupRow({
   accessibilityRole = 'button',
   accessibilityState,
   accessibilityLabel,
-  testID
+  testID,
+  disabled
 }: {
   icon: (color: string) => ReactNode
   label: string
@@ -70,7 +78,8 @@ export function PodGroupRow({
   stacked?: boolean
   /** The group's first row has no line above it. */
   first?: boolean
-  onPress?: () => void
+  onPress?: (event: GestureResponderEvent) => void
+  disabled?: boolean
   accessibilityRole?: 'button' | 'switch'
   accessibilityState?: { checked?: boolean }
   accessibilityLabel?: string
@@ -96,7 +105,7 @@ export function PodGroupRow({
             numberOfLines={1}
             style={[
               styles.value,
-              { color: valueAccent ? theme.accent : theme.ink3 },
+              { color: valueAccent ? theme.statusAccent : theme.ink3 },
               valueAccent && styles.valueAccent
             ]}
           >
@@ -122,7 +131,9 @@ export function PodGroupRow({
       testID={testID}
       onPress={onPress}
       accessibilityRole={accessibilityRole}
-      accessibilityState={accessibilityState}
+      aria-checked={accessibilityState?.checked}
+      disabled={disabled}
+      accessibilityState={{ ...accessibilityState, disabled }}
       accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: theme.surfaceHover }]}
     >
@@ -174,14 +185,13 @@ export function PodThemeSegments({
             key={each.choice}
             testID={`${testID}-${each.choice}`}
             accessibilityRole="radio"
+            aria-checked={selected}
             accessibilityState={{ checked: selected }}
             accessibilityLabel={`外観テーマ: ${each.label}`}
-            hitSlop={{ top: 8, bottom: 8 }}
             onPress={() => onChoice(each.choice)}
             style={[styles.segment, selected && { backgroundColor: theme.pillButton }]}
           >
             <Text
-              numberOfLines={1}
               style={[
                 styles.segmentText,
                 { color: selected ? theme.pillButtonText : theme.ink2 },
@@ -227,16 +237,25 @@ const styles = StyleSheet.create({
   bodyLined: { borderTopWidth: 1 },
   label: { flexGrow: 1, flexShrink: 1, fontSize: 16, letterSpacing: 0.1 },
   labelStacked: { flexGrow: 0 },
-  controlStacked: { alignSelf: 'flex-end', marginTop: 4 },
+  controlStacked: { marginTop: 4 },
   value: { flexShrink: 1, fontSize: 15, textAlign: 'right' },
   valueAccent: { fontWeight: '600' },
   track: { width: 50, height: 30, borderRadius: 15, justifyContent: 'center', flexShrink: 0 },
   knob: { position: 'absolute', width: 24, height: 24, borderRadius: 12 },
   knobOn: { right: 3 },
   knobOff: { left: 3 },
-  segments: { flexDirection: 'row', borderRadius: 16, padding: 3, flexShrink: 0 },
+  segments: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    alignSelf: 'flex-end',
+    maxWidth: '100%',
+    borderRadius: 16,
+    padding: 3
+  },
   segment: {
-    minHeight: 32,
+    minHeight: POD_MIN_TAP_TARGET,
+    maxWidth: '100%',
     borderRadius: 13,
     paddingHorizontal: 9,
     alignItems: 'center',

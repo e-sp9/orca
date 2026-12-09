@@ -166,7 +166,7 @@ export type PodItemAskMessage = {
   questions: PodAskQuestion[]
   /** Images the ask's comment carries, by host path. */
   images: { path: string; name: string }[]
-  state: PodPromptState
+  state: PodPromptState | 'ended-unknown'
   answered: Readonly<Record<string, readonly string[]>>
   answeredText?: Readonly<Record<string, string>>
   at: number | null

@@ -1,3 +1,4 @@
+import type { PodFocusTarget } from './PodOverlay'
 // The chat's … menu: five things that all work from here. The bot's profile, a search inside this
 // chat, the bot's other chats, a new chat, and reading the lists again.
 import { SearchIcon } from './PodIcons'
@@ -6,7 +7,9 @@ import { PodPopover, type PodPopoverItem } from './PodPopover'
 
 export function PodChatMenu(props: {
   top: number
-  right: number
+  insets: Parameters<typeof PodPopover>[0]['insets']
+  origin: PodFocusTarget
+  creatingThread: boolean
   onClose: () => void
   onOpenProfile: () => void
   onSearch: () => void
@@ -37,7 +40,8 @@ export function PodChatMenu(props: {
       key: 'new',
       label: '新しいチャット',
       icon: (color) => <ComposeIcon color={color} />,
-      onPress: props.onNewThread
+      onPress: props.onNewThread,
+      disabled: props.creatingThread
     },
     {
       key: 'refresh',
@@ -50,7 +54,8 @@ export function PodChatMenu(props: {
     <PodPopover
       testID="pod-chat-popover"
       top={props.top}
-      right={props.right}
+      insets={props.insets}
+      origin={props.origin}
       items={items}
       onClose={props.onClose}
     />

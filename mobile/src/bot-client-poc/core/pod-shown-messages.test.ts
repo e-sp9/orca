@@ -240,7 +240,7 @@ describe('podShownMessages', () => {
 })
 
 describe('an item answer whose delivery was in doubt', () => {
-  it('stays a waiting card, then settles as answered once the host stops listing it', () => {
+  it('stays a waiting card, then closes with an unknown result once the host stops listing it', () => {
     const waiting = askAt('a', 100)
     const transcript = [row('before', 50)]
     const unknown = podAnswerSettled(
@@ -255,11 +255,11 @@ describe('an item answer whose delivery was in doubt', () => {
       null,
       'pending'
     ])
-    // A waiting list asked for after the answer settled leaves it out: answered, in place.
+    // A waiting list asked for after the answer settled leaves it out: the card closes in place.
     const settled = podReopenUnlanded(unknown, { startedSeq: 20, messages: [], itemsChatId: 'c1' })
     const shown = podShownMessages(transcript, [], podAnsweredHere(settled.answers), 'c1')
     expect(ids(shown)).toEqual(['before', waiting.id])
-    expect(shown[1]).toMatchObject({ state: 'answered', answered: { '0': ['0'] } })
+    expect(shown[1]).toMatchObject({ state: 'ended-unknown', answered: {} })
   })
 })
 

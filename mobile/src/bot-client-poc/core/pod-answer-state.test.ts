@@ -91,34 +91,40 @@ describe('a card answered here', () => {
     expect(shownAnswered.answers.get(card.id)?.phase).toBe('confirmed')
   })
 
-  it('confirms an item in doubt once its chat’s waiting list no longer holds it', () => {
+  it('ends a missing question without an answer and leaves its replacement answerable', () => {
     const unknown = podAnswerSettled(
       podAnswerSubmitting(empty, card, pick),
       card.id,
       { status: 'unknown' },
       100
     )
-    // The host lists only what still waits: the answer landed, so the card settles as answered.
-    const landed = podReopenUnlanded(unknown, { startedSeq: 200, messages: [], itemsChatId: 'c1' })
-    expect(landed.reopened).toEqual([])
-    expect(landed.answers.get(card.id)?.phase).toBe('confirmed')
-    expect(podAnsweredHere(landed.answers).get(card.id)).toMatchObject({
-      state: 'answered',
-      answered: { '0': ['0'] }
-    })
-    expect(podAnswerBlocked(landed.answers, card.id)).toBe(true)
-    // Another item of the chat still waits: only the one left out is confirmed.
-    const other = podItemAskMessage(
-      { uid: 'i2', number: 2, title: 'Other?', chat: { id: 'c1' } },
-      { askId: 'e2', shape: { body: '', decisions: [] }, open: [], askedAt: 20 }
+    const replacement = podItemAskMessage(
+      { uid: card.itemUid, number: 1, title: 'Ship?', chat: { id: 'c1' } },
+      {
+        askId: 'e2',
+        shape: {
+          body: '',
+          decisions: [{ question: 'When?', replies: [{ label: 'Today', recommended: false }] }]
+        },
+        open: [0],
+        askedAt: 20
+      }
     )
-    expect(
-      podReopenUnlanded(unknown, {
+    for (const messages of [[], [replacement]]) {
+      const { answers, reopened } = podReopenUnlanded(unknown, {
         startedSeq: 200,
-        messages: [other],
+        messages,
         itemsChatId: 'c1'
-      }).answers.get(card.id)?.phase
-    ).toBe('confirmed')
+      })
+      expect(reopened).toEqual([])
+      expect(podAnsweredHere(answers).get(card.id)).toMatchObject({
+        state: 'ended-unknown',
+        answered: {},
+        answeredText: undefined
+      })
+      expect(podAnswerBlocked(answers, card.id)).toBe(true)
+      expect(podAnswerBlocked(answers, replacement.id)).toBe(false)
+    }
   })
 
   it('leaves an item in doubt when the read cannot speak for it', () => {

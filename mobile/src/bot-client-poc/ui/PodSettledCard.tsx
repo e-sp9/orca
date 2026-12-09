@@ -60,16 +60,19 @@ export function PodSettledCard({
     <>
       <View style={styles.settledTop}>
         <SettledText value={summary.heading} style={styles.settledHeading} numberOfLines={1} />
-        <View style={styles.statusPill}>
-          <View style={styles.statusDot} />
-          <Text style={styles.statusText}>{label}</Text>
-        </View>
+        {summary.status === 'ended-unknown' ? null : (
+          <View style={styles.statusPill}>
+            <View style={styles.statusDot} />
+            <Text style={styles.statusText}>{label}</Text>
+          </View>
+        )}
         {children ? (
           <View style={[styles.settledChevron, open && styles.settledChevronOpen]}>
             <ChevronDownIcon color={theme.ink3} size={12} />
           </View>
         ) : null}
       </View>
+      {summary.status === 'ended-unknown' ? <Text style={styles.settledLine}>{label}</Text> : null}
       {lines.map((line, index) => (
         <Text
           key={index}

@@ -4,25 +4,13 @@
 import { useEffect, useRef } from 'react'
 import { BackHandler, Platform } from 'react-native'
 
-/** Higher levels sit on top; two layers of one level close newest first. */
-export const POD_LAYER = { screen: 0, search: 1, profile: 2, sheet: 3, popover: 4 } as const
-export type PodLayerLevel = (typeof POD_LAYER)[keyof typeof POD_LAYER]
+import { podTopLayer, type PodLayerLevel } from '../core/pod-overlay-order'
+export { POD_LAYER } from '../core/pod-overlay-order'
 
 type Layer = { level: number; dismiss: { current: (() => void) | null } }
 
 const layers: Layer[] = []
 let stopListening: (() => void) | null = null
-
-/** The layer a press closes: the highest level, the newest within it. */
-export function podTopLayer<T extends { level: number }>(all: readonly T[]): T | null {
-  let top: T | null = null
-  for (const layer of all) {
-    if (top === null || layer.level >= top.level) {
-      top = layer
-    }
-  }
-  return top
-}
 
 function dismissTop(): boolean {
   const top = podTopLayer(layers)

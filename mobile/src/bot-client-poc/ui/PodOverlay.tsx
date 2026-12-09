@@ -1,0 +1,89 @@
+import { useLayoutEffect, useRef, type ComponentProps, type ComponentRef } from 'react'
+import { AccessibilityInfo, Platform, View, type GestureResponderEvent } from 'react-native'
+
+type PodView = ComponentRef<typeof View>
+export type PodFocusTarget = PodView | HTMLElement | number | null
+
+export function podPressOrigin(event: GestureResponderEvent): PodFocusTarget {
+  return event.currentTarget
+}
+
+export function podWebElement(target: unknown): HTMLElement | null {
+  return typeof HTMLElement !== 'undefined' && target instanceof HTMLElement ? target : null
+}
+
+function focus(target: PodFocusTarget): void {
+  if (!target) {
+    return
+  }
+  if (Platform.OS === 'web') {
+    const element = podWebElement(target)
+    if (element?.isConnected && !element.closest('[inert]')) {
+      element.focus({ preventScroll: true })
+    }
+    return
+  }
+  if (typeof target === 'number') {
+    AccessibilityInfo.setAccessibilityFocus(target)
+  } else if ('measure' in target) {
+    target.focus()
+    AccessibilityInfo.sendAccessibilityEvent(target, 'focus')
+  }
+}
+
+let focusRequest = 0
+
+export function usePodOverlayFocus(
+  getFirst: () => PodFocusTarget,
+  origin: PodFocusTarget,
+  active = true
+): void {
+  const first = useRef(getFirst)
+  useLayoutEffect(() => {
+    first.current = getFirst
+  }, [getFirst])
+  useLayoutEffect(() => {
+    if (!active) {
+      return
+    }
+    const request = ++focusRequest
+    const frame = requestAnimationFrame(() => {
+      if (request === focusRequest) {
+        focus(first.current())
+      }
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      const restore = ++focusRequest
+      requestAnimationFrame(() => {
+        if (
+          restore === focusRequest &&
+          (Platform.OS !== 'web' || document.activeElement === document.body)
+        ) {
+          focus(origin)
+        }
+      })
+    }
+  }, [active, origin])
+}
+
+export function PodOverlayBackground({
+  covered,
+  ...props
+}: ComponentProps<typeof View> & { covered: boolean }) {
+  const ref = useRef<PodView>(null)
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web') {
+      podWebElement(ref.current)?.toggleAttribute('inert', covered)
+    }
+  }, [covered])
+  return (
+    <View
+      {...props}
+      ref={ref}
+      pointerEvents={covered ? 'none' : 'auto'}
+      accessibilityElementsHidden={covered}
+      importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
+    />
+  )
+}

@@ -1,6 +1,5 @@
 // What the open chat draws: its transcript with the bot's items waiting on the owner placed where
-// they were asked, and every card this phone answered shown as answered until the host agrees (or
-// stops listing it). A reply to an answer comes after its card, as the conversation happened.
+// they were asked, alongside local snapshots of cards the host has stopped listing.
 import type { PodItemAskMessage, PodMessage, PodPromptMessage } from './pod-chat-model'
 import { podValidTime } from './pod-time'
 

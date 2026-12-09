@@ -3,6 +3,7 @@
 // screen readers until the profile closes.
 import type { ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { PodOverlayBackground } from './PodOverlay'
 import { PodBotProfile, type PodBotProfileProps } from './PodBotProfile'
 
 export function PodChatArea({
@@ -16,14 +17,9 @@ export function PodChatArea({
   const covered = profile !== null
   return (
     <View style={styles.area}>
-      <View
-        style={styles.area}
-        pointerEvents={covered ? 'none' : 'auto'}
-        accessibilityElementsHidden={covered}
-        importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
-      >
+      <PodOverlayBackground covered={covered} style={styles.area}>
         {children}
-      </View>
+      </PodOverlayBackground>
       {profile ? <PodBotProfile {...profile} /> : null}
     </View>
   )

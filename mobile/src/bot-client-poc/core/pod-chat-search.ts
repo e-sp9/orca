@@ -2,7 +2,9 @@
 // when its words (a message's body, a card's heading) hold the query, whatever its letter case or
 // width. Hits are kept in the chat's own order, so "1 / 3" counts from the top and the arrows move
 // the way the chat scrolls.
-import { markdownPlainLine } from '../../../../src/shared/markdown/markdown-plain-line'
+import { podParseMarkdown } from './pod-markdown'
+import { podInlineSpans } from './pod-markdown-layout'
+import { podSpansText } from './pod-markdown-model'
 import type { PodAskQuestion, PodMessage } from './pod-chat-model'
 
 /** Letter case and width folded away: `Ｅ２Ｅ` finds `e2e`, `ｶﾅ` finds `カナ`. */
@@ -12,11 +14,14 @@ function fold(value: string): string {
 
 /** A bot's Markdown as the words it draws, line by line (`**` and link targets never match). */
 function plain(markdown: string): string {
-  return markdown.split('\n').map(markdownPlainLine).join('\n')
+  return podSpansText(podInlineSpans(podParseMarkdown(markdown)))
 }
 
 function headings(questions: readonly PodAskQuestion[]): string[] {
-  return questions.flatMap((question) => [question.header ?? '', plain(question.question)])
+  return questions.flatMap((question) => [
+    question.header ? plain(question.header) : '',
+    plain(question.question)
+  ])
 }
 
 /** The words a search reads in one row: a message's body, or a card's headings. */
@@ -36,7 +41,7 @@ export function podSearchableText(message: PodMessage): string {
         '\n'
       )
     case 'approval':
-      return [message.title, message.description ?? ''].join('\n')
+      return [plain(message.title), plain(message.description ?? '')].join('\n')
   }
 }
 

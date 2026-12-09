@@ -36,13 +36,24 @@ export function usePodToast(): { toast: string | null; showToast: (message: stri
   return { toast, showToast }
 }
 
-export function PodToast({ message, bottom }: { message: string | null; bottom: number }) {
+export function PodToast({
+  message,
+  bottom,
+  docked = false
+}: {
+  message: string | null
+  bottom: number
+  docked?: boolean
+}) {
   const theme = usePodTheme()
   if (!message) {
-    return null
+    return docked ? <View style={{ height: bottom + 12 }} /> : null
   }
   return (
-    <View pointerEvents="none" style={[styles.wrap, { bottom }]}>
+    <View
+      pointerEvents="none"
+      style={docked ? [styles.dock, { paddingBottom: bottom + 12 }] : [styles.wrap, { bottom }]}
+    >
       <View style={[styles.toast, { backgroundColor: theme.pillButton }]}>
         <Text
           accessibilityLiveRegion="polite"
@@ -56,6 +67,7 @@ export function PodToast({ message, bottom }: { message: string | null; bottom: 
 }
 
 const styles = StyleSheet.create({
+  dock: { alignItems: 'center', paddingTop: 4 },
   wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 50 },
   toast: { borderRadius: 999, paddingHorizontal: 18, paddingVertical: 11, maxWidth: '86%' },
   text: { fontSize: 13.5, fontWeight: '500', textAlign: 'center' }

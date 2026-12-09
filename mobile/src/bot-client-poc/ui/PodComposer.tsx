@@ -4,6 +4,7 @@
 // pictures wait inside the pill above it in one row that scrolls sideways, so many pictures never
 // cover the chat. A message that failed while a newer one was being written waits above the pill,
 // to send again, put back or drop.
+import type { GestureResponderEvent } from 'react-native'
 import { useEffect, useMemo, useState } from 'react'
 import {
   Image,
@@ -62,7 +63,7 @@ export function PodComposer(props: {
   onDraftText: (text: string) => void
   onRemoveImage: (id: string) => void
   onSend: () => void
-  onAttach: () => void
+  onAttach: (event: GestureResponderEvent) => void
   onFocus?: () => void
   onBlur?: () => void
   failed?: PodFailedSend | null

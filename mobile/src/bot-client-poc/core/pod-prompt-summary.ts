@@ -14,6 +14,7 @@ export type PodSettledStatus =
   | 'approved'
   | 'declined'
   | 'cancelled'
+  | 'ended-unknown'
   | 'stopped'
   | 'processed'
 
@@ -22,6 +23,7 @@ export const POD_SETTLED_LABEL: Readonly<Record<PodSettledStatus, string>> = {
   approved: '承認済み',
   declined: '差し戻し',
   cancelled: '取り消し',
+  'ended-unknown': '質問が終了しました（送信結果は不明）',
   stopped: '停止',
   processed: '処理済み'
 }
@@ -100,13 +102,14 @@ export function podSettledSummary(message: PodPromptMessage): PodSettledSummary 
   if (message.kind === 'approval') {
     return approvalSummary(message)
   }
-  const cancelled = message.state === 'cancelled'
+  const status =
+    message.state === 'cancelled' || message.state === 'ended-unknown' ? message.state : 'answered'
   return {
-    status: cancelled ? 'cancelled' : 'answered',
+    status,
     heading:
       message.kind === 'item-ask'
         ? { text: `#${message.itemNumber} ${message.itemTitle}`, markdown: false }
         : { text: message.questions[0]?.question ?? '', markdown: true },
-    lines: cancelled ? [] : askLines(message)
+    lines: status === 'answered' ? askLines(message) : []
   }
 }

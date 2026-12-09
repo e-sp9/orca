@@ -1,3 +1,4 @@
+import type { GestureResponderEvent } from 'react-native'
 // The talk list: the host and ＋ as two floating circles at the top (PodTalkListTop), the pinned
 // bots large, a compact list, and search at the bottom beside a quick switch to what waits on you
 // (PodTalkListDock). No title bar, no bottom tab bar: the canvas on a phone, a sidebar tone beside
@@ -15,7 +16,6 @@ import {
   podWorkingTotal,
   type PodListFilter
 } from '../core/pod-bot-list'
-import { podPreviewLine } from '../core/pod-bot-profile'
 import { PodBotGlyph } from './PodBotGlyph'
 import { PodBotsFailure, PodBotsStaleRow } from './PodBotsFailure'
 import { PodFade, podFadeStops } from './PodFade'
@@ -50,7 +50,8 @@ export type PodTalkListProps = {
   onOpenSearch: () => void
   onCloseSearch: () => void
   onNewThread: () => void
-  onOpenHost: () => void
+  onOpenHost: (event: GestureResponderEvent) => void
+  creatingThread: boolean
   onRefresh: () => void
   onRetry: () => void
 }
@@ -134,6 +135,7 @@ export function PodTalkList(props: PodTalkListProps) {
           host={props.host}
           onOpenHost={props.onOpenHost}
           onNewThread={props.onNewThread}
+          creatingThread={props.creatingThread}
         />
       )}
 
@@ -246,7 +248,7 @@ export function PodTalkList(props: PodTalkListProps) {
                 </View>
                 <View style={styles.rowLine}>
                   <Text numberOfLines={1} style={styles.rowPreview}>
-                    {podPreviewLine(bot.preview) ?? (bot.paused ? '一時停止中' : ' ')}
+                    {bot.preview ?? (bot.paused ? '一時停止中' : ' ')}
                   </Text>
                   {bot.needsYou > 0 ? <View style={styles.needsDot} /> : null}
                 </View>

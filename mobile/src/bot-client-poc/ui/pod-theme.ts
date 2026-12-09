@@ -49,6 +49,7 @@ export type PodTheme = {
   borderStrong: string
   /** Needs you: the one colour the chrome itself uses. */
   accent: string
+  statusAccent: string
   accentSoft: string
   onAccent: string
   online: string
@@ -114,6 +115,7 @@ export const POD_LIGHT: PodTheme = {
   border: '#EDEDED',
   borderStrong: '#E2E2E2',
   accent: '#E8650F',
+  statusAccent: '#A23E00',
   accentSoft: '#FDEFE5',
   onAccent: '#FFFFFF',
   online: '#16A34A',
@@ -139,7 +141,7 @@ export const POD_LIGHT: PodTheme = {
   group: '#FFFFFF',
   groupBorder: '#E4E4E4',
   groupLine: '#EDEDED',
-  switchOff: '#D6D6DA',
+  switchOff: '#85858A',
   switchKnob: '#FFFFFF',
   searchHit: 'rgba(245,166,35,0.20)'
 }
@@ -175,6 +177,7 @@ export const POD_DARK: PodTheme = {
   border: '#2A2A2E',
   borderStrong: '#3A3A3F',
   accent: '#FF8A3D',
+  statusAccent: '#FF8A3D',
   accentSoft: '#3B2414',
   onAccent: '#140A03',
   online: '#22C55E',

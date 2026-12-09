@@ -4,8 +4,19 @@
 // the seam between the list and the chat. A round ✕ and the title stay put at its top left, its
 // rows scroll when there are more than its height holds, and an optional footer stays under them.
 // A tap outside, Android's back or Esc closes it.
-import type { ReactNode } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { useRef, type ComponentRef, type ReactNode } from 'react'
+import {
+  type GestureResponderEvent,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View
+} from 'react-native'
+import { usePodOverlayFocus, type PodFocusTarget } from './PodOverlay'
+import { usePodKeyboardHeight } from './use-pod-keyboard'
 import { CloseIcon } from './PodIcons'
 import { POD_MIN_TAP_TARGET, POD_TWO_PANE_MIN_WIDTH, usePodTheme } from './pod-theme'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
@@ -17,6 +28,8 @@ export function PodSheet({
   full,
   footer,
   bottomInset = 0,
+  topInset = 0,
+  origin,
   testID
 }: {
   title: string
@@ -28,66 +41,91 @@ export function PodSheet({
   full?: boolean
   /** The home indicator / gesture bar: the sheet's last row stays above it. */
   bottomInset?: number
+  topInset?: number
+  origin: PodFocusTarget
   testID?: string
 }) {
   const theme = usePodTheme()
-  const { width } = useWindowDimensions()
+  const { width, height, fontScale } = useWindowDimensions()
+  const keyboard = usePodKeyboardHeight()
+  const lift = keyboard > 0 ? keyboard + (Platform.OS === 'android' ? bottomInset : 0) : 0
+  const safeBottom = lift > 0 ? 0 : bottomInset
+  const scrollFooter = height - topInset - lift < 340 * Math.max(1, fontScale)
+  const close = useRef<ComponentRef<typeof View>>(null)
+  usePodOverlayFocus(() => close.current, origin)
+  const footerView =
+    footer && !full ? (
+      <View style={[styles.footer, { borderTopColor: theme.border }]}>{footer}</View>
+    ) : null
   const centred = !full && width >= POD_TWO_PANE_MIN_WIDTH
   usePodDismiss(onClose, POD_LAYER.sheet)
   return (
-    <View
-      style={[StyleSheet.absoluteFill, styles.layer, centred && styles.layerCentred]}
-      testID={testID}
-    >
+    <View style={[StyleSheet.absoluteFill, styles.layer]} testID={testID}>
       <Pressable
-        accessibilityLabel="閉じる"
+        tabIndex={-1}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
         onPress={onClose}
         style={[StyleSheet.absoluteFill, { backgroundColor: theme.backdrop }]}
       />
       <View
+        pointerEvents="box-none"
         style={[
-          styles.sheet,
-          { backgroundColor: theme.surface, borderColor: theme.border },
-          full
-            ? [styles.full, { marginBottom: 14 + bottomInset }]
-            : centred
-              ? styles.centred
-              : [styles.bottom, { paddingBottom: 14 + bottomInset }]
+          StyleSheet.absoluteFill,
+          styles.position,
+          centred && styles.positionCentred,
+          { top: topInset, bottom: lift }
         ]}
       >
-        <View style={styles.titleRow}>
-          <Pressable
-            testID={testID ? `${testID}-close` : undefined}
-            accessibilityRole="button"
-            accessibilityLabel="閉じる"
-            hitSlop={6}
-            onPress={onClose}
-            style={[styles.close, { backgroundColor: theme.surfaceSoft }]}
-          >
-            <CloseIcon color={theme.ink} size={15} />
-          </Pressable>
-          <Text
-            numberOfLines={1}
-            accessibilityRole="header"
-            style={[styles.title, { color: theme.ink }]}
-          >
-            {title}
-          </Text>
+        <View
+          accessibilityRole={Platform.OS === 'web' ? 'dialog' : undefined}
+          aria-modal
+          accessibilityViewIsModal
+          accessibilityLabel={title}
+          style={[
+            styles.sheet,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+            full
+              ? [styles.full, { marginBottom: 14 + safeBottom }]
+              : centred
+                ? styles.centred
+                : [styles.bottom, { paddingBottom: 14 + safeBottom }]
+          ]}
+        >
+          <View style={styles.titleRow}>
+            <Pressable
+              ref={close}
+              testID={testID ? `${testID}-close` : undefined}
+              accessibilityRole="button"
+              accessibilityLabel="閉じる"
+              hitSlop={6}
+              onPress={onClose}
+              style={[styles.close, { backgroundColor: theme.surfaceSoft }]}
+            >
+              <CloseIcon color={theme.ink} size={15} />
+            </Pressable>
+            <Text
+              numberOfLines={1}
+              accessibilityRole="header"
+              style={[styles.title, { color: theme.ink }]}
+            >
+              {title}
+            </Text>
+          </View>
+          {full ? (
+            <View style={styles.fullBody}>{children}</View>
+          ) : (
+            <ScrollView
+              style={styles.scroll}
+              testID={testID ? `${testID}-scroll` : undefined}
+              keyboardShouldPersistTaps="handled"
+            >
+              {children}
+              {scrollFooter ? footerView : null}
+            </ScrollView>
+          )}
+          {scrollFooter ? null : footerView}
         </View>
-        {full ? (
-          <View style={styles.fullBody}>{children}</View>
-        ) : (
-          <ScrollView
-            style={styles.scroll}
-            testID={testID ? `${testID}-scroll` : undefined}
-            keyboardShouldPersistTaps="handled"
-          >
-            {children}
-          </ScrollView>
-        )}
-        {footer && !full ? (
-          <View style={[styles.footer, { borderTopColor: theme.border }]}>{footer}</View>
-        ) : null}
       </View>
     </View>
   )
@@ -103,6 +141,7 @@ export function PodSheetRow({
   stacked,
   current,
   onPress,
+  disabled,
   testID
 }: {
   /** A small icon in a round tile at the row's left. */
@@ -118,7 +157,8 @@ export function PodSheetRow({
   stacked?: boolean
   /** The row is what's open now. */
   current?: boolean
-  onPress?: () => void
+  onPress?: (event: GestureResponderEvent) => void
+  disabled?: boolean
   testID?: string
 }) {
   const theme = usePodTheme()
@@ -152,7 +192,7 @@ export function PodSheetRow({
           numberOfLines={1}
           style={[
             styles.rowTrailing,
-            { color: trailingAccent ? theme.accent : theme.ink3 },
+            { color: trailingAccent ? theme.statusAccent : theme.ink3 },
             trailingAccent && styles.rowTrailingAccent
           ]}
         >
@@ -186,6 +226,7 @@ export function PodSheetRow({
     <Pressable
       testID={testID}
       onPress={onPress}
+      disabled={disabled}
       accessibilityRole="button"
       accessibilityState={current ? { selected: true } : undefined}
       style={({ pressed }) => [
@@ -199,8 +240,9 @@ export function PodSheetRow({
 }
 
 const styles = StyleSheet.create({
-  layer: { zIndex: 40, justifyContent: 'flex-end', alignItems: 'center' },
-  layerCentred: { justifyContent: 'center', padding: 24 },
+  layer: { zIndex: 40 },
+  position: { justifyContent: 'flex-end', alignItems: 'center' },
+  positionCentred: { justifyContent: 'center', padding: 24 },
   sheet: {
     width: '100%',
     paddingHorizontal: 12,
@@ -261,7 +303,7 @@ const styles = StyleSheet.create({
   },
   rowStack: { flex: 1, minWidth: 0 },
   rowLine: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  rowControl: { alignSelf: 'flex-end', marginTop: 6 },
+  rowControl: { marginTop: 6 },
   rowBody: { flex: 1, minWidth: 0 },
   rowLabel: { fontSize: 15.5 },
   rowLabelCurrent: { fontWeight: '600' },

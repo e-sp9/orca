@@ -1,7 +1,7 @@
 // The open chat's search, as state: the words looked for, the rows holding them and which one is
 // shown. The hits are worked out on the phone from the rows on screen (core/pod-chat-search); a
 // new hit or a press on an arrow asks the pane to bring that row under the header.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PodMessage } from '../core/pod-chat-model'
 import {
   podChatSearchHits,
@@ -13,7 +13,7 @@ import {
 export function usePodChatSearch(
   messages: readonly PodMessage[],
   /** Scrolls the row into view. */
-  jumpTo: (id: string) => void
+  jumpTo: (id: string | null) => void
 ) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -28,13 +28,11 @@ export function usePodChatSearch(
   const currentId = index >= 0 ? (hits[index] ?? null) : null
 
   const jump = useRef(jumpTo)
-  useEffect(() => {
+  useLayoutEffect(() => {
     jump.current = jumpTo
   }, [jumpTo])
-  useEffect(() => {
-    if (currentId !== null) {
-      jump.current(currentId)
-    }
+  useLayoutEffect(() => {
+    jump.current(currentId)
   }, [currentId, jumps])
 
   const change = useCallback(

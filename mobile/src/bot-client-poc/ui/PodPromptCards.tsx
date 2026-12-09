@@ -1,3 +1,4 @@
+import type { GestureResponderEvent } from 'react-native'
 // The cards a bot asks through, inside the chat: A/B/C choices (one tap answers a single question),
 // the same card for a Bot item waiting on the owner, and an approval with its allow / send-back
 // decision. A waiting card is trimmed to its question and its choices: the field for typed words
@@ -39,7 +40,7 @@ export type PodPromptControls = {
 
 export type PodAskCardHandlers = PodPromptControls & {
   loadImage: PodImageLoader
-  onOpenImage: (uri: string, name: string) => void
+  onOpenImage: (uri: string, name: string, event: GestureResponderEvent) => void
 }
 
 function PromptAction({
