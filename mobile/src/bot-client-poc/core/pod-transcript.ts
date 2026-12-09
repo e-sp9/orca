@@ -187,21 +187,28 @@ function textAndVisuals(
       kept.push(line)
     }
   }
-  const body = kept.join('\n').trim()
-  const textRow: PodMessage[] =
-    body.length > 0
-      ? [
-          {
-            kind: 'text',
-            id: `${item.itemId}:${blockIndex}`,
-            role,
-            text: body,
-            at: item.observedAt,
-            streaming: false
-          }
-        ]
-      : []
-  return [...textRow, ...out]
+  const rawBody = kept.join('\n')
+  let body = rawBody.trim()
+  if (!body) {
+    return out
+  }
+  if (role === 'assistant') {
+    const markdown = rawBody.replace(/^(?:[^\S\r\n]*[\r\n])+/, '')
+    if (/^(?: {4}| *\t)/.test(markdown)) {
+      body = markdown.trimEnd()
+    }
+  }
+  return [
+    {
+      kind: 'text',
+      id: `${item.itemId}:${blockIndex}`,
+      role,
+      text: body,
+      at: item.observedAt,
+      streaming: false
+    },
+    ...out
+  ]
 }
 
 function orderedItems(

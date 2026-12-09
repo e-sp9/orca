@@ -105,6 +105,37 @@ describe('reducePodTranscript', () => {
     expect(view.messages[0]).toMatchObject({ text: 'new' })
   })
 
+  it.each([
+    ['four spaces', '    const first = 1;\n    const second = 2;', ''],
+    ['tabs', '\tconst first = 1;\n\tconst second = 2;', ''],
+    ['blank lines before code', '    const first = 1;\n    const second = 2;', '\n \t\r\n']
+  ])('keeps the opening code indent with %s', (_case, code, prefix) => {
+    const view = podTranscriptView(
+      run(snapshot([item('r', 1, say('assistant', `${prefix}${code} \t\r\n\n`))]))
+    )
+
+    expect(view.messages).toMatchObject([{ kind: 'text', role: 'assistant', text: code }])
+  })
+
+  it('trims prose and user text and omits empty bubbles around document cards', () => {
+    const view = podTranscriptView(
+      run(
+        snapshot([
+          item('u', 1, say('user', '\n    continue \t\n')),
+          item('p', 2, say('assistant', '\n  Done. \t\n')),
+          item('e', 3, say('assistant', ' \n\t\r\n')),
+          item('v', 4, say('assistant', '\n::orca-visual{file="cost.html" title="Cost"}\n \t'))
+        ])
+      )
+    )
+
+    expect(view.messages).toMatchObject([
+      { kind: 'text', role: 'user', text: 'continue' },
+      { kind: 'text', role: 'assistant', text: 'Done.' },
+      { kind: 'visual', file: 'cost.html', title: 'Cost' }
+    ])
+  })
+
   it('lifts ::orca-visual lines out of a reply into document cards', () => {
     const view = podTranscriptView(
       run(
