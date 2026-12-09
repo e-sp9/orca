@@ -4,8 +4,12 @@
 // then takes white or near-black, whichever stands out more on that fill (dark on amber, white on
 // blue).
 
-/** Below this contrast ratio against the canvas, a glyph flips to the canvas's ink. */
-export const POD_GLYPH_MIN_CONTRAST = 2
+/**
+ * Below this contrast ratio against the canvas, a glyph flips to the canvas's ink. Low enough that
+ * only a colour lost in the canvas flips (black in Dark, near-white in Light): a bright amber stays
+ * amber on a white canvas, a grey sidebar and a selected row alike.
+ */
+export const POD_GLYPH_MIN_CONTRAST = 1.4
 
 const LIGHT_INK = '#EDEDEA'
 const DARK_INK = '#161616'

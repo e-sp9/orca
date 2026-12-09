@@ -1,10 +1,11 @@
 // Original geometric bot symbols: a coloured shape with one small abstract mark inside (a ring, a
 // nested diamond or triangle, a plus, two level bars, a chevron, a slash, a dot, a dash). No mark is
 // a pair of dots or anything else that reads as a face, so no glyph looks like a character or mascot.
-import { Text, View } from 'react-native'
+import { View } from 'react-native'
 import Svg, { Circle, Path, Rect } from 'react-native-svg'
 import type { PodGlyph } from '../core/pod-chat-model'
 import { podGlyphColors } from '../core/pod-glyph-contrast'
+import { StarIcon } from './PodIcons'
 import { usePodTheme } from './pod-theme'
 
 const STROKE = 2.8
@@ -110,56 +111,57 @@ function Shape({ glyph, fill, mark }: { glyph: PodGlyph; fill: string; mark: str
 export function PodBotGlyph({
   glyph,
   size,
-  badge,
+  starred,
   working,
   ringColor
 }: {
   glyph: PodGlyph
   size: number
-  /** Needs you count on the glyph's corner. */
-  badge?: number
+  /** A quiet star on the glyph's lower corner: the person pinned this bot. */
+  starred?: boolean
   working?: boolean
-  /** The colour right behind the glyph: its badge rings cut out of it, and a glyph too close to
+  /** The colour right behind the glyph: its marks ring themselves in it, and a glyph too close to
    *  it (black in Dark) flips to the canvas's ink. */
   ringColor: string
 }) {
   const theme = usePodTheme()
   const { fill, mark } = podGlyphColors(glyph.color, ringColor)
-  const badgeSize = size >= 48 ? 19 : 17
+  const star = Math.round(Math.min(26, Math.max(18, size * 0.28)))
+  const dot = size >= 60 ? 14 : 12
   return (
     <View style={{ width: size, height: size }}>
       <Svg width={size} height={size} viewBox="0 0 40 40">
         <Shape glyph={glyph} fill={fill} mark={mark} />
       </Svg>
-      {badge !== undefined && badge > 0 ? (
+      {starred ? (
         <View
           style={{
             position: 'absolute',
-            top: -3,
-            right: -5,
-            minWidth: badgeSize,
-            height: badgeSize,
-            borderRadius: badgeSize / 2,
-            paddingHorizontal: 4,
-            backgroundColor: theme.accent,
+            right: -2,
+            bottom: -2,
+            width: star,
+            height: star,
+            borderRadius: star / 2,
+            backgroundColor: theme.star,
             borderWidth: 2,
             borderColor: ringColor,
             alignItems: 'center',
             justifyContent: 'center'
           }}
         >
-          <BadgeText count={badge} color={theme.onAccent} />
+          <StarIcon color="#FFFFFF" size={Math.round(star * 0.5)} />
         </View>
       ) : null}
       {working ? (
+        // The star keeps the lower corner; a starred bot at work shows its dot on the upper one.
         <View
           style={{
             position: 'absolute',
-            bottom: 0,
             right: 0,
-            width: 12,
-            height: 12,
-            borderRadius: 6,
+            ...(starred ? { top: 0 } : { bottom: 0 }),
+            width: dot,
+            height: dot,
+            borderRadius: dot / 2,
             backgroundColor: theme.online,
             borderWidth: 2,
             borderColor: ringColor
@@ -167,16 +169,5 @@ export function PodBotGlyph({
         />
       ) : null}
     </View>
-  )
-}
-
-function BadgeText({ count, color }: { count: number; color: string }) {
-  return (
-    <Text
-      allowFontScaling={false}
-      style={{ color, fontSize: 10, fontWeight: '700', lineHeight: 13, includeFontPadding: false }}
-    >
-      {count > 99 ? '99+' : String(count)}
-    </Text>
   )
 }

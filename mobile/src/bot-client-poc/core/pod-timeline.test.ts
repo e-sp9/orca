@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { POD_GLYPH_PALETTE } from './pod-bot-list'
 import type { PodMessage } from './pod-chat-model'
 import {
   podContrastRatio,
@@ -110,9 +111,12 @@ describe('podGlyphColors', () => {
 
   it('flips a black glyph on the dark canvas and keeps coloured ones as they are', () => {
     expect(podGlyphColors('#141414', '#0B0B0C')).toEqual({ fill: '#EDEDEA', mark: '#141414' })
+    // The Dark canvas is the glyph's own black: it flips there too.
+    expect(podGlyphColors('#141414', '#141414')).toEqual({ fill: '#EDEDEA', mark: '#141414' })
     expect(podGlyphColors('#141414', '#FFFFFF')).toEqual({ fill: '#141414', mark: '#FFFFFF' })
     for (const color of ['#c97a2b', '#1f7aec', '#16a34a', '#7c3aed', '#52525b', '#4f46e5']) {
       expect(podGlyphColors(color, '#0B0B0C').fill).toBe(color)
+      expect(podGlyphColors(color, '#141414').fill).toBe(color)
       expect(podGlyphColors(color, '#FFFFFF').fill).toBe(color)
     }
   })
@@ -138,9 +142,9 @@ describe('podGlyphColors', () => {
   })
 
   it('always picks the mark with the higher contrast on its fill (never under 4.2:1)', () => {
-    const palette = ['#141414', '#c97a2b', '#1f7aec', '#16a34a', '#7c3aed', '#0d9488']
-    for (const color of [...palette, '#e11d48', '#059669', '#4f46e5', '#ea580c', '#52525b']) {
-      for (const canvas of ['#FFFFFF', '#0B0B0C']) {
+    const hostColors = ['#141414', '#c97a2b', '#1f7aec', '#16a34a', '#7c3aed', '#0d9488']
+    for (const color of [...POD_GLYPH_PALETTE, ...hostColors, '#e11d48', '#4f46e5', '#52525b']) {
+      for (const canvas of ['#FFFFFF', '#141414']) {
         const { fill, mark } = podGlyphColors(color, canvas)
         const other = mark === POD_GLYPH_MARK_LIGHT ? POD_GLYPH_MARK_DARK : POD_GLYPH_MARK_LIGHT
         expect(podContrastRatio(mark, fill)!).toBeGreaterThanOrEqual(podContrastRatio(other, fill)!)

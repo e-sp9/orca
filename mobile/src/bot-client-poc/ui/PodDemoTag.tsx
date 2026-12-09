@@ -1,5 +1,5 @@
-// A small "DEMO" tag that stays on screen (list footer, chat header) while PodChat runs on the
-// in-memory host, so mock chats are never taken for a paired desktop's.
+// A small "DEMO" tag that stays on screen (the list's top, the chat's header) while PodChat runs
+// on the in-memory host, so mock chats are never taken for a paired desktop's.
 import { StyleSheet, Text, View } from 'react-native'
 import { podFloatShadow, usePodTheme } from './pod-theme'
 

@@ -1,5 +1,5 @@
-// What a chat draws: a quiet time line where a day starts or after a pause, grey bot bubbles on the
-// left and ink bubbles on the right (close together within a run, apart where the turn passes), and
+// What a chat draws: a quiet time line where a day starts or after a pause, bot bubbles on the left
+// and your own on the right (close together within a run, apart where the turn passes), and
 // the cards the bot asks through (A/B/C choices, an approval draft, an HTML document) right inside
 // the conversation.
 import { useMemo } from 'react'
@@ -126,21 +126,6 @@ function BotTextBubble({ message }: { message: PodTextMessage }) {
       testID={`pod-msg-${message.id}`}
     >
       <PodMarkdown text={message.text} blocks={blocks} streaming={message.streaming} selectable />
-    </View>
-  )
-}
-
-export function PodTypingBubble() {
-  const styles = usePodMessageStyles()
-  return (
-    <View
-      style={[styles.botBubble, styles.typing]}
-      testID="pod-typing"
-      accessibilityLabel="返信を書いています"
-    >
-      <View style={styles.typingDot} />
-      <View style={styles.typingDot} />
-      <View style={styles.typingDot} />
     </View>
   )
 }

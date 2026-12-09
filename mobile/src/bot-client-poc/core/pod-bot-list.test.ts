@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import type { PodBot, PodThread } from './pod-chat-model'
+import { POD_GLYPH_MIN_CONTRAST, podContrastRatio, podGlyphColors } from './pod-glyph-contrast'
 import {
+  POD_GLYPH_PALETTE,
   POD_PINNED_MAX,
   orderPodThreads,
   podGlyphAssignments,
   podGlyphFor,
   podListedBots,
+  podNeedsYouElsewhere,
   podNeedsYouTotal,
   podPinnedBots,
   podRelativeTime,
+  podWorkingTotal,
   togglePodPin
 } from './pod-bot-list'
 
@@ -38,6 +42,71 @@ describe('podNeedsYouTotal', () => {
         bot('c', { needsYou: 1.7 })
       ])
     ).toBe(3)
+  })
+})
+
+describe('podWorkingTotal', () => {
+  it('counts the bots with a chat replying', () => {
+    expect(
+      podWorkingTotal([bot('a', { working: true }), bot('b'), bot('c', { working: true })])
+    ).toBe(2)
+    expect(podWorkingTotal([])).toBe(0)
+  })
+})
+
+describe('podNeedsYouElsewhere', () => {
+  const bots = [bot('open', { needsYou: 2 }), bot('b', { needsYou: 1 }), bot('c', { needsYou: 3 })]
+  const thread = (chatId: string, extra: Partial<PodThread> = {}): PodThread => ({
+    chatId,
+    itemsChatId: chatId,
+    title: chatId,
+    home: false,
+    live: 'idle',
+    lastActiveAt: 0,
+    preview: null,
+    closed: false,
+    ...extra
+  })
+
+  it('leaves the open bot’s own count out', () => {
+    expect(podNeedsYouElsewhere(bots, 'open')).toBe(4)
+    expect(podNeedsYouElsewhere(bots, null)).toBe(6)
+    expect(podNeedsYouElsewhere([bot('open', { needsYou: 2 })], 'open')).toBe(0)
+  })
+
+  it('adds the open bot’s other chats that wait, but not the open chat or a closed one', () => {
+    const threads = [
+      thread('open:home', { live: 'needs-you' }),
+      thread('open:t2', { live: 'needs-you' }),
+      thread('open:t3', { live: 'replying' }),
+      thread('open:t4', { live: 'needs-you', closed: true })
+    ]
+    expect(podNeedsYouElsewhere(bots, 'open', threads, 'open:home')).toBe(5)
+    expect(podNeedsYouElsewhere(bots, 'open', threads, 'open:t3')).toBe(6)
+  })
+})
+
+describe('POD_GLYPH_PALETTE', () => {
+  it('stands off every surface a glyph sits on, so no palette glyph flips to ink', () => {
+    expect(new Set(POD_GLYPH_PALETTE).size).toBe(POD_GLYPH_PALETTE.length)
+    // Canvas, sidebar, selected row and floating pill, in Light and in Dark.
+    const surfaces = ['#FFFFFF', '#F7F7F7', '#EAEAEA', '#141414', '#0F0F10', '#2A2A2E', '#202022']
+    for (const color of POD_GLYPH_PALETTE) {
+      expect(color).toMatch(/^#[0-9A-F]{6}$/)
+      for (const surface of surfaces) {
+        expect(podContrastRatio(color, surface)!).toBeGreaterThanOrEqual(POD_GLYPH_MIN_CONTRAST)
+        expect(podGlyphColors(color, surface).fill).toBe(color)
+      }
+      // On the two plain canvases every colour is well clear of the flip.
+      expect(podContrastRatio(color, '#FFFFFF')!).toBeGreaterThanOrEqual(2)
+      expect(podContrastRatio(color, '#141414')!).toBeGreaterThanOrEqual(2)
+    }
+  })
+
+  it('still flips a colour lost in its canvas', () => {
+    expect(podGlyphColors('#141414', '#2A2A2E').fill).not.toBe('#141414')
+    expect(podGlyphColors('#1C1C1E', '#141414').fill).not.toBe('#1C1C1E')
+    expect(podGlyphColors('#F4F4F4', '#EAEAEA').fill).not.toBe('#F4F4F4')
   })
 })
 
@@ -104,6 +173,30 @@ describe('podListedBots', () => {
     expect(
       podListedBots(bots, { filter: 'all', query: 'release', pinned }).map((each) => each.id)
     ).toEqual(['busy'])
+  })
+
+  it('shows only the bots at work under 実行中, pinned included, newest first', () => {
+    const working = [
+      bot('pinned', { lastActiveAt: 50, working: true }),
+      bot('idle', { lastActiveAt: 40 }),
+      bot('busy', { lastActiveAt: 60, working: true })
+    ]
+    expect(
+      podListedBots(working, { filter: 'working', query: '', pinned: [working[0]!] }).map(
+        (each) => each.id
+      )
+    ).toEqual(['busy', 'pinned'])
+    expect(
+      podListedBots(working, { filter: 'working', query: 'idle', pinned: [] }).map(
+        (each) => each.id
+      )
+    ).toEqual([])
+  })
+
+  it('lists every bot, pinned included, on the search screen before a word is typed', () => {
+    expect(
+      podListedBots(bots, { filter: 'all', query: '', pinned, flat: true }).map((each) => each.id)
+    ).toEqual(['pinned', 'quiet', 'busy'])
   })
 })
 

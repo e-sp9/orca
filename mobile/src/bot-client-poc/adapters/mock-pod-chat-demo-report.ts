@@ -78,7 +78,7 @@ export function demoReportBot(now: number): MockBot {
       paused: false,
       preview: said,
       lastActiveAt: at(8),
-      avatarColor: '#3f6212',
+      avatarColor: '#F2A100',
       workspaceId: 'ws-report',
       createdAt: null
     },

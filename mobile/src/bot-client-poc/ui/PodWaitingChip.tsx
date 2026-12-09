@@ -1,24 +1,20 @@
-// A small floating chip under the chat's header, "↑ 要確認 2", while cards waiting on the owner are
-// scrolled up out of sight. A tap takes the chat back to the nearest one.
+// A small chip in the composer's dock, "↑ 要確認 2", while cards waiting on the owner are scrolled up
+// out of sight. It has a row of its own above the input, on the canvas, so it never lies over a
+// message. A tap takes the chat back to the nearest waiting card.
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { ArrowUpIcon } from './PodIcons'
-import { podFloatShadow, usePodTheme } from './pod-theme'
+import { usePodTheme } from './pod-theme'
 
-export function PodWaitingChip({
-  count,
-  top,
-  onPress
-}: {
-  count: number
-  top: number
-  onPress: () => void
-}) {
+/** The chip's row in the dock, for the chat's layout. */
+export const POD_WAITING_CHIP_ROW = 36
+
+export function PodWaitingChip({ count, onPress }: { count: number; onPress: () => void }) {
   const theme = usePodTheme()
   if (count <= 0) {
     return null
   }
   return (
-    <View pointerEvents="box-none" style={[styles.wrap, { top }]}>
+    <View style={styles.row}>
       <Pressable
         testID="pod-jump-waiting"
         accessibilityRole="button"
@@ -27,11 +23,13 @@ export function PodWaitingChip({
         onPress={onPress}
         style={({ pressed }) => [
           styles.chip,
-          podFloatShadow(theme),
-          pressed && { backgroundColor: theme.surfaceSoft }
+          {
+            backgroundColor: pressed ? theme.surfaceHover : theme.surfaceSoft,
+            borderColor: theme.floatingBorder
+          }
         ]}
       >
-        <ArrowUpIcon color={theme.ink2} size={13} />
+        <ArrowUpIcon color={theme.ink2} size={12} />
         <View style={[styles.dot, { backgroundColor: theme.accent }]} />
         <Text style={[styles.text, { color: theme.ink }]}>要確認 {count}</Text>
       </Pressable>
@@ -40,15 +38,16 @@ export function PodWaitingChip({
 }
 
 const styles = StyleSheet.create({
-  wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 5 },
+  row: { height: POD_WAITING_CHIP_ROW, flexDirection: 'row', alignItems: 'center' },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    height: 32,
-    paddingLeft: 11,
-    paddingRight: 13,
-    borderRadius: 16
+    height: 28,
+    paddingLeft: 10,
+    paddingRight: 12,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth * 2
   },
   dot: { width: 6, height: 6, borderRadius: 3 },
   text: { fontSize: 12.5, fontWeight: '600' }

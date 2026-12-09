@@ -1,7 +1,8 @@
-// One conversation: a floating back circle and bot pill (tap to switch chats) over the messages, and
-// the composer at the bottom. Messages fade out under both instead of colliding with them, and the
-// composer rides up with the soft keyboard. Cards waiting on the owner stay where they were asked; a
-// chip under the header leads back to any that scrolled out of sight.
+// One conversation: the floating header (PodChatHeader) over the messages, and the composer at the
+// bottom. Messages dim away under both instead of colliding with them, and the composer rides up
+// with the soft keyboard. Cards waiting in this chat stay where they were asked; a chip in the
+// composer's dock leads back to any that scrolled out of sight, and a small round button brings a
+// chat scrolled well up back to its newest row.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Platform,
@@ -21,6 +22,7 @@ import type {
   PodThread,
   PodTranscript
 } from '../core/pod-chat-model'
+import { podShowsJumpToLatest } from '../core/pod-chat-scroll'
 import { podTimeline } from '../core/pod-timeline'
 import {
   podJumpOffset,
@@ -29,20 +31,23 @@ import {
   type PodRowBox
 } from '../core/pod-waiting-jump'
 import { PodBotGlyph } from './PodBotGlyph'
-import { PodDemoTag } from './PodDemoTag'
-import { PodFade } from './PodFade'
+import { POD_CHAT_HEADER_ROW, PodChatHeader } from './PodChatHeader'
+import { PodFade, podFadeStops, type PodFadeStop } from './PodFade'
 import { PodComposer, type PodFailedSend } from './PodComposer'
-import { BackIcon, ChevronDownIcon, MoreIcon } from './PodIcons'
-import { PodTimelineView, PodTypingBubble, type PodMessageHandlers } from './PodMessageViews'
+import { ChevronDownIcon } from './PodIcons'
+import { PodTimelineView, type PodMessageHandlers } from './PodMessageViews'
 import {
   POD_CHAT_MAX_WIDTH,
-  POD_TOUCH,
+  PodThemeContext,
+  podChatTheme,
   podFloatShadow,
   usePodTheme,
   type PodTheme
 } from './pod-theme'
+import { usePodChatFollow } from './use-pod-chat-follow'
 import { usePodKeyboardHeight } from './use-pod-keyboard'
-import { PodWaitingChip } from './PodWaitingChip'
+import { POD_WAITING_CHIP_ROW, PodWaitingChip } from './PodWaitingChip'
+import { PodWorking } from './PodWorking'
 
 export type PodChatPaneProps = {
   bot: PodBot | null
@@ -50,7 +55,10 @@ export type PodChatPaneProps = {
   thread: PodThread | null
   transcript: PodTranscript | null
   error: string | null
-  wide: boolean
+  /** Beside the list (two panes): the lead pill shows or hides the list instead of going back. */
+  sidebar: { open: boolean; onToggle: () => void } | null
+  /** What waits on the person outside this chat; the lead pill carries the count. */
+  needsElsewhere: number
   now: number
   topInset: number
   bottomInset: number
@@ -65,34 +73,62 @@ export type PodChatPaneProps = {
   onRemoveImage: (id: string) => void
   onSend: () => void
   onAttach: () => void
-  onMic: () => void
   onBack: () => void
   onOpenThreads: () => void
   onOpenMenu: () => void
   handlers: PodMessageHandlers
 }
 
-const HEADER_ROW = POD_TOUCH
-/** Within this distance of the end, new rows keep the chat pinned to the bottom. */
-const STICK_TO_END = 120
+const HEADER_ROW = POD_CHAT_HEADER_ROW
+/** How far past the header its fade runs before the canvas is clear. */
+const HEADER_FADE = 34
+const DOCK_FADE = 44
+/** The room between the chat and the dock's first row. */
+const DOCK_TOP = 8
 
 export function PodChatPane(props: PodChatPaneProps) {
   const theme = usePodTheme()
+  const glyph = props.bot ? props.glyphOf(props.bot) : null
+  // The open bot lends its colour to this chat's send arrow and, in Dark, to your own bubbles.
+  const chatTheme = useMemo(
+    () => (glyph ? podChatTheme(theme, glyph.color) : theme),
+    [theme, glyph?.color]
+  )
+  if (!props.bot || !glyph) {
+    return (
+      <View style={[paneStyles.empty, { backgroundColor: theme.bg }]}>
+        <Text style={{ color: theme.ink3, fontSize: 14 }}>Bot を選ぶと会話が開きます</Text>
+      </View>
+    )
+  }
+  return (
+    <PodThemeContext.Provider value={chatTheme}>
+      <ChatPane {...props} bot={props.bot} glyph={glyph} />
+    </PodThemeContext.Provider>
+  )
+}
+
+const paneStyles = StyleSheet.create({
+  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }
+})
+
+function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
+  const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
   const scroll = useRef<ScrollViewInstance | null>(null)
-  const nearEnd = useRef(true)
   const keyboard = usePodKeyboardHeight()
   const composerFocused = useRef(false)
-  const [dockHeight, setDockHeight] = useState(72)
+  const [composerHeight, setComposerHeight] = useState(54)
+  const [awayFromLatest, setAwayFromLatest] = useState(false)
   const messages = useMemo(() => props.transcript?.messages ?? [], [props.transcript])
   const entries = useMemo(() => podTimeline(messages, props.now), [messages, props.now])
   const waiting = useMemo(() => podWaitingIds(messages), [messages])
   const last = messages.at(-1)
-  const showTyping =
-    props.transcript?.replying === true && !(last?.kind === 'text' && last.streaming)
+  const working = props.transcript?.replying === true && !(last?.kind === 'text' && last.streaming)
   const headerTop = props.topInset + 8
+  const headerBottom = headerTop + HEADER_ROW
   // Content under the header and its fade can't be read: a card counts as seen below this line.
-  const coveredTop = headerTop + HEADER_ROW + 10
+  const coveredTop = headerBottom + 10
 
   const boxes = useRef(new Map<string, PodRowBox>())
   const scrollY = useRef(0)
@@ -107,6 +143,16 @@ export function PodChatPane(props: PodChatPaneProps) {
   }, [waiting, coveredTop])
   useEffect(measureAbove, [measureAbove])
 
+  // The dock: the waiting chip's row (when cards wait out of sight), the composer, and the room
+  // under it. Android (edge to edge) reports the keyboard without the navigation bar strip under
+  // it; iOS counts the home indicator in. Its height is worked out here rather than measured, so
+  // the chat's padding and fade move in the same pass as the chip.
+  const chipShown = above.length > 0
+  const keyboardLift =
+    keyboard > 0 ? keyboard + (Platform.OS === 'android' ? props.bottomInset : 0) : 0
+  const dockBottom = keyboardLift > 0 ? keyboardLift + 8 : props.bottomInset + 10
+  const dockHeight = DOCK_TOP + (chipShown ? POD_WAITING_CHIP_ROW : 0) + composerHeight + dockBottom
+
   // Keep the composer in view when its keyboard opens without scrolling away from card inputs.
   useEffect(() => {
     if (keyboard > 0 && composerFocused.current) {
@@ -114,36 +160,60 @@ export function PodChatPane(props: PodChatPaneProps) {
     }
   }, [keyboard])
 
+  // A chat at its newest row stays there as rows arrive, cards grow or the dock grows taller.
+  const follow = usePodChatFollow({ scroll, offsetY: scrollY, onMoved: measureAbove })
+  const { followEnd } = follow
+  const dockWas = useRef(dockHeight)
+  useEffect(() => {
+    if (dockHeight > dockWas.current) {
+      followEnd()
+    }
+    dockWas.current = dockHeight
+  }, [followEnd, dockHeight])
+
+  // Solid behind the status bar, most of the way behind the header's pills, then clear.
+  const topStops = useMemo<PodFadeStop[]>(
+    () => [
+      { at: 0, opacity: 1 },
+      { at: props.topInset + 4, opacity: 1 },
+      { at: headerTop + HEADER_ROW / 2, opacity: 0.94 },
+      { at: headerBottom, opacity: 0.74 },
+      { at: headerBottom + HEADER_FADE * 0.36, opacity: 0.36 },
+      { at: headerBottom + HEADER_FADE * 0.7, opacity: 0.1 },
+      { at: headerBottom + HEADER_FADE, opacity: 0 }
+    ],
+    [props.topInset, headerTop, headerBottom]
+  )
+  // The waiting chip has a row of its own in the dock: the canvas stays solid behind it.
+  const bottomStops = useMemo(
+    () => podFadeStops(chipShown ? dockHeight : dockHeight - 26, DOCK_FADE),
+    [chipShown, dockHeight]
+  )
+
   const jumpToWaiting = () => {
     const box = above[0] ? boxes.current.get(above[0]) : undefined
     if (box) {
-      nearEnd.current = false
+      follow.leave()
       scroll.current?.scrollTo({ y: podJumpOffset(box, coveredTop), animated: true })
     }
   }
-
-  if (!props.bot) {
-    return (
-      <View style={[styles.pane, styles.empty]}>
-        <Text style={styles.emptyText}>Bot を選ぶと会話が開きます</Text>
-      </View>
-    )
+  // The chat follows again once the scroll arrives near the end.
+  const jumpToLatest = () => {
+    setAwayFromLatest(false)
+    scroll.current?.scrollToEnd({ animated: true })
   }
 
-  // Android (edge to edge) reports the keyboard without the navigation bar strip under it; iOS
-  // counts the home indicator in.
-  const keyboardLift =
-    keyboard > 0 ? keyboard + (Platform.OS === 'android' ? props.bottomInset : 0) : 0
-  const dockBottom = keyboardLift > 0 ? keyboardLift + 8 : props.bottomInset + 10
-  const homeThread = props.thread?.home ?? true
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
-    nearEnd.current =
-      contentSize.height - (contentOffset.y + layoutMeasurement.height) < STICK_TO_END
-    scrollY.current = contentOffset.y
+    const metrics = {
+      offsetY: contentOffset.y,
+      viewportHeight: layoutMeasurement.height,
+      contentHeight: contentSize.height
+    }
+    const following = follow.onScroll(metrics)
+    setAwayFromLatest(!following && podShowsJumpToLatest(metrics))
     measureAbove()
   }
-
   return (
     <View style={styles.pane} testID="pod-chat-pane">
       <ScrollView
@@ -151,14 +221,20 @@ export function PodChatPane(props: PodChatPaneProps) {
         style={styles.messages}
         contentContainerStyle={[
           styles.messagesContent,
-          { paddingTop: headerTop + HEADER_ROW + 18, paddingBottom: dockHeight + 14 }
+          { paddingTop: headerBottom + 26, paddingBottom: dockHeight + 22 }
         ]}
         onScroll={onScroll}
         scrollEventThrottle={64}
-        onContentSizeChange={() => {
-          if (nearEnd.current) {
-            scroll.current?.scrollToEnd({ animated: false })
-          }
+        {...follow.scrollProps}
+        // A drag's and a glide's last scroll event can be dropped by the throttle: where they end
+        // is taken from their own events.
+        onScrollEndDrag={(event) => {
+          onScroll(event)
+          follow.scrollProps.onScrollEndDrag()
+        }}
+        onMomentumScrollEnd={(event) => {
+          onScroll(event)
+          follow.scrollProps.onMomentumScrollEnd()
         }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -169,7 +245,7 @@ export function PodChatPane(props: PodChatPaneProps) {
         ) : null}
         {props.transcript && messages.length === 0 ? (
           <View style={styles.hello} testID="pod-chat-empty">
-            <PodBotGlyph glyph={props.glyphOf(props.bot)} size={56} ringColor={theme.bg} />
+            <PodBotGlyph glyph={props.glyph} size={64} ringColor={theme.bg} />
             <Text numberOfLines={2} style={styles.helloName}>
               {props.bot.name}
             </Text>
@@ -184,95 +260,70 @@ export function PodChatPane(props: PodChatPaneProps) {
             measureAbove()
           }}
         />
-        {showTyping ? (
-          <View style={styles.typingGap}>
-            <PodTypingBubble />
+        {working ? (
+          <View style={styles.workingGap}>
+            <PodWorking glyph={props.glyph} />
           </View>
         ) : null}
       </ScrollView>
 
-      <PodFade color={theme.bg} edge="top" solid={headerTop + HEADER_ROW + 2} fade={16} />
-      <PodWaitingChip
-        count={above.length}
-        top={headerTop + HEADER_ROW + 10}
-        onPress={jumpToWaiting}
+      <PodFade id="pod-fade-chat-top" color={theme.bg} edge="top" stops={topStops} />
+      <PodChatHeader
+        top={headerTop}
+        bot={props.bot}
+        glyph={props.glyph}
+        thread={props.thread}
+        sidebar={props.sidebar}
+        needsElsewhere={props.needsElsewhere}
+        demo={props.demo}
+        onBack={props.onBack}
+        onOpenThreads={props.onOpenThreads}
+        onOpenMenu={props.onOpenMenu}
       />
-      <View style={[styles.header, { top: headerTop }]} pointerEvents="box-none">
-        <View style={styles.headerLeft} pointerEvents="box-none">
-          {props.wide ? null : (
-            <Pressable
-              testID="pod-back"
-              accessibilityRole="button"
-              accessibilityLabel="一覧に戻る"
-              onPress={props.onBack}
-              style={[styles.circle, podFloatShadow(theme)]}
-            >
-              <BackIcon color={theme.ink} />
-            </Pressable>
-          )}
-          <Pressable
-            testID="pod-bot-pill"
-            accessibilityRole="button"
-            accessibilityLabel={`${props.bot.name} のチャットを切り替える`}
-            onPress={props.onOpenThreads}
-            style={[styles.botPill, podFloatShadow(theme)]}
-          >
-            <PodBotGlyph glyph={props.glyphOf(props.bot)} size={28} ringColor={theme.floating} />
-            <View style={styles.botPillText}>
-              <Text numberOfLines={1} style={styles.botPillName}>
-                {props.bot.name}
-              </Text>
-              {homeThread ? null : (
-                <Text numberOfLines={1} style={styles.botPillThread}>
-                  {props.thread?.title}
-                </Text>
-              )}
-            </View>
-            <View style={styles.chevron}>
-              <ChevronDownIcon color={theme.ink3} />
-            </View>
-          </Pressable>
-        </View>
-        <View style={styles.headerRight} pointerEvents="box-none">
-          {props.demo ? <PodDemoTag floating /> : null}
-          <Pressable
-            testID="pod-chat-menu"
-            accessibilityRole="button"
-            accessibilityLabel="メニュー"
-            onPress={props.onOpenMenu}
-            style={[styles.circle, podFloatShadow(theme)]}
-          >
-            <MoreIcon color={theme.ink} />
-          </Pressable>
-        </View>
-      </View>
 
-      <PodFade color={theme.bg} edge="bottom" solid={dockHeight - 8} fade={22} />
-      <View
-        style={[styles.dock, { paddingBottom: dockBottom }]}
-        onLayout={(event) => setDockHeight(event.nativeEvent.layout.height)}
-      >
-        <PodComposer
-          botName={props.bot.name}
-          draftText={props.draftText}
-          draftImages={props.draftImages}
-          sending={props.sending}
-          failed={props.failed}
-          onFocus={() => {
-            composerFocused.current = true
-            if (keyboard > 0) {
-              scroll.current?.scrollToEnd({ animated: true })
-            }
-          }}
-          onBlur={() => {
-            composerFocused.current = false
-          }}
-          onDraftText={props.onDraftText}
-          onRemoveImage={props.onRemoveImage}
-          onSend={props.onSend}
-          onAttach={props.onAttach}
-          onMic={props.onMic}
-        />
+      <PodFade id="pod-fade-chat-bottom" color={theme.bg} edge="bottom" stops={bottomStops} />
+      {awayFromLatest ? (
+        <View pointerEvents="box-none" style={[styles.latestWrap, { bottom: dockHeight + 10 }]}>
+          <Pressable
+            testID="pod-jump-latest"
+            accessibilityRole="button"
+            accessibilityLabel="最新のメッセージへ"
+            hitSlop={8}
+            onPress={jumpToLatest}
+            style={[styles.latest, podFloatShadow(theme)]}
+          >
+            <ChevronDownIcon color={theme.ink} size={16} />
+          </Pressable>
+        </View>
+      ) : null}
+      <View style={[styles.dock, { paddingBottom: dockBottom }]}>
+        {chipShown ? (
+          <View style={styles.chipColumn}>
+            <PodWaitingChip count={above.length} onPress={jumpToWaiting} />
+          </View>
+        ) : null}
+        <View onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}>
+          <PodComposer
+            botName={props.bot.name}
+            draftText={props.draftText}
+            draftImages={props.draftImages}
+            sending={props.sending}
+            failed={props.failed}
+            onFocus={() => {
+              composerFocused.current = true
+              if (keyboard > 0) {
+                scroll.current?.scrollToEnd({ animated: true })
+              }
+            }}
+            onBlur={() => {
+              composerFocused.current = false
+            }}
+            onDraftText={props.onDraftText}
+            onRemoveImage={props.onRemoveImage}
+            onSend={props.onSend}
+            onAttach={props.onAttach}
+          />
+        </View>
       </View>
     </View>
   )
@@ -281,8 +332,6 @@ export function PodChatPane(props: PodChatPaneProps) {
 function createStyles(theme: PodTheme) {
   return StyleSheet.create({
     pane: { flex: 1, backgroundColor: theme.bg },
-    empty: { alignItems: 'center', justifyContent: 'center', padding: 24 },
-    emptyText: { color: theme.ink3, fontSize: 14 },
     messages: { flex: 1 },
     messagesContent: {
       paddingHorizontal: 16,
@@ -297,43 +346,24 @@ function createStyles(theme: PodTheme) {
       fontSize: 18,
       fontWeight: '600',
       textAlign: 'center',
-      marginTop: 6
+      marginTop: 8
     },
     helloText: { color: theme.ink3, fontSize: 13.5, textAlign: 'center' },
-    typingGap: { marginTop: 4 },
-    header: {
-      position: 'absolute',
-      left: 12,
-      right: 12,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 8
-    },
-    headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-    headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
-    circle: {
-      width: HEADER_ROW,
-      height: HEADER_ROW,
-      borderRadius: HEADER_ROW / 2,
+    workingGap: { marginTop: 14 },
+    latestWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+    latest: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
       alignItems: 'center',
       justifyContent: 'center'
     },
-    botPill: {
-      height: HEADER_ROW,
-      flexShrink: 1,
-      minWidth: 0,
-      borderRadius: HEADER_ROW / 2,
-      paddingLeft: 8,
-      paddingRight: 12,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 9
-    },
-    botPillText: { flexShrink: 1, minWidth: 0 },
-    chevron: { flexShrink: 0 },
-    botPillName: { fontSize: 16, fontWeight: '600', color: theme.ink, letterSpacing: -0.2 },
-    botPillThread: { fontSize: 11, color: theme.ink3, marginTop: -1 },
-    dock: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 8 }
+    dock: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: DOCK_TOP },
+    chipColumn: {
+      width: '100%',
+      maxWidth: POD_CHAT_MAX_WIDTH + 24,
+      alignSelf: 'center',
+      paddingHorizontal: 16
+    }
   })
 }

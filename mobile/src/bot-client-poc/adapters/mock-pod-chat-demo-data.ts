@@ -51,7 +51,7 @@ export function demoBots(now: number): MockBot[] {
       bot: bot(
         'release',
         'Release Manager',
-        '#141414',
+        '#7C5CFC',
         2,
         'リリース前チェックの進め方を確認させてください'
       ),
@@ -148,7 +148,7 @@ export function demoBots(now: number): MockBot[] {
       bot: bot(
         'design',
         'Design Review',
-        '#c97a2b',
+        '#FF7A1A',
         25,
         '要確認: ナビゲーション変更の PR を承認してください'
       ),
@@ -202,7 +202,7 @@ export function demoBots(now: number): MockBot[] {
       ]
     },
     {
-      bot: bot('research', 'Research', '#1f7aec', 60 * 9, '比較表をまとめました'),
+      bot: bot('research', 'Research', '#1E88FF', 60 * 9, '比較表をまとめました'),
       chats: [
         {
           thread: home('research', 60 * 9, '比較表をまとめました'),
@@ -239,7 +239,7 @@ export function demoBots(now: number): MockBot[] {
       ]
     },
     {
-      bot: bot('ops', 'Ops Watch', '#0d9488', 1, '実行中: ログの分類と日次要約を生成…', {
+      bot: bot('ops', 'Ops Watch', '#14B8A6', 1, '実行中: ログの分類と日次要約を生成…', {
         working: true
       }),
       chats: [
@@ -258,7 +258,7 @@ export function demoBots(now: number): MockBot[] {
       ]
     },
     {
-      bot: bot('notes', 'Meeting Notes', '#7c3aed', 60 * 30, '議事録の要点を 5 行にまとめました'),
+      bot: bot('notes', 'Meeting Notes', '#EC4899', 60 * 30, '議事録の要点を 5 行にまとめました'),
       chats: [
         {
           thread: home('notes', 60 * 30, '議事録の要点を 5 行にまとめました'),
@@ -268,7 +268,7 @@ export function demoBots(now: number): MockBot[] {
       ]
     },
     {
-      bot: bot('budget', 'Budget Helper', '#059669', 60 * 50, '今月の固定費を更新しました'),
+      bot: bot('budget', 'Budget Helper', '#22B573', 60 * 50, '今月の固定費を更新しました'),
       chats: [
         {
           thread: home('budget', 60 * 50, '今月の固定費を更新しました'),
@@ -280,7 +280,7 @@ export function demoBots(now: number): MockBot[] {
       ]
     },
     {
-      bot: bot('writer', 'Writer', '#e11d48', 60 * 75, '下書きを 1 本準備中です'),
+      bot: bot('writer', 'Writer', '#F04452', 60 * 75, '下書きを 1 本準備中です'),
       chats: [
         {
           thread: home('writer', 60 * 75, '下書きを 1 本準備中です'),

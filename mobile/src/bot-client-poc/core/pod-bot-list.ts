@@ -1,11 +1,12 @@
 // The talk list's rules, kept pure so they are tested without a renderer: Needs you totals, the
-// three pinned bots, the "要確認" filter, search, and each bot's original geometric glyph.
+// three pinned bots, the "要確認" and "実行中" filters, search, and each bot's original geometric
+// glyph.
 import type { PodBot, PodGlyph, PodGlyphShape, PodThread } from './pod-chat-model'
 import { podValidTime } from './pod-time'
 
 export const POD_PINNED_MAX = 3
 
-export type PodListFilter = 'all' | 'needs-you'
+export type PodListFilter = 'all' | 'needs-you' | 'working'
 
 const GLYPH_SHAPES: readonly [PodGlyphShape, ...PodGlyphShape[]] = [
   'circle',
@@ -19,19 +20,18 @@ const GLYPH_SHAPES: readonly [PodGlyphShape, ...PodGlyphShape[]] = [
   'drop'
 ]
 
-// Mid-saturation colours that keep white glyph marks readable in both themes.
-const GLYPH_COLORS: readonly [string, ...string[]] = [
-  '#141414',
-  '#c97a2b',
-  '#1f7aec',
-  '#16a34a',
-  '#7c3aed',
-  '#0d9488',
-  '#e11d48',
-  '#059669',
-  '#4f46e5',
-  '#ea580c',
-  '#52525b'
+// Clear, bright colours that stand off both canvases (2:1 or more on white and on the Dark
+// charcoal), so no palette glyph turns muddy in Light or heavy in Dark.
+export const POD_GLYPH_PALETTE: readonly [string, ...string[]] = [
+  '#7C5CFC',
+  '#FF7A1A',
+  '#1E88FF',
+  '#22B573',
+  '#F04452',
+  '#14B8A6',
+  '#EC4899',
+  '#F2A100',
+  '#06AEDD'
 ]
 
 function stableHash(value: string): number {
@@ -53,7 +53,7 @@ export function podGlyphFor(bot: Pick<PodBot, 'id' | 'avatarColor'>): PodGlyph {
   const color =
     bot.avatarColor && HEX_COLOR.test(bot.avatarColor)
       ? bot.avatarColor
-      : (GLYPH_COLORS[(hash >>> 8) % GLYPH_COLORS.length] ?? '#141414')
+      : (POD_GLYPH_PALETTE[(hash >>> 8) % POD_GLYPH_PALETTE.length] ?? POD_GLYPH_PALETTE[0])
   return { shape, color }
 }
 
@@ -94,7 +94,7 @@ export function podGlyphAssignments(
     const color =
       bot.avatarColor && HEX_COLOR.test(bot.avatarColor)
         ? bot.avatarColor
-        : spreadPick(GLYPH_COLORS, colors, (hash >>> 8) % GLYPH_COLORS.length)
+        : spreadPick(POD_GLYPH_PALETTE, colors, (hash >>> 8) % POD_GLYPH_PALETTE.length)
     glyphs.set(bot.id, { shape, color })
   }
   return glyphs
@@ -102,6 +102,27 @@ export function podGlyphAssignments(
 
 export function podNeedsYouTotal(bots: readonly Pick<PodBot, 'needsYou'>[]): number {
   return bots.reduce((sum, bot) => sum + Math.max(0, Math.floor(bot.needsYou)), 0)
+}
+
+export function podWorkingTotal(bots: readonly Pick<PodBot, 'working'>[]): number {
+  return bots.filter((bot) => bot.working).length
+}
+
+/**
+ * What waits on the person outside the open chat, for the chat's back pill: every other bot's Needs
+ * you, plus one for each other chat of the open bot that waits.
+ */
+export function podNeedsYouElsewhere(
+  bots: readonly Pick<PodBot, 'id' | 'needsYou'>[],
+  openBotId: string | null,
+  threads: readonly Pick<PodThread, 'chatId' | 'live' | 'closed'>[] = [],
+  openChatId: string | null = null
+): number {
+  const otherBots = podNeedsYouTotal(bots.filter((bot) => bot.id !== openBotId))
+  const otherChats = threads.filter(
+    (thread) => thread.chatId !== openChatId && thread.live === 'needs-you' && !thread.closed
+  ).length
+  return otherBots + otherChats
 }
 
 /** Newest activity first; a bot with no recorded activity sorts last, then by name. */
@@ -155,11 +176,12 @@ export function podBotMatches(bot: PodBot, query: string): boolean {
 
 /**
  * The compact list under the pinned row. Plain "すべて" leaves the pinned bots out (they are on
- * screen already); search and "要確認" look across every bot. "要確認" puts the most waiting first.
+ * screen already); search, "要確認" and "実行中" look across every bot. "要確認" puts the most
+ * waiting first. `flat` lists every bot with no pinned row above (the search screen).
  */
 export function podListedBots(
   bots: readonly PodBot[],
-  options: { filter: PodListFilter; query: string; pinned: readonly PodBot[] }
+  options: { filter: PodListFilter; query: string; pinned: readonly PodBot[]; flat?: boolean }
 ): PodBot[] {
   const searching = normalizeQuery(options.query).length > 0
   const pinnedIds = new Set(options.pinned.map((bot) => bot.id))
@@ -169,7 +191,12 @@ export function podListedBots(
       .filter((bot) => bot.needsYou > 0)
       .sort((a, b) => b.needsYou - a.needsYou || comparePodBots(a, b))
   }
-  return matching.filter((bot) => searching || !pinnedIds.has(bot.id)).sort(comparePodBots)
+  if (options.filter === 'working') {
+    return matching.filter((bot) => bot.working).sort(comparePodBots)
+  }
+  return matching
+    .filter((bot) => searching || options.flat === true || !pinnedIds.has(bot.id))
+    .sort(comparePodBots)
 }
 
 /** Home first, then waiting on the person, replying, newest; closed last (the host's own order). */

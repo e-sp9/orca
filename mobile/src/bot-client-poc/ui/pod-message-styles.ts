@@ -1,5 +1,6 @@
-// Shared styles for the chat's bubbles and cards: soft grey bot bubbles, ink user bubbles, and white
-// hairline cards with generous rows (every tappable row is at least a thumb tall).
+// Shared styles for the chat's bubbles and cards: borderless bot bubbles, your own bubble in ink
+// (Light) or the bot's theme colour (Dark), and cards inside a thin line with generous rows (every
+// tappable row is at least a thumb tall).
 import { useMemo } from 'react'
 import { Platform, StyleSheet } from 'react-native'
 import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
@@ -30,7 +31,7 @@ export function createPodMessageStyles(theme: PodTheme) {
     botBubble: {
       alignSelf: 'flex-start',
       maxWidth: '90%',
-      backgroundColor: theme.surfaceSoft,
+      backgroundColor: theme.botBubble,
       paddingHorizontal: 16,
       paddingTop: 12,
       paddingBottom: 13,
@@ -54,14 +55,6 @@ export function createPodMessageStyles(theme: PodTheme) {
       includeFontPadding: false
     },
     caret: { color: theme.ink3 },
-    typing: {
-      flexDirection: 'row',
-      gap: 5,
-      paddingTop: 15,
-      paddingBottom: 15,
-      paddingHorizontal: 16
-    },
-    typingDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: theme.ink3 },
     alignEnd: { alignSelf: 'flex-end' },
     alignStart: { alignSelf: 'flex-start' },
     fileCard: {
@@ -69,9 +62,9 @@ export function createPodMessageStyles(theme: PodTheme) {
       width: '100%',
       maxWidth: 340,
       minHeight: 64,
-      backgroundColor: theme.surface,
+      backgroundColor: theme.card,
       borderWidth: 1,
-      borderColor: theme.borderStrong,
+      borderColor: theme.cardBorder,
       borderRadius: 18,
       paddingHorizontal: 14,
       paddingVertical: 12,
@@ -94,9 +87,9 @@ export function createPodMessageStyles(theme: PodTheme) {
       alignSelf: 'flex-start',
       width: '100%',
       maxWidth: 440,
-      backgroundColor: theme.surface,
+      backgroundColor: theme.card,
       borderWidth: 1,
-      borderColor: theme.borderStrong,
+      borderColor: theme.cardBorder,
       borderRadius: 22,
       paddingHorizontal: 16,
       paddingTop: 14,
@@ -161,8 +154,8 @@ export function createPodMessageStyles(theme: PodTheme) {
       height: 26,
       borderRadius: 8,
       borderWidth: 1,
-      borderColor: theme.borderStrong,
-      backgroundColor: theme.surface,
+      borderColor: theme.cardBorder,
+      backgroundColor: theme.surfaceSoft,
       alignItems: 'center',
       justifyContent: 'center'
     },

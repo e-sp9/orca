@@ -38,6 +38,8 @@ export default defineConfig(({ command }) => {
       extensions: ['.web.tsx', '.web.ts', '.web.js', '.tsx', '.ts', '.mjs', '.js', '.jsx', '.json']
     },
     define: {
+      // react-native-web's Animated stops a running animation through `global`, as Metro provides it.
+      global: 'globalThis',
       __DEV__: 'true',
       'process.env.NODE_ENV': JSON.stringify('development'),
       'process.env.EXPO_PUBLIC_ORCA_POD_CHAT': JSON.stringify('')

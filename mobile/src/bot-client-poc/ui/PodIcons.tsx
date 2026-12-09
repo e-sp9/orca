@@ -46,15 +46,6 @@ export function MoreIcon({ color, size = 18 }: IconProps) {
   )
 }
 
-export function MicIcon({ color, size = 16 }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Rect x={9} y={2} width={6} height={12} rx={3} {...stroke(color, 2)} />
-      <Path d="M5 10a7 7 0 0 0 14 0M12 19v3" {...stroke(color, 2)} />
-    </Svg>
-  )
-}
-
 export function ArrowUpIcon({ color, size = 16 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
@@ -108,6 +99,49 @@ export function ChevronDownIcon({ color, size = 14 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="m6 9 6 6 6-6" {...stroke(color, 2.4)} />
+    </Svg>
+  )
+}
+
+/** A desktop screen: the host this phone talks to. */
+export function DesktopIcon({ color, size = 18 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={3} y={4} width={18} height={12.5} rx={2.6} {...stroke(color, 1.9)} />
+      <Path d="M8.5 20.5h7M12 16.5v4" {...stroke(color, 1.9)} />
+    </Svg>
+  )
+}
+
+/** A window with its side panel marked: shows or hides the list beside a chat. */
+export function SidebarIcon({ color, size = 18 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={3} y={4.5} width={18} height={15} rx={3.2} {...stroke(color, 1.9)} />
+      <Path d="M9.5 4.5v15" {...stroke(color, 1.9)} />
+    </Svg>
+  )
+}
+
+/** Three narrowing lines: narrows the list to what waits on you. */
+export function FilterIcon({ color, size = 18 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M4.5 7h15M7.5 12h9M10.5 17h3" {...stroke(color, 2.1)} />
+    </Svg>
+  )
+}
+
+export function StarIcon({ color, size = 12 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path
+        d="M12 3.2l2.63 5.5 6.02.8-4.4 4.2 1.1 6-5.35-2.92L6.65 19.7l1.1-6-4.4-4.2 6.02-.8z"
+        fill={color}
+        stroke={color}
+        strokeWidth={1.4}
+        strokeLinejoin="round"
+      />
     </Svg>
   )
 }

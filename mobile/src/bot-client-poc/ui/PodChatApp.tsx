@@ -1,7 +1,8 @@
 // PodChat's root. It knows only the facade, so the same screens run against a paired desktop
 // (rpc-pod-chat) or the in-memory demo (mock-pod-chat). Narrow screens show one pane at a time;
-// from POD_TWO_PANE_MIN_WIDTH (an unfolded Fold) the list and the chat sit side by side. The demo
-// is marked on screen and keeps its own pinned row, apart from the paired desktop's.
+// from POD_TWO_PANE_MIN_WIDTH (an unfolded Fold) the list and the chat sit side by side, and the
+// chat's lead pill hides the list to give the chat the whole width. The demo is marked on screen and
+// keeps its own pinned row, apart from the paired desktop's.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { StyleSheet, useColorScheme, useWindowDimensions, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
@@ -9,6 +10,7 @@ import type { PodBot, PodImageDraft, PodVisualMessage } from '../core/pod-chat-m
 import {
   podGlyphAssignments,
   podGlyphFor,
+  podNeedsYouElsewhere,
   podPinnedBots,
   type PodListFilter
 } from '../core/pod-bot-list'
@@ -127,6 +129,7 @@ function PodChatShell(
   const [filter, setFilter] = useState<PodListFilter>('all')
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const { sheet, setSheet, openVisual } = usePodChatSheet(facade)
   const { toast, showToast } = usePodToast()
   const [now, setNow] = useState(() => Date.now())
@@ -208,6 +211,11 @@ function PodChatShell(
     [facade, workspaceId]
   )
 
+  const needsElsewhere = useMemo(
+    () => podNeedsYouElsewhere(bots, selectedBotId, threads, chatId),
+    [bots, selectedBotId, threads, chatId]
+  )
+
   const selectBot = (botId: string) => {
     setSelectedBotId(botId)
     setChatChoice(null)
@@ -239,6 +247,7 @@ function PodChatShell(
       bots={bots}
       glyphOf={glyphOf}
       pinned={pinned}
+      pinnedIds={pinnedIds}
       selectedBotId={wide || mobileView === 'chat' ? selectedBotId : null}
       filter={filter}
       query={query}
@@ -255,9 +264,12 @@ function PodChatShell(
       }}
       onFilter={setFilter}
       onQuery={setQuery}
-      onToggleSearch={() => {
-        setSearchOpen((open) => !open)
+      onOpenSearch={() => setSearchOpen(true)}
+      onCloseSearch={() => {
+        setSearchOpen(false)
         setQuery('')
+        // 実行中 is a chip of the search screen only; 要確認 has its switch on the list too.
+        setFilter((current) => (current === 'needs-you' ? current : 'all'))
       }}
       onNewThread={() => void newThread()}
       onOpenHost={() => setSheet({ kind: 'host' })}
@@ -278,7 +290,8 @@ function PodChatShell(
       thread={thread}
       transcript={shownTranscript}
       error={transcriptError}
-      wide={wide}
+      sidebar={wide ? { open: sidebarOpen, onToggle: () => setSidebarOpen((open) => !open) } : null}
+      needsElsewhere={needsElsewhere}
       now={now}
       topInset={props.insets.top}
       bottomInset={props.insets.bottom}
@@ -300,7 +313,6 @@ function PodChatShell(
       onRemoveImage={actions.removeImage}
       onSend={() => void actions.send()}
       onAttach={() => void actions.attach()}
-      onMic={() => showToast('音声入力は PoC では未接続です')}
       onBack={() => setMobileView('list')}
       onOpenThreads={() => {
         reloadThreads()
@@ -326,18 +338,20 @@ function PodChatShell(
     >
       {wide ? (
         <View style={styles.twoPane}>
-          <View
-            style={[
-              styles.listPane,
-              {
-                borderRightColor: theme.border,
-                backgroundColor: theme.sidebar,
-                paddingTop: props.insets.top
-              }
-            ]}
-          >
-            {list}
-          </View>
+          {sidebarOpen ? (
+            <View
+              style={[
+                styles.listPane,
+                {
+                  borderRightColor: theme.border,
+                  backgroundColor: theme.sidebar,
+                  paddingTop: props.insets.top
+                }
+              ]}
+            >
+              {list}
+            </View>
+          ) : null}
           <View style={styles.chatPane}>{chat}</View>
         </View>
       ) : mobileView === 'list' ? (

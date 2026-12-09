@@ -100,7 +100,8 @@ export function demoLongNameBot(now: number): MockBot {
       paused: false,
       preview: said,
       lastActiveAt: at,
-      avatarColor: '#52525b',
+      // A black glyph: it flips to ink in Dark, and its chat takes the neutral theme tone.
+      avatarColor: '#141414',
       workspaceId: 'ws-vendor',
       createdAt: null
     },

@@ -1,5 +1,6 @@
-// The chat's sheets: switch or start a chat, the … menu, the host this phone talks to, and the
-// near full-screen viewers for an inline HTML document and a host image.
+// PodChat's sheets: switch or start a chat, the … menu, the host this phone talks to (with the
+// theme and a list refresh, which the list's own corner button opens), and the near full-screen
+// viewers for an inline HTML document and a host image.
 import { Image, StyleSheet, Text } from 'react-native'
 import type {
   PodBot,
@@ -95,18 +96,7 @@ export function PodChatSheets(props: {
           bottomInset={bottomInset}
           testID="pod-sheet-menu"
         >
-          <PodSheetRow
-            label={props.mode === 'light' ? 'ダークモードにする' : 'ライトモードにする'}
-            onPress={props.onToggleMode}
-            testID="pod-menu-theme"
-          />
-          <PodSheetRow
-            label="システム設定に従う"
-            trailing={props.followingSystem ? '使用中' : null}
-            current={props.followingSystem}
-            onPress={props.followingSystem ? undefined : props.onFollowSystem}
-            testID="pod-menu-theme-system"
-          />
+          <ThemeRows {...props} testID="pod-menu-theme" />
           {bot ? (
             <PodSheetRow
               label={props.botPinned ? 'ピン留めを外す' : '上部にピン留め'}
@@ -121,7 +111,7 @@ export function PodChatSheets(props: {
 
       {sheet.kind === 'host' ? (
         <PodSheet
-          title="接続先"
+          title="接続先と設定"
           onClose={props.onClose}
           bottomInset={bottomInset}
           testID="pod-sheet-host"
@@ -149,6 +139,8 @@ export function PodChatSheets(props: {
                   : '切断'
             }
           />
+          <ThemeRows {...props} testID="pod-host-theme" />
+          <PodSheetRow label="一覧を更新" onPress={props.onRefresh} testID="pod-host-refresh" />
           <PodSheetRow label="ペアリングをやり直す" onPress={props.onRepair} />
         </PodSheet>
       ) : null}
@@ -195,6 +187,32 @@ export function PodChatSheets(props: {
           <Image source={{ uri: sheet.uri }} style={styles.image} resizeMode="contain" />
         </PodSheet>
       ) : null}
+    </>
+  )
+}
+
+/** Light / Dark, and back to the system's choice. */
+function ThemeRows(props: {
+  mode: PodThemeMode
+  followingSystem: boolean
+  onToggleMode: () => void
+  onFollowSystem: () => void
+  testID: string
+}) {
+  return (
+    <>
+      <PodSheetRow
+        label={props.mode === 'light' ? 'ダークモードにする' : 'ライトモードにする'}
+        onPress={props.onToggleMode}
+        testID={props.testID}
+      />
+      <PodSheetRow
+        label="システム設定に従う"
+        trailing={props.followingSystem ? '使用中' : null}
+        current={props.followingSystem}
+        onPress={props.followingSystem ? undefined : props.onFollowSystem}
+        testID={`${props.testID}-system`}
+      />
     </>
   )
 }

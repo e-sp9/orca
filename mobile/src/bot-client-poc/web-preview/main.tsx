@@ -6,6 +6,7 @@
 import { useMemo } from 'react'
 import { AppRegistry, ScrollView, Text, View } from 'react-native'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
+import { POD_GLYPH_PALETTE } from '../core/pod-bot-list'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodGlyphShape, PodImageDraft } from '../core/pod-chat-model'
 import { POD_SWITCH_INTERRUPTED, PodReadError } from '../core/pod-read-recovery'
@@ -119,16 +120,8 @@ const SHAPES: PodGlyphShape[] = [
   'drop',
   'pill'
 ]
-const COLORS = [
-  '#141414',
-  '#F59E0B',
-  '#1f7aec',
-  '#16a34a',
-  '#e11d48',
-  '#7c3aed',
-  '#c97a2b',
-  '#52525b'
-]
+// The palette, then a black and a grey a host might pick.
+const COLORS = [...POD_GLYPH_PALETTE, '#141414', '#52525b']
 
 /** Every glyph shape in a spread of colours, on the canvas of the chosen theme. */
 function GlyphGallery({ dark }: { dark: boolean }) {
@@ -140,10 +133,13 @@ function GlyphGallery({ dark }: { dark: boolean }) {
         contentContainerStyle={{ padding: 16, gap: 12 }}
       >
         {SHAPES.map((shape) => (
-          <View key={shape} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View
+            key={shape}
+            style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
+          >
             <Text style={{ width: 64, color: theme.ink2, fontSize: 12 }}>{shape}</Text>
             {COLORS.map((color) => (
-              <PodBotGlyph key={color} glyph={{ shape, color }} size={34} ringColor={theme.bg} />
+              <PodBotGlyph key={color} glyph={{ shape, color }} size={24} ringColor={theme.bg} />
             ))}
           </View>
         ))}

@@ -1,8 +1,9 @@
-// The chat's composer: a separate ＋ circle (screenshots, photos) beside the pill input, whose round
-// button is the mic until there is something to send, then the send arrow. The input grows with its
-// text up to a few lines, and the draft's pictures wait above it in one row that scrolls sideways,
-// so many pictures never cover the chat. A message that failed while a newer one was being written
-// waits above both, to send again, put back or drop.
+// The chat's composer: one floating pill holding the ＋ (screenshots, photos), the input and the send
+// arrow. The arrow takes the bot's theme colour once there is something to send; until then it
+// rests, dimmed and not pressable. The input grows with its text up to a few lines, and the draft's
+// pictures wait inside the pill above it in one row that scrolls sideways, so many pictures never
+// cover the chat. A message that failed while a newer one was being written waits above the pill,
+// to send again, put back or drop.
 import { useEffect, useMemo, useState } from 'react'
 import {
   Image,
@@ -16,12 +17,14 @@ import {
 } from 'react-native'
 import type { PodImageDraft } from '../core/pod-chat-model'
 import type { PodDraft } from '../core/pod-outbox'
-import { ArrowUpIcon, CloseIcon, MicIcon, PlusIcon } from './PodIcons'
+import { ArrowUpIcon, CloseIcon, PlusIcon } from './PodIcons'
 import { POD_CHAT_MAX_WIDTH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
 
 const INPUT_LINE = 22
 const INPUT_MAX = 132
 const PREVIEW = 60
+/** The ＋ and the send arrow. */
+const ROUND = 38
 
 export type PodFailedSend = {
   status: 'failed' | 'unknown'
@@ -42,7 +45,7 @@ function failedSummary(payload: PodDraft): string {
 export function podAskPlaceholder(name: string): string {
   const letters = [...name]
   const short = letters.length > 16 ? `${letters.slice(0, 15).join('')}…` : name
-  return `${short} に話しかける`
+  return `${short}に聞く`
 }
 
 export function PodComposer(props: {
@@ -54,7 +57,6 @@ export function PodComposer(props: {
   onRemoveImage: (id: string) => void
   onSend: () => void
   onAttach: () => void
-  onMic: () => void
   onFocus?: () => void
   onBlur?: () => void
   failed?: PodFailedSend | null
@@ -77,44 +79,45 @@ export function PodComposer(props: {
   return (
     <View style={styles.column}>
       {props.failed ? <FailedBar failed={props.failed} styles={styles} theme={theme} /> : null}
-      {props.draftImages.length > 0 ? (
-        <ScrollView
-          horizontal
-          testID="pod-draft-images"
-          style={styles.previewScroll}
-          contentContainerStyle={styles.previewBar}
-          showsHorizontalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {props.draftImages.map((image) => (
-            <View key={image.id} style={styles.previewChip}>
-              {image.previewUri ? (
-                <Image source={{ uri: image.previewUri }} style={styles.previewImage} />
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="添付を外す"
-                hitSlop={10}
-                onPress={() => props.onRemoveImage(image.id)}
-                style={styles.previewRemove}
-              >
-                <CloseIcon color="#FFFFFF" size={10} />
-              </Pressable>
-            </View>
-          ))}
-        </ScrollView>
-      ) : null}
-      <View style={styles.row}>
-        <Pressable
-          testID="pod-attach"
-          accessibilityRole="button"
-          accessibilityLabel="スクショ・写真を添付"
-          onPress={props.onAttach}
-          style={[styles.attach, podFloatShadow(theme)]}
-        >
-          <PlusIcon color={theme.ink} size={20} />
-        </Pressable>
-        <View style={[styles.pill, podFloatShadow(theme)]}>
+      <View style={[styles.pill, podFloatShadow(theme)]}>
+        {props.draftImages.length > 0 ? (
+          <ScrollView
+            horizontal
+            testID="pod-draft-images"
+            style={styles.previewScroll}
+            contentContainerStyle={styles.previewBar}
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {props.draftImages.map((image) => (
+              <View key={image.id} style={styles.previewChip}>
+                {image.previewUri ? (
+                  <Image source={{ uri: image.previewUri }} style={styles.previewImage} />
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="添付を外す"
+                  hitSlop={10}
+                  onPress={() => props.onRemoveImage(image.id)}
+                  style={styles.previewRemove}
+                >
+                  <CloseIcon color="#FFFFFF" size={10} />
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
+        ) : null}
+        <View style={styles.row}>
+          <Pressable
+            testID="pod-attach"
+            accessibilityRole="button"
+            accessibilityLabel="スクショ・写真を添付"
+            hitSlop={6}
+            onPress={props.onAttach}
+            style={({ pressed }) => [styles.round, styles.attach, pressed && styles.pressed]}
+          >
+            <PlusIcon color={theme.ink} size={19} />
+          </Pressable>
           <TextInput
             testID="pod-composer-input"
             value={props.draftText}
@@ -135,15 +138,18 @@ export function PodComposer(props: {
           <Pressable
             testID="pod-send"
             accessibilityRole="button"
-            accessibilityLabel={canSend ? '送信' : '音声入力'}
-            onPress={canSend ? props.onSend : props.onMic}
-            style={[styles.send, canSend && styles.sendActive]}
+            accessibilityLabel="送信"
+            accessibilityState={{ disabled: !canSend }}
+            disabled={!canSend}
+            hitSlop={6}
+            onPress={props.onSend}
+            style={({ pressed }) => [
+              styles.round,
+              canSend ? styles.sendReady : styles.sendResting,
+              pressed && styles.pressed
+            ]}
           >
-            {canSend ? (
-              <ArrowUpIcon color={theme.pillButtonText} size={17} />
-            ) : (
-              <MicIcon color={theme.ink2} size={17} />
-            )}
+            <ArrowUpIcon color={canSend ? theme.onTint : theme.ink3} size={17} />
           </Pressable>
         </View>
       </View>
@@ -160,9 +166,10 @@ function createStyles(theme: PodTheme) {
       paddingHorizontal: 12,
       gap: 8
     },
+    pill: { borderRadius: 26, paddingHorizontal: 6, paddingVertical: 6 },
     // One row, never taller than a picture: more pictures scroll sideways.
-    previewScroll: { flexGrow: 0, maxHeight: PREVIEW },
-    previewBar: { flexDirection: 'row', gap: 8, paddingLeft: 56, paddingRight: 4 },
+    previewScroll: { flexGrow: 0, maxHeight: PREVIEW, marginBottom: 6 },
+    previewBar: { flexDirection: 'row', gap: 8, paddingHorizontal: 4, paddingTop: 2 },
     previewChip: {
       width: PREVIEW,
       height: PREVIEW,
@@ -185,45 +192,32 @@ function createStyles(theme: PodTheme) {
       justifyContent: 'center'
     },
     row: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-    attach: {
-      width: 46,
-      height: 46,
-      borderRadius: 23,
+    round: {
+      width: ROUND,
+      height: ROUND,
+      borderRadius: ROUND / 2,
       alignItems: 'center',
       justifyContent: 'center'
     },
-    pill: {
-      flex: 1,
-      minHeight: 46,
-      borderRadius: 23,
-      paddingLeft: 16,
-      paddingRight: 5,
-      paddingVertical: 5,
-      flexDirection: 'row',
-      alignItems: 'flex-end',
-      gap: 6
-    },
+    attach: { backgroundColor: theme.surfaceSoft },
+    pressed: { opacity: 0.7 },
     input: {
       flex: 1,
       color: theme.ink,
       fontSize: 16,
       lineHeight: INPUT_LINE,
-      marginVertical: 7,
+      marginVertical: (ROUND - INPUT_LINE) / 2,
       paddingTop: 0,
       paddingBottom: 0,
-      textAlignVertical: 'center'
+      textAlignVertical: 'center',
+      // The pill is the field's outline; the web preview's own focus ring would double it.
+      outlineStyle: 'solid',
+      outlineWidth: 0
     },
-    send: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.surfaceSoft
-    },
-    sendActive: { backgroundColor: theme.pillButton },
+    sendReady: { backgroundColor: theme.tint },
+    // Nothing to send yet: the arrow rests, plainly not a button to press.
+    sendResting: { backgroundColor: theme.surfaceSoft, opacity: 0.55 },
     failed: {
-      marginLeft: 54,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
