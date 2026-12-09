@@ -1,6 +1,6 @@
 // The chat's floating header: a lead pill (back on a phone, the list's show / hide beside a chat)
 // that also carries what waits on you elsewhere as "‹ 2", the bot pill (glyph and name; a tap
-// switches chats), the DEMO tag on the in-memory host, and the … menu.
+// switches chats), the DEMO tag on the in-memory host, and the … button that drops the chat's menu.
 import { useMemo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { PodBot, PodGlyph, PodThread } from '../core/pod-chat-model'
@@ -24,6 +24,8 @@ export function PodChatHeader(props: {
   demo: boolean
   onBack: () => void
   onOpenThreads: () => void
+  /** The … menu is open under its button. */
+  menuOpen: boolean
   onOpenMenu: () => void
 }) {
   const theme = usePodTheme()
@@ -87,6 +89,7 @@ export function PodChatHeader(props: {
           testID="pod-chat-menu"
           accessibilityRole="button"
           accessibilityLabel="メニュー"
+          accessibilityState={{ expanded: props.menuOpen }}
           onPress={props.onOpenMenu}
           style={[styles.circle, podFloatShadow(theme)]}
         >

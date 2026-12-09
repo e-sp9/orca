@@ -14,7 +14,9 @@ function surfaces(theme: PodTheme): [string, string][] {
     ['card', theme.card],
     ['summaryCard', theme.summaryCard],
     ['choiceKey', theme.choiceKey],
-    ['floating', theme.floating]
+    ['floating', theme.floating],
+    ['popover', theme.popover],
+    ['group', theme.group]
   ]
 }
 
@@ -46,5 +48,12 @@ describe('pod theme', () => {
     expect(POD_DARK.summaryCard).toBe('#1A1A1C')
     expect(POD_LIGHT.choiceKey).toBe('#F4F4F5')
     expect(POD_DARK.choiceKey).toBe('#242426')
+  })
+
+  it('draws the … menu and a profile’s groups on the fills the design names', () => {
+    expect(POD_DARK.popover).toBe('#242426')
+    expect(POD_LIGHT.popover).toBe('#FFFFFF')
+    expect(POD_DARK.group).toBe('#1E1E20')
+    expect(POD_LIGHT.group).toBe('#FFFFFF')
   })
 })

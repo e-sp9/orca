@@ -15,6 +15,7 @@ import {
   podWorkingTotal,
   type PodListFilter
 } from '../core/pod-bot-list'
+import { podPreviewLine } from '../core/pod-bot-profile'
 import { PodBotGlyph } from './PodBotGlyph'
 import { PodBotsFailure, PodBotsStaleRow } from './PodBotsFailure'
 import { PodFade, podFadeStops } from './PodFade'
@@ -245,7 +246,7 @@ export function PodTalkList(props: PodTalkListProps) {
                 </View>
                 <View style={styles.rowLine}>
                   <Text numberOfLines={1} style={styles.rowPreview}>
-                    {bot.preview ?? (bot.paused ? '一時停止中' : ' ')}
+                    {podPreviewLine(bot.preview) ?? (bot.paused ? '一時停止中' : ' ')}
                   </Text>
                   {bot.needsYou > 0 ? <View style={styles.needsDot} /> : null}
                 </View>

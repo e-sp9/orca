@@ -21,7 +21,16 @@ export function nextPodSequence(): number {
 export type PodLocalAnswers = ReadonlyMap<string, PodLocalAnswer>
 
 /** One read of the host's cards: when the read was asked for, and what it returned. */
-export type PodHostCardRead = { startedSeq: number; messages: readonly PodMessage[] }
+export type PodHostCardRead = {
+  startedSeq: number
+  messages: readonly PodMessage[]
+  /**
+   * Set on a read of a chat's waiting Bot items: `messages` is every item of that chat still
+   * waiting on the owner, so an item it leaves out no longer waits. (A chat's transcript keeps its
+   * answered cards, so it never needs this.)
+   */
+  itemsChatId?: string
+}
 
 export function podAnswerSubmitting(
   answers: PodLocalAnswers,
@@ -67,9 +76,13 @@ function waiting(message: PodMessage): boolean {
 }
 
 /**
- * Opens again every `unknown` answer whose card a read asked for after the answer settled still
- * lists as waiting. A read that started earlier proves nothing (it may predate the answer), and a
- * `submitting` or `confirmed` answer is left alone. Returns the same map when nothing changed.
+ * Settles every `unknown` answer a read asked for after the answer settled can speak for. A card
+ * the read still lists as waiting opens again; one it lists as answered is confirmed. A Bot item
+ * the host's waiting list of its chat no longer holds is confirmed too: the host lists only what
+ * still waits, so the answer landed (or the item moved on without it) and the card must not stay
+ * "結果を確認中" for the rest of the visit. A read that started earlier proves nothing (it may
+ * predate the answer), and a `submitting` or `confirmed` answer is left alone. Returns the same map
+ * when nothing changed.
  */
 export function podReopenUnlanded(
   answers: PodLocalAnswers,
@@ -95,6 +108,22 @@ export function podReopenUnlanded(
       } else if ('state' in message && message.state === 'answered') {
         next ??= new Map(answers)
         next.set(message.id, { ...local, phase: 'confirmed' })
+      }
+    }
+  }
+  if (read.itemsChatId !== undefined) {
+    const listed = new Set(read.messages.map((message) => message.id))
+    for (const [id, local] of answers) {
+      if (
+        local.phase === 'unknown' &&
+        local.settledSeq !== null &&
+        read.startedSeq > local.settledSeq &&
+        local.shown.kind === 'item-ask' &&
+        local.shown.chatId === read.itemsChatId &&
+        !listed.has(id)
+      ) {
+        next ??= new Map(answers)
+        next.set(id, { ...local, phase: 'confirmed' })
       }
     }
   }

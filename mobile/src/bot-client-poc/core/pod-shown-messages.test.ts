@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { PodMessage, PodPromptMessage } from './pod-chat-model'
+import {
+  podAnsweredHere,
+  podAnswerSettled,
+  podAnswerSubmitting,
+  podReopenUnlanded
+} from './pod-answer-state'
 import { podPromptAnsweredLocally, podTapPick } from './pod-ask-answer'
 import { podItemAskMessage } from './pod-item-ask'
 import { podPinnedBots } from './pod-bot-list'
@@ -230,6 +236,30 @@ describe('podShownMessages', () => {
       done.id
     ])
     expect(podShownMessages([say], [], answered, 'c2').map((message) => message.id)).toEqual(['t'])
+  })
+})
+
+describe('an item answer whose delivery was in doubt', () => {
+  it('stays a waiting card, then settles as answered once the host stops listing it', () => {
+    const waiting = askAt('a', 100)
+    const transcript = [row('before', 50)]
+    const unknown = podAnswerSettled(
+      podAnswerSubmitting(new Map(), waiting, podTapPick(waiting, '0')),
+      waiting.id,
+      { status: 'unknown' },
+      10
+    )
+    // In doubt: the host stopped listing it, and the card still reads as waiting (結果を確認中).
+    const inDoubt = podShownMessages(transcript, [], podAnsweredHere(unknown), 'c1')
+    expect(inDoubt.map((message) => ('state' in message ? message.state : null))).toEqual([
+      null,
+      'pending'
+    ])
+    // A waiting list asked for after the answer settled leaves it out: answered, in place.
+    const settled = podReopenUnlanded(unknown, { startedSeq: 20, messages: [], itemsChatId: 'c1' })
+    const shown = podShownMessages(transcript, [], podAnsweredHere(settled.answers), 'c1')
+    expect(ids(shown)).toEqual(['before', waiting.id])
+    expect(shown[1]).toMatchObject({ state: 'answered', answered: { '0': ['0'] } })
   })
 })
 

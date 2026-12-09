@@ -137,6 +137,7 @@ export function createPodMarkdownStyles(theme: PodTheme, tone: PodMarkdownTone) 
     itemBody: { flex: 1, minWidth: 0 },
     number: {
       ...TIGHT,
+      flexShrink: 0,
       color: theme.ink3,
       fontSize: m.fontSize,
       lineHeight: m.lineHeight,

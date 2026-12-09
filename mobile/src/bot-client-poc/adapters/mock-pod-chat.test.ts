@@ -82,7 +82,7 @@ describe('createMockPodChat', () => {
   it('reads the demo host images and nothing else', async () => {
     const pod = createMockPodChat({ streamDelayMs: 0 })
     expect(await pod.readImage('/demo/research/hosting-chart.png', 'ws-research')).toMatch(
-      /^data:image\/svg\+xml/
+      /^data:image\/png;base64,iVBORw0KGgo/
     )
     expect(await pod.readImage('/demo/research/missing-export.png', 'ws-research')).toBeNull()
   })

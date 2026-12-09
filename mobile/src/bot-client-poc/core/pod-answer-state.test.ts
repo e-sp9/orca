@@ -91,6 +91,83 @@ describe('a card answered here', () => {
     expect(shownAnswered.answers.get(card.id)?.phase).toBe('confirmed')
   })
 
+  it('confirms an item in doubt once its chat’s waiting list no longer holds it', () => {
+    const unknown = podAnswerSettled(
+      podAnswerSubmitting(empty, card, pick),
+      card.id,
+      { status: 'unknown' },
+      100
+    )
+    // The host lists only what still waits: the answer landed, so the card settles as answered.
+    const landed = podReopenUnlanded(unknown, { startedSeq: 200, messages: [], itemsChatId: 'c1' })
+    expect(landed.reopened).toEqual([])
+    expect(landed.answers.get(card.id)?.phase).toBe('confirmed')
+    expect(podAnsweredHere(landed.answers).get(card.id)).toMatchObject({
+      state: 'answered',
+      answered: { '0': ['0'] }
+    })
+    expect(podAnswerBlocked(landed.answers, card.id)).toBe(true)
+    // Another item of the chat still waits: only the one left out is confirmed.
+    const other = podItemAskMessage(
+      { uid: 'i2', number: 2, title: 'Other?', chat: { id: 'c1' } },
+      { askId: 'e2', shape: { body: '', decisions: [] }, open: [], askedAt: 20 }
+    )
+    expect(
+      podReopenUnlanded(unknown, {
+        startedSeq: 200,
+        messages: [other],
+        itemsChatId: 'c1'
+      }).answers.get(card.id)?.phase
+    ).toBe('confirmed')
+  })
+
+  it('leaves an item in doubt when the read cannot speak for it', () => {
+    const unknown = podAnswerSettled(
+      podAnswerSubmitting(empty, card, pick),
+      card.id,
+      { status: 'unknown' },
+      100
+    )
+    // Asked for before the answer settled, another chat's list, or a transcript (no waiting list).
+    for (const read of [
+      { startedSeq: 100, messages: [], itemsChatId: 'c1' },
+      { startedSeq: 200, messages: [], itemsChatId: 'c2' },
+      { startedSeq: 200, messages: [] }
+    ]) {
+      expect(podReopenUnlanded(unknown, read).answers).toBe(unknown)
+    }
+    // Still listed as waiting: it opens again rather than being confirmed.
+    const still = podReopenUnlanded(unknown, {
+      startedSeq: 200,
+      messages: [card],
+      itemsChatId: 'c1'
+    })
+    expect(still.reopened).toEqual([card.id])
+    expect(still.answers.get(card.id)?.phase).toBe('rejected')
+  })
+
+  it('never takes a waiting list’s silence as an answer to a chat’s own question', () => {
+    const question = {
+      kind: 'ask' as const,
+      id: 'q',
+      itemId: 'q',
+      revision: 1,
+      questions: card.questions,
+      state: 'pending' as const,
+      answered: {},
+      at: 5
+    }
+    const unknown = podAnswerSettled(
+      podAnswerSubmitting(empty, question, podTapPick(question, '0')),
+      question.id,
+      { status: 'unknown' },
+      100
+    )
+    expect(
+      podReopenUnlanded(unknown, { startedSeq: 200, messages: [], itemsChatId: 'c1' }).answers
+    ).toBe(unknown)
+  })
+
   it('never reopens an answer still being sent or one the host confirmed', () => {
     const sending = podAnswerSubmitting(empty, card, pick)
     expect(podReopenUnlanded(sending, { startedSeq: 1e12, messages: [card] }).reopened).toEqual([])

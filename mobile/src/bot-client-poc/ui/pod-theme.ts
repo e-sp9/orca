@@ -74,6 +74,18 @@ export type PodTheme = {
   tableHeadBg: string
   /** The faint line around a code block or a table, and between a table's rows. */
   tableLine: string
+  /** The menu that drops from a … button: a step above the canvas inside a thin line. */
+  popover: string
+  popoverBorder: string
+  /** A profile's grouped rows: one rounded card per group, a thin line between its rows. */
+  group: string
+  groupBorder: string
+  groupLine: string
+  /** A switch that is off, and its knob (on, the track takes the bot's theme colour). */
+  switchOff: string
+  switchKnob: string
+  /** The row a search inside the chat stopped on: a soft amber band behind it. */
+  searchHit: string
 }
 
 export const POD_LIGHT: PodTheme = {
@@ -121,7 +133,15 @@ export const POD_LIGHT: PodTheme = {
   rule: '#DCDCDA',
   bullet: '#9A9A9A',
   tableHeadBg: 'rgba(0,0,0,0.035)',
-  tableLine: 'rgba(0,0,0,0.08)'
+  tableLine: 'rgba(0,0,0,0.08)',
+  popover: '#FFFFFF',
+  popoverBorder: 'rgba(0,0,0,0.06)',
+  group: '#FFFFFF',
+  groupBorder: '#E4E4E4',
+  groupLine: '#EDEDED',
+  switchOff: '#D6D6DA',
+  switchKnob: '#FFFFFF',
+  searchHit: 'rgba(245,166,35,0.20)'
 }
 
 // Dark keeps Light's restraint on a calm charcoal rather than pure black: bot bubbles one step up
@@ -174,7 +194,15 @@ export const POD_DARK: PodTheme = {
   rule: '#3C3C42',
   bullet: '#77777C',
   tableHeadBg: 'rgba(255,255,255,0.045)',
-  tableLine: 'rgba(255,255,255,0.09)'
+  tableLine: 'rgba(255,255,255,0.09)',
+  popover: '#242426',
+  popoverBorder: 'rgba(255,255,255,0.10)',
+  group: '#1E1E20',
+  groupBorder: 'rgba(255,255,255,0.09)',
+  groupLine: 'rgba(255,255,255,0.07)',
+  switchOff: '#3A3A3F',
+  switchKnob: '#FFFFFF',
+  searchHit: 'rgba(245,166,35,0.18)'
 }
 
 export function podTheme(mode: PodThemeMode): PodTheme {

@@ -1,0 +1,173 @@
+// Search inside the open chat: a compact floating row under the chat's header. The pill holds the
+// words to look for, which hit is shown of how many ("2 / 3") and the arrows to the hit before and
+// after it; the circle beside it closes the search. The look matches the talk list's search pill.
+import { useMemo, useState } from 'react'
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { CloseIcon, ChevronDownIcon, SearchIcon } from './PodIcons'
+import { ChevronUpIcon } from './PodMenuIcons'
+import {
+  POD_CHAT_MAX_WIDTH,
+  POD_TOUCH,
+  podFloatShadow,
+  usePodTheme,
+  type PodTheme
+} from './pod-theme'
+
+export const POD_CHAT_SEARCH_ROW = POD_TOUCH
+
+export function PodChatSearchBar(props: {
+  top: number
+  query: string
+  /** "2 / 3", or "0 / 0" when nothing matches. */
+  count: string
+  /** There is a hit to move from. */
+  canStep: boolean
+  onQuery: (query: string) => void
+  onStep: (step: 1 | -1) => void
+  onClose: () => void
+  /** The field has the keyboard: the composer stays where it is instead of riding up with it. */
+  onFocusChange: (focused: boolean) => void
+}) {
+  const theme = usePodTheme()
+  const styles = useMemo(() => createStyles(theme), [theme])
+  const [ringed, setRinged] = useState(false)
+  const arrow = props.canStep ? theme.ink : theme.ink3
+  return (
+    <View style={[styles.wrap, { top: props.top }]} pointerEvents="box-none">
+      <View style={styles.row} pointerEvents="box-none" testID="pod-chat-search">
+        <View style={[styles.pill, podFloatShadow(theme), ringed && styles.ringed]}>
+          <SearchIcon color={theme.ink2} size={17} />
+          <TextInput
+            testID="pod-chat-search-input"
+            autoFocus
+            accessibilityLabel="チャット内を検索"
+            value={props.query}
+            onChangeText={props.onQuery}
+            onFocus={() => {
+              setRinged(Platform.OS === 'web')
+              props.onFocusChange(true)
+            }}
+            onBlur={() => {
+              setRinged(false)
+              props.onFocusChange(false)
+            }}
+            // Enter moves to the hit before, as the up arrow does: a search starts at the newest.
+            onSubmitEditing={() => props.onStep(-1)}
+            submitBehavior="submit"
+            placeholder="チャット内を検索"
+            placeholderTextColor={theme.ink3}
+            returnKeyType="search"
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.input}
+          />
+          {props.query.trim().length > 0 ? (
+            <Text
+              testID="pod-chat-search-count"
+              accessibilityLiveRegion="polite"
+              accessibilityLabel={`検索結果 ${props.count}`}
+              allowFontScaling={false}
+              style={styles.count}
+            >
+              {props.count}
+            </Text>
+          ) : null}
+          <Pressable
+            testID="pod-chat-search-prev"
+            accessibilityRole="button"
+            accessibilityLabel="前の検索結果"
+            accessibilityState={{ disabled: !props.canStep }}
+            disabled={!props.canStep}
+            hitSlop={{ top: 6, bottom: 6 }}
+            onPress={() => props.onStep(-1)}
+            style={styles.step}
+          >
+            <ChevronUpIcon color={arrow} />
+          </Pressable>
+          <Pressable
+            testID="pod-chat-search-next"
+            accessibilityRole="button"
+            accessibilityLabel="次の検索結果"
+            accessibilityState={{ disabled: !props.canStep }}
+            disabled={!props.canStep}
+            hitSlop={{ top: 6, bottom: 6 }}
+            onPress={() => props.onStep(1)}
+            style={styles.step}
+          >
+            <ChevronDownIcon color={arrow} size={16} />
+          </Pressable>
+        </View>
+        <Pressable
+          testID="pod-chat-search-close"
+          accessibilityRole="button"
+          accessibilityLabel="検索を閉じる"
+          onPress={props.onClose}
+          style={[styles.circle, podFloatShadow(theme)]}
+        >
+          <CloseIcon color={theme.ink} size={16} />
+        </Pressable>
+      </View>
+    </View>
+  )
+}
+
+function createStyles(theme: PodTheme) {
+  const row = POD_CHAT_SEARCH_ROW
+  return StyleSheet.create({
+    wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+    row: {
+      width: '100%',
+      maxWidth: POD_CHAT_MAX_WIDTH + 24,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 12
+    },
+    pill: {
+      flex: 1,
+      minWidth: 0,
+      height: row,
+      borderRadius: row / 2,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingLeft: 14,
+      paddingRight: 4
+    },
+    ringed: { outlineColor: theme.ink, outlineStyle: 'solid', outlineWidth: 2 },
+    input: {
+      flex: 1,
+      minWidth: 0,
+      height: row,
+      color: theme.ink,
+      fontSize: 15.5,
+      paddingVertical: 0,
+      // The pill is the field's outline; the web preview's own focus ring would double it.
+      outlineStyle: 'solid',
+      outlineWidth: 0
+    },
+    count: {
+      flexShrink: 0,
+      color: theme.ink3,
+      fontSize: 13,
+      fontVariant: ['tabular-nums'],
+      marginRight: 2
+    },
+    step: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0
+    },
+    circle: {
+      width: row,
+      height: row,
+      borderRadius: row / 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0
+    }
+  })
+}

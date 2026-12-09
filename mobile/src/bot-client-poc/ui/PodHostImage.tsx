@@ -1,5 +1,6 @@
 // An image the host keeps (a bot's screenshot, an item's attachment): read through the facade, with
-// a quiet loading box, a named fallback when it can't be read, and a tap to see it large.
+// a quiet named box while it loads or draws, the same box saying so when it can't be read or the
+// phone can't draw it, and a tap to see it large.
 import { useEffect, useState } from 'react'
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { ImageIcon } from './PodIcons'
@@ -65,6 +66,9 @@ export function PodHostImage({
     }
   }, [path, previewUri, loadImage])
 
+  // The picture itself can still fail on the phone (a format its decoder doesn't read) or take a
+  // moment to draw: the frame says which, by name, instead of standing empty.
+  const [drawn, setDrawn] = useState<{ uri: string; state: 'shown' | 'broken' } | null>(null)
   const name = basename(path)
   const box = {
     width,
@@ -74,29 +78,57 @@ export function PodHostImage({
     borderColor: theme.borderStrong,
     backgroundColor: theme.surfaceSoft
   }
-  if (state.kind === 'ready') {
+  const uri = state.kind === 'ready' ? state.uri : null
+  const drawing = uri !== null && drawn?.uri === uri ? drawn.state : null
+  if (uri !== null && drawing !== 'broken') {
     return (
       <Pressable
         testID={testID ? `${testID}-ready` : undefined}
         accessibilityRole="imagebutton"
         accessibilityLabel={`${name} を拡大`}
-        onPress={() => onOpen(state.uri, name)}
+        onPress={() => onOpen(uri, name)}
         style={[box, styles.clip]}
       >
-        <Image source={{ uri: state.uri }} style={{ width, height }} resizeMode="cover" />
+        {drawing === 'shown' ? null : (
+          <View style={[StyleSheet.absoluteFill, styles.placeholder]}>
+            <Label name={name} note="読み込み中…" />
+          </View>
+        )}
+        <Image
+          source={{ uri }}
+          style={{ width, height }}
+          resizeMode="cover"
+          onLoad={() => setDrawn({ uri, state: 'shown' })}
+          onError={() => setDrawn({ uri, state: 'broken' })}
+        />
       </Pressable>
     )
   }
+  const kind = state.kind === 'loading' ? 'loading' : 'failed'
   return (
-    <View testID={testID ? `${testID}-${state.kind}` : undefined} style={[box, styles.placeholder]}>
+    <View
+      testID={testID ? `${testID}-${kind}` : undefined}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={`${name}（${kind === 'loading' ? '読み込み中' : '表示できません'}）`}
+      style={[box, styles.placeholder]}
+    >
+      <Label name={name} note={kind === 'loading' ? '読み込み中…' : '画像を表示できません'} />
+    </View>
+  )
+}
+
+/** A quiet picture icon, the file's name and what is happening to it. */
+function Label({ name, note }: { name: string; note: string }) {
+  const theme = usePodTheme()
+  return (
+    <>
       <ImageIcon color={theme.ink3} />
       <Text numberOfLines={1} ellipsizeMode="middle" style={[styles.name, { color: theme.ink2 }]}>
         {name}
       </Text>
-      <Text style={[styles.note, { color: theme.ink3 }]}>
-        {state.kind === 'loading' ? '読み込み中…' : '画像を表示できません'}
-      </Text>
-    </View>
+      <Text style={[styles.note, { color: theme.ink3 }]}>{note}</Text>
+    </>
   )
 }
 

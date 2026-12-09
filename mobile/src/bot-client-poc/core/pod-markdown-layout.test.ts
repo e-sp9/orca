@@ -5,6 +5,7 @@ import {
   podFitTableColumns,
   podInlineSpans,
   podMarkdownIsWide,
+  podNumberColumn,
   podScrollsFurther,
   podStandaloneLink,
   podTableColumnWidths,
@@ -177,5 +178,24 @@ describe('podInlineSpans', () => {
     expect(marked(podInlineSpans(podParseMarkdown('[手順](item:9) を `参照`')))).toBe(
       '<item>手順</item> を <code>参照</code>'
     )
+  })
+})
+
+describe('a numbered list’s number column', () => {
+  it('holds "1." at the standard size and widens with each further digit', () => {
+    expect(podNumberColumn(17, 1, 1)).toBe(17)
+    expect(podNumberColumn(17, 2, 1)).toBe(26)
+    expect(podNumberColumn(15, 3, 1)).toBe(33)
+  })
+
+  it('grows with the phone’s text size, so the "." never drops to a second line', () => {
+    expect(podNumberColumn(17, 1, 1.35)).toBe(23)
+    expect(podNumberColumn(17, 2, 1.35)).toBe(36)
+    expect(podNumberColumn(15, 1, 2)).toBe(30)
+  })
+
+  it('never narrows below the standard size', () => {
+    expect(podNumberColumn(17, 1, 0.85)).toBe(17)
+    expect(podNumberColumn(17, 0, Number.NaN)).toBe(17)
   })
 })

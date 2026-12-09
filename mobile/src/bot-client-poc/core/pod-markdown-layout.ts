@@ -205,3 +205,16 @@ const SIDE_SCROLL_SLACK = 4
 export function podScrollsFurther(room: number, content: number, offsetX: number): boolean {
   return room > 0 && content - (Math.max(0, offsetX) + room) > SIDE_SCROLL_SLACK
 }
+
+/** Each digit past the first widens a numbered list's number column by this much. */
+const NUMBER_DIGIT = 9
+
+/**
+ * The least width of a numbered list's number column: `base` holds "1." at the standard text size,
+ * each further digit adds room, and the whole grows with the phone's text size, so "1." keeps to
+ * one line at 135% and beyond. A scale below 1 (or one that isn't a number) never narrows it.
+ */
+export function podNumberColumn(base: number, digits: number, fontScale: number): number {
+  const scale = Number.isFinite(fontScale) && fontScale > 1 ? fontScale : 1
+  return Math.ceil((base + (Math.max(1, digits) - 1) * NUMBER_DIGIT) * scale)
+}

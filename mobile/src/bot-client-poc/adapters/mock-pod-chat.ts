@@ -9,8 +9,8 @@ import {
 } from '../core/pod-ask-answer'
 import type { PodHostLink, PodTranscript } from '../core/pod-chat-model'
 import type { MockBot, MockChat } from './mock-pod-chat-demo-data'
+import { DEMO_HOST_IMAGES } from './mock-pod-chat-demo-images'
 import {
-  DEMO_HOST_IMAGES,
   DEMO_ITEM_CHATS,
   DEMO_VISUAL,
   demoHostBots,

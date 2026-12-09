@@ -32,12 +32,16 @@ export type PodMessageHandlers = PodPromptControls & {
 export function PodTimelineView({
   entries,
   handlers,
-  onWaitingLayout
+  highlightId,
+  onRowLayout
 }: {
   entries: readonly PodTimelineEntry[]
   handlers: PodMessageHandlers
-  /** Where each waiting card sits in the scroll content (top and height), for jumping back to a card. */
-  onWaitingLayout?: (id: string, top: number, height: number) => void
+  /** The row a search inside the chat stopped on: a soft band behind it. */
+  highlightId?: string | null
+  /** Where each row sits in the scroll content (top and height): a waiting card is jumped back to,
+   *  and a search hit is scrolled to. */
+  onRowLayout?: (id: string, top: number, height: number, waiting: boolean) => void
 }) {
   const styles = usePodMessageStyles()
   const gapStyle: Record<PodTimelineGap, object> = {
@@ -57,16 +61,24 @@ export function PodTimelineView({
             key={entry.message.id}
             style={gapStyle[entry.gap]}
             onLayout={
-              onWaitingLayout && podIsWaiting(entry.message)
+              onRowLayout
                 ? (event) =>
-                    onWaitingLayout(
+                    onRowLayout(
                       entry.message.id,
                       event.nativeEvent.layout.y,
-                      event.nativeEvent.layout.height
+                      event.nativeEvent.layout.height,
+                      podIsWaiting(entry.message)
                     )
                 : undefined
             }
           >
+            {entry.message.id === highlightId ? (
+              <View
+                testID={`pod-search-hit-${entry.message.id}`}
+                pointerEvents="none"
+                style={styles.searchHit}
+              />
+            ) : null}
             <PodMessageView message={entry.message} handlers={handlers} />
           </View>
         )

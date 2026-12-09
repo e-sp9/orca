@@ -30,6 +30,17 @@ export function createPodMessageStyles(theme: PodTheme) {
       paddingBottom: 16,
       fontVariant: ['tabular-nums']
     },
+    /** Behind the row a search stopped on: a soft band a little wider than the row, so the bubble
+     *  or card itself keeps its own colours. */
+    searchHit: {
+      position: 'absolute',
+      left: -8,
+      right: -8,
+      top: -5,
+      bottom: -5,
+      borderRadius: 24,
+      backgroundColor: theme.searchHit
+    },
     botBubble: {
       alignSelf: 'flex-start',
       maxWidth: POD_BOT_COLUMN,

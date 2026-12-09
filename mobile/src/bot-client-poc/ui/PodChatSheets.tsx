@@ -1,6 +1,7 @@
-// PodChat's sheets: switch or start a chat, the … menu, the host this phone talks to (with the
-// theme and a list refresh, which the list's own corner button opens), and the near full-screen
-// viewers for an inline HTML document and a host image.
+// PodChat's sheets: switch or start a chat, the host this phone talks to (with the theme and a
+// list refresh, which the list's own corner button opens), and the near full-screen viewers for an
+// inline HTML document and a host image. Every row carries a small icon; the chat's own menu is the
+// popover under its … button (PodChatMenu), not a sheet.
 import { Image, StyleSheet, Text } from 'react-native'
 import type {
   PodBot,
@@ -10,13 +11,31 @@ import type {
   PodVisualRead
 } from '../core/pod-chat-model'
 import { podRelativeTime } from '../core/pod-bot-list'
+import {
+  podHostPathLabel,
+  podHostStateLabel,
+  podPreviewLine,
+  podThemeChoice,
+  type PodThemeChoice
+} from '../core/pod-bot-profile'
+import { DesktopIcon, ImageIcon, QrIcon } from './PodIcons'
+import {
+  ChatIcon,
+  ComposeIcon,
+  HomeIcon,
+  ProfileIcon,
+  PulseIcon,
+  RefreshIcon,
+  RouteIcon,
+  ThemeIcon
+} from './PodMenuIcons'
+import { PodThemeSegments, usePodStackedControl } from './PodSettingsGroup'
 import { PodSheet, PodSheetRow } from './PodSheet'
 import { PodVisualFrame } from './PodVisualFrame'
 import { usePodTheme, type PodThemeMode } from './pod-theme'
 
 export type PodChatSheet =
   | { kind: 'threads' }
-  | { kind: 'menu' }
   | { kind: 'host' }
   | { kind: 'attach' }
   | {
@@ -33,24 +52,23 @@ export function PodChatSheets(props: {
   bot: PodBot | null
   /** The chat open now, marked in the chat list. */
   chatId: string | null
-  botPinned: boolean
   threads: readonly PodThread[]
   host: PodHostLink
   mode: PodThemeMode
-  /** The theme follows the system's Light / Dark (nothing picked in the menu). */
+  /** The theme follows the system's Light / Dark (nothing picked for PodChat). */
   followingSystem: boolean
   now: number
   bottomInset: number
   onClose: () => void
   onPickThread: (chatId: string) => void
   onNewThread: () => void
-  onToggleMode: () => void
-  onFollowSystem: () => void
-  onTogglePin: () => void
+  onOpenProfile: () => void
+  onTheme: (choice: PodThemeChoice) => void
   onRefresh: () => void
   onRepair: () => void
 }) {
   const theme = usePodTheme()
+  const stacked = usePodStackedControl()
   const { sheet, bot, threads, host, now, bottomInset } = props
   return (
     <>
@@ -61,19 +79,35 @@ export function PodChatSheets(props: {
           bottomInset={bottomInset}
           testID="pod-sheet-threads"
           footer={
-            <PodSheetRow
-              label="新しいチャットを始める"
-              onPress={props.onNewThread}
-              testID="pod-thread-new"
-            />
+            <>
+              <PodSheetRow
+                icon={(color) => <ComposeIcon color={color} size={18} />}
+                label="新しいチャットを始める"
+                onPress={props.onNewThread}
+                testID="pod-thread-new"
+              />
+              <PodSheetRow
+                icon={(color) => <ProfileIcon color={color} size={18} />}
+                label="プロフィールを表示"
+                onPress={props.onOpenProfile}
+                testID="pod-thread-profile"
+              />
+            </>
           }
         >
           {threads.map((each) => (
             <PodSheetRow
               key={each.chatId}
               testID={`pod-thread-${each.chatId}`}
+              icon={(color) =>
+                each.home ? (
+                  <HomeIcon color={color} size={18} />
+                ) : (
+                  <ChatIcon color={color} size={18} />
+                )
+              }
               label={each.home ? 'Home' : each.title}
-              detail={each.preview}
+              detail={podPreviewLine(each.preview)}
               current={each.chatId === props.chatId}
               trailingAccent={each.live === 'needs-you'}
               trailing={
@@ -89,26 +123,6 @@ export function PodChatSheets(props: {
         </PodSheet>
       ) : null}
 
-      {sheet.kind === 'menu' ? (
-        <PodSheet
-          title="メニュー"
-          onClose={props.onClose}
-          bottomInset={bottomInset}
-          testID="pod-sheet-menu"
-        >
-          <ThemeRows {...props} testID="pod-menu-theme" />
-          {bot ? (
-            <PodSheetRow
-              label={props.botPinned ? 'ピン留めを外す' : '上部にピン留め'}
-              onPress={props.onTogglePin}
-              testID="pod-menu-pin"
-            />
-          ) : null}
-          <PodSheetRow label="新しいチャット" onPress={props.onNewThread} />
-          <PodSheetRow label="一覧を更新" onPress={props.onRefresh} />
-        </PodSheet>
-      ) : null}
-
       {sheet.kind === 'host' ? (
         <PodSheet
           title="接続先と設定"
@@ -116,38 +130,52 @@ export function PodChatSheets(props: {
           bottomInset={bottomInset}
           testID="pod-sheet-host"
         >
-          <PodSheetRow label={host.name} detail={`ホスト ID: ${host.hostId}`} />
           <PodSheetRow
+            icon={(color) => <DesktopIcon color={color} size={18} />}
+            label={host.name}
+            detail={`ホスト ID: ${host.hostId}`}
+          />
+          <PodSheetRow
+            icon={(color) => <RouteIcon color={color} size={18} />}
             label="接続経路"
-            trailing={
-              host.path === 'relay'
-                ? 'Relay（E2EE）'
-                : host.path === 'direct'
-                  ? 'Direct（LAN / Tailscale）'
-                  : host.path === 'mock'
-                    ? 'デモ（モック）'
-                    : '不明'
+            trailing={podHostPathLabel(host.path)}
+          />
+          <PodSheetRow
+            icon={(color) => <PulseIcon color={color} size={18} />}
+            label="状態"
+            trailing={podHostStateLabel(host.state)}
+          />
+          <PodSheetRow
+            icon={(color) => <ThemeIcon color={color} size={18} />}
+            label="外観テーマ"
+            stacked={stacked}
+            control={
+              <PodThemeSegments
+                testID="pod-host-theme"
+                choice={podThemeChoice(props.mode, props.followingSystem)}
+                onChoice={props.onTheme}
+              />
             }
           />
           <PodSheetRow
-            label="状態"
-            trailing={
-              host.state === 'connected'
-                ? '接続中'
-                : host.state === 'connecting'
-                  ? '接続処理中'
-                  : '切断'
-            }
+            icon={(color) => <RefreshIcon color={color} size={18} />}
+            label="一覧を更新"
+            onPress={props.onRefresh}
+            testID="pod-host-refresh"
           />
-          <ThemeRows {...props} testID="pod-host-theme" />
-          <PodSheetRow label="一覧を更新" onPress={props.onRefresh} testID="pod-host-refresh" />
-          <PodSheetRow label="ペアリングをやり直す" onPress={props.onRepair} />
+          <PodSheetRow
+            icon={(color) => <QrIcon color={color} size={17} />}
+            label="ペアリングをやり直す"
+            onPress={props.onRepair}
+            testID="pod-host-repair"
+          />
         </PodSheet>
       ) : null}
 
       {sheet.kind === 'attach' ? (
         <PodSheet title="添付" onClose={props.onClose} bottomInset={bottomInset}>
           <PodSheetRow
+            icon={(color) => <ImageIcon color={color} size={18} />}
             label="この環境では写真ピッカーが未接続です"
             detail="アプリ版では端末の写真・スクショを選べます"
           />
@@ -187,32 +215,6 @@ export function PodChatSheets(props: {
           <Image source={{ uri: sheet.uri }} style={styles.image} resizeMode="contain" />
         </PodSheet>
       ) : null}
-    </>
-  )
-}
-
-/** Light / Dark, and back to the system's choice. */
-function ThemeRows(props: {
-  mode: PodThemeMode
-  followingSystem: boolean
-  onToggleMode: () => void
-  onFollowSystem: () => void
-  testID: string
-}) {
-  return (
-    <>
-      <PodSheetRow
-        label={props.mode === 'light' ? 'ダークモードにする' : 'ライトモードにする'}
-        onPress={props.onToggleMode}
-        testID={props.testID}
-      />
-      <PodSheetRow
-        label="システム設定に従う"
-        trailing={props.followingSystem ? '使用中' : null}
-        current={props.followingSystem}
-        onPress={props.followingSystem ? undefined : props.onFollowSystem}
-        testID={`${props.testID}-system`}
-      />
     </>
   )
 }

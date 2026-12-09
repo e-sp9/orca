@@ -1,32 +1,10 @@
-// The demo host's documents, host-side images and Bot item asks. Generic on purpose.
+// The demo host's documents and Bot item asks (its pictures: mock-pod-chat-demo-images). Generic on
+// purpose.
 import type { PodItemAskMessage } from '../core/pod-chat-model'
 import { podItemAskMessage } from '../core/pod-item-ask'
 import { demoCardsBot } from './mock-pod-chat-demo-cards'
 import { demoBots, type MockBot } from './mock-pod-chat-demo-data'
 import { demoReportBot } from './mock-pod-chat-demo-report'
-
-// Base64 (ASCII-only drawings), which every Image implementation decodes.
-function svgDataUri(svg: string): string {
-  return `data:image/svg+xml;base64,${btoa(svg)}`
-}
-
-/** Images the demo host can read, by host path; any other path reads as missing. */
-export const DEMO_HOST_IMAGES: Readonly<Record<string, string>> = {
-  '/demo/research/hosting-chart.png': svgDataUri(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200">
-<rect width="320" height="200" fill="#f6f6f4"/><text x="16" y="28" font-family="sans-serif" font-size="13" fill="#444">Monthly cost (3 hosts)</text>
-<rect x="40" y="110" width="52" height="66" rx="6" fill="#d4d4d0"/><rect x="134" y="70" width="52" height="106" rx="6" fill="#18181b"/>
-<rect x="228" y="48" width="52" height="128" rx="6" fill="#1f7aec"/><line x1="24" y1="177" x2="296" y2="177" stroke="#dededb"/></svg>`
-  ),
-  '/demo/items/staging-diff.png': svgDataUri(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180">
-<rect width="320" height="180" fill="#18181b"/><rect x="14" y="14" width="292" height="24" rx="6" fill="#27272a"/>
-<text x="24" y="31" font-family="monospace" font-size="11" fill="#a1a1aa">migrate --dry-run staging</text>
-<rect x="14" y="50" width="292" height="22" rx="4" fill="#14532d"/><text x="24" y="65" font-family="monospace" font-size="11" fill="#86efac">+ users.last_seen_at (index)</text>
-<rect x="14" y="78" width="292" height="22" rx="4" fill="#14532d"/><text x="24" y="93" font-family="monospace" font-size="11" fill="#86efac">+ orders.archived (default false)</text>
-<text x="24" y="130" font-family="monospace" font-size="11" fill="#e4e4e7">rehearsal: 14m 52s - 0 errors</text></svg>`
-  )
-}
 
 /** Each demo bot's items waiting on the owner, by bot id. */
 export function demoItemAsks(now: number): Record<string, PodItemAskMessage[]> {

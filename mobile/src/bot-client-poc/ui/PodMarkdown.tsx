@@ -4,11 +4,20 @@
 // only on the web or in mail (marked on standalone lines). Item and file links show their
 // words as quiet chips and open nothing.
 import { useMemo, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native'
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type TextStyle
+} from 'react-native'
 import { podParseMarkdown } from '../core/pod-markdown'
 import {
   podCloseStreamingTail,
   podInlineSpans,
+  podNumberColumn,
   podStandaloneLink,
   podWithCaret
 } from '../core/pod-markdown-layout'
@@ -129,6 +138,7 @@ function ListMarker({
 }) {
   const { styles, metrics } = draw
   const theme = usePodTheme()
+  const { fontScale } = useWindowDimensions()
   if (item.checked !== null) {
     return (
       <View style={styles.taskCol}>
@@ -140,8 +150,11 @@ function ListMarker({
   }
   if (list.ordered) {
     const widest = String(list.start + list.items.length - 1).length
+    // The column grows with the phone's text size and never wraps: at 135% a fixed column sent
+    // the "." of "1." to a second line.
+    const column = podNumberColumn(metrics.numberWidth, widest, fontScale)
     return (
-      <Text style={[styles.number, { width: metrics.numberWidth + (widest - 1) * 9 }]}>
+      <Text numberOfLines={1} style={[styles.number, { minWidth: column }]}>
         {`${list.start + index}.`}
       </Text>
     )

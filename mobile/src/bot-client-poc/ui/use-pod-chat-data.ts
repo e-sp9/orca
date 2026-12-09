@@ -287,7 +287,8 @@ export function usePodItemAsks(
         .listItemAsks(botId, itemsChatId, signal)
         .then((asks) => {
           if (target.request === mine) {
-            setState({ target, asks, read: { startedSeq, messages: asks } })
+            // The whole waiting list of this chat: an item it leaves out no longer waits.
+            setState({ target, asks, read: { startedSeq, messages: asks, itemsChatId } })
           }
         })
         .catch(() => {})
