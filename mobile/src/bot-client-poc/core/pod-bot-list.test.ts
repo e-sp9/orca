@@ -9,6 +9,9 @@ import {
   podGlyphFor,
   podListedBots,
   podNeedsYouElsewhere,
+  podNeedsYouInOtherChats,
+  podSelectedBot,
+  podShowsBotList,
   podNeedsYouTotal,
   podPinnedBots,
   podRelativeTime,
@@ -55,34 +58,27 @@ describe('podWorkingTotal', () => {
 })
 
 describe('podNeedsYouElsewhere', () => {
-  const bots = [bot('open', { needsYou: 2 }), bot('b', { needsYou: 1 }), bot('c', { needsYou: 3 })]
-  const thread = (chatId: string, extra: Partial<PodThread> = {}): PodThread => ({
-    chatId,
-    itemsChatId: chatId,
-    title: chatId,
-    home: false,
-    live: 'idle',
-    lastActiveAt: 0,
-    preview: null,
-    closed: false,
-    ...extra
-  })
+  const bots = [bot('open', { needsYou: 4 }), bot('other', { needsYou: 3 })]
+  const counts = new Map([
+    ['open:home', 2],
+    ['open:other', 2]
+  ])
 
-  it('leaves the open bot’s own count out', () => {
-    expect(podNeedsYouElsewhere(bots, 'open')).toBe(4)
-    expect(podNeedsYouElsewhere(bots, null)).toBe(6)
-    expect(podNeedsYouElsewhere([bot('open', { needsYou: 2 })], 'open')).toBe(0)
+  it('adds item counts across bots and excludes every item in the displayed chat', () => {
+    const otherChats = podNeedsYouInOtherChats(counts, 'open:home')
+    expect(otherChats).toBe(2)
+    expect(podNeedsYouElsewhere(bots, 'open', otherChats)).toBe(5)
+    expect(podNeedsYouElsewhere(bots, null, 0)).toBe(7)
   })
+})
 
-  it('adds the open bot’s other chats that wait, but not the open chat or a closed one', () => {
-    const threads = [
-      thread('open:home', { live: 'needs-you' }),
-      thread('open:t2', { live: 'needs-you' }),
-      thread('open:t3', { live: 'replying' }),
-      thread('open:t4', { live: 'needs-you', closed: true })
-    ]
-    expect(podNeedsYouElsewhere(bots, 'open', threads, 'open:home')).toBe(5)
-    expect(podNeedsYouElsewhere(bots, 'open', threads, 'open:t3')).toBe(6)
+describe('bot selection after a list refresh', () => {
+  it('switches to a valid bot or shows the list if the selection cannot be resolved', () => {
+    const remaining = bot('remaining')
+    expect(podSelectedBot([remaining], 'deleted', remaining)).toBe(remaining)
+    const empty = podSelectedBot([], 'deleted', null)
+    expect(empty).toBeNull()
+    expect(podShowsBotList(false, empty)).toBe(true)
   })
 })
 

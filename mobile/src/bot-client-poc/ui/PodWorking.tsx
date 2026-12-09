@@ -33,8 +33,11 @@ export function PodWorking({ glyph }: { glyph: PodGlyph }) {
   const reduced = useReduceMotion()
   const phase = useRef(new Animated.Value(0)).current
   const letters = useMemo(
-    () => LETTERS.map((_, index) => phase.interpolate(podShimmerRange(index, LETTERS.length))),
-    [phase]
+    () =>
+      LETTERS.map((_, index) =>
+        phase.interpolate(podShimmerRange(index, LETTERS.length, theme.mode))
+      ),
+    [phase, theme.mode]
   )
 
   useEffect(() => {

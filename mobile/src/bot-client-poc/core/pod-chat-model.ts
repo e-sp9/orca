@@ -22,7 +22,8 @@ export type PodBot = {
   /** Visible Needs you count, as the host's `bots.list` reports it. */
   needsYou: number
   /** A chat of the bot is replying right now. */
-  working: boolean
+  working: boolean | null
+  itemStaleDays?: number | null
   paused: boolean
   /** The last line said, for the list row. */
   preview: string | null

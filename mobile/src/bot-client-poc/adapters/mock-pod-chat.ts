@@ -14,6 +14,7 @@ import {
   DEMO_ITEM_CHATS,
   DEMO_VISUAL,
   demoItemAsks,
+  demoNeedsYouByChat,
   demoLongNameBot
 } from './mock-pod-chat-demo-extras'
 import { demoReportBot } from './mock-pod-chat-demo-report'
@@ -70,16 +71,14 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     return null
   }
 
-  /** What the host's bots.list would count: open chat prompts plus open item asks. */
   const recount = (bot: MockBot): void => {
-    const prompts = bot.chats.flatMap((chat) =>
-      chat.messages.filter(
-        (message) =>
-          (message.kind === 'ask' || message.kind === 'approval') && message.state === 'pending'
+    bot.bot = {
+      ...bot.bot,
+      needsYou: [...demoNeedsYouByChat(bot, itemAsks[bot.bot.id] ?? []).values()].reduce(
+        (sum, count) => sum + count,
+        0
       )
-    )
-    const items = (itemAsks[bot.bot.id] ?? []).filter((ask) => ask.state === 'pending')
-    bot.bot = { ...bot.bot, needsYou: prompts.length + items.length }
+    }
   }
   bots.forEach(recount)
 
@@ -236,6 +235,10 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
           : '了解しました。進め方を整理して、決まったらここで報告します。'
       )
       return { status: 'accepted' }
+    },
+    async listNeedsYouByChat(botId) {
+      const bot = bots.find((each) => each.bot.id === botId)
+      return bot ? demoNeedsYouByChat(bot, itemAsks[bot.bot.id] ?? []) : new Map()
     },
     async listItemAsks(botId, itemsChatId) {
       return (itemAsks[botId] ?? []).filter(

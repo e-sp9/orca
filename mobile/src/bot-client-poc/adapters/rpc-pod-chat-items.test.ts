@@ -9,6 +9,7 @@ import { podTapPick } from '../core/pod-ask-answer'
 import type { PodItemAskMessage } from '../core/pod-chat-model'
 import { fakeRpcClient } from './pod-fake-rpc-client.test-fixture'
 import { createRpcPodChat } from './rpc-pod-chat'
+import { readPodNeedsYouByChat } from './rpc-pod-chat-items'
 
 const ask = {
   context: 'Staging rehearsal passed.',
@@ -96,6 +97,28 @@ async function firstAsk(facade: ReturnType<typeof pod>['pod']): Promise<PodItemA
 }
 
 describe('Bot item asks over the official item operations', () => {
+  it('counts every visible Needs you item by chat even when the chat has no live prompt', async () => {
+    const idleChat = { id: 'idle', kind: 'chat', title: null }
+    const { client } = fakeRpcClient({
+      'bots.items.owner.list': () => ({
+        ...listed,
+        items: [
+          item('needs_you'),
+          item('needs_you', { uid: 'item-2', chat: idleChat, question: null }),
+          item('needs_you', { uid: 'item-3', chat: idleChat }),
+          item('working', { uid: 'item-4', chat: idleChat }),
+          item('needs_you', { uid: 'item-5', chat: idleChat, snoozedUntil: 4_000 })
+        ]
+      })
+    })
+    await expect(readPodNeedsYouByChat(client, 'b1', null, 3_000, {})).resolves.toEqual(
+      new Map([
+        ['home-1', 1],
+        ['idle', 2]
+      ])
+    )
+  })
+
   it('skips item details when the list answers after cancellation', async () => {
     const controller = new AbortController()
     const { pod: facade, calls } = pod(

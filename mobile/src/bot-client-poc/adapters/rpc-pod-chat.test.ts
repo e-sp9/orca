@@ -111,6 +111,29 @@ describe('createRpcPodChat', () => {
     })
   })
 
+  it('finds working bots beyond the preview limit and distinguishes unread trees', async () => {
+    const { client } = fakeClient({
+      'bots.list': () => ({
+        ...botsList(),
+        bots: Array.from({ length: 14 }, (_, index) => bot(`b${index + 1}`, 'Bot', 'home'))
+      }),
+      'bots.chatTree': (params) => {
+        const { botId } = params as { botId: string }
+        if (botId === 'b14') {
+          throw new Error('tree unavailable')
+        }
+        return {
+          chats: [chat('home', { preview: 'Home', live: botId === 'b13' ? 'replying' : 'idle' })],
+          workspaceChats: {}
+        }
+      }
+    })
+    const bots = await createRpcPodChat({ client, host: { id: 'h', name: 'desk' } }).listBots()
+    expect(bots[11]).toMatchObject({ id: 'b12', working: false, preview: 'Home' })
+    expect(bots[12]).toMatchObject({ id: 'b13', working: true, preview: null })
+    expect(bots[13]).toMatchObject({ id: 'b14', working: null, preview: null })
+  })
+
   it('starts a chat with bots.session.start', async () => {
     const { client, calls } = fakeClient({
       'bots.session.start': () => ({ sessionId: 'new-chat' })

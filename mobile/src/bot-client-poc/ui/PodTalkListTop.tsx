@@ -61,6 +61,7 @@ export function PodTalkListFilters(props: {
   filter: PodListFilter
   needsTotal: number
   workingTotal: number
+  workingIncomplete: boolean
   onFilter: (filter: PodListFilter) => void
 }) {
   const theme = usePodTheme()
@@ -81,20 +82,23 @@ export function PodTalkListFilters(props: {
     >
       {chips.map((chip) => {
         const active = props.filter === chip.filter
+        const partial = chip.filter === 'working' && props.workingIncomplete
+        const caption = chip.count === null ? chip.label : `${chip.label} ${chip.count}`
+        const label = partial ? `${chip.label}（一部の実行状況を取得できません）` : caption
         return (
           <Pressable
             key={chip.filter}
             testID={`pod-filter-${chip.filter}`}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
-            accessibilityLabel={chip.count === null ? chip.label : `${chip.label} ${chip.count} 件`}
+            accessibilityLabel={label}
             hitSlop={4}
             onPress={() => props.onFilter(chip.filter)}
             style={[styles.chip, active && styles.chipActive]}
           >
             {chip.filter === 'needs-you' && chip.count ? <View style={styles.chipDot} /> : null}
             <Text style={[styles.chipText, active && styles.chipTextActive]}>
-              {chip.count === null ? chip.label : `${chip.label} ${chip.count}`}
+              {partial ? (chip.count ? `${caption}+` : `${chip.label} —`) : caption}
             </Text>
           </Pressable>
         )

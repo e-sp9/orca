@@ -22,7 +22,6 @@ import type {
   PodThread,
   PodTranscript
 } from '../core/pod-chat-model'
-import { podShowsJumpToLatest } from '../core/pod-chat-scroll'
 import { podTimeline } from '../core/pod-timeline'
 import {
   podJumpOffset,
@@ -59,6 +58,7 @@ export type PodChatPaneProps = {
   sidebar: { open: boolean; onToggle: () => void } | null
   /** What waits on the person outside this chat; the lead pill carries the count. */
   needsElsewhere: number
+  needsInOtherThreads: number
   now: number
   topInset: number
   bottomInset: number
@@ -161,7 +161,12 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   }, [keyboard])
 
   // A chat at its newest row stays there as rows arrive, cards grow or the dock grows taller.
-  const follow = usePodChatFollow({ scroll, offsetY: scrollY, onMoved: measureAbove })
+  const follow = usePodChatFollow({
+    scroll,
+    offsetY: scrollY,
+    onMoved: measureAbove,
+    onJumpVisibility: setAwayFromLatest
+  })
   const { followEnd } = follow
   const dockWas = useRef(dockHeight)
   useEffect(() => {
@@ -197,12 +202,6 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
       scroll.current?.scrollTo({ y: podJumpOffset(box, coveredTop), animated: true })
     }
   }
-  // The chat follows again once the scroll arrives near the end.
-  const jumpToLatest = () => {
-    setAwayFromLatest(false)
-    scroll.current?.scrollToEnd({ animated: true })
-  }
-
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
     const metrics = {
@@ -210,9 +209,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
       viewportHeight: layoutMeasurement.height,
       contentHeight: contentSize.height
     }
-    const following = follow.onScroll(metrics)
-    setAwayFromLatest(!following && podShowsJumpToLatest(metrics))
-    measureAbove()
+    follow.onScroll(metrics)
   }
   return (
     <View style={styles.pane} testID="pod-chat-pane">
@@ -275,6 +272,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
         thread={props.thread}
         sidebar={props.sidebar}
         needsElsewhere={props.needsElsewhere}
+        needsInOtherThreads={props.needsInOtherThreads}
         demo={props.demo}
         onBack={props.onBack}
         onOpenThreads={props.onOpenThreads}
@@ -289,7 +287,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
             accessibilityRole="button"
             accessibilityLabel="最新のメッセージへ"
             hitSlop={8}
-            onPress={jumpToLatest}
+            onPress={follow.jumpToLatest}
             style={[styles.latest, podFloatShadow(theme)]}
           >
             <ChevronDownIcon color={theme.ink} size={16} />

@@ -1,7 +1,7 @@
 // The bottom of the talk list, in the thumb's reach: a quick switch to what waits on you beside a
 // wide search pill. On the search screen it becomes the search field with a ✕ to leave, and rides
 // on the soft keyboard. The list scrolls and fades out under it.
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { CloseIcon, FilterIcon, SearchIcon } from './PodIcons'
 import { POD_TOUCH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
@@ -22,6 +22,7 @@ export function PodTalkListDock(props: {
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
+  const [focused, setFocused] = useState(false)
   const keyboard = usePodKeyboardHeight()
   // Android (edge to edge) reports the keyboard without the navigation bar strip under it; iOS
   // counts the home indicator in.
@@ -37,11 +38,13 @@ export function PodTalkListDock(props: {
     >
       {props.searchOpen ? (
         <>
-          <View style={[styles.pill, podFloatShadow(theme)]}>
+          <View style={[styles.pill, podFloatShadow(theme), focused && styles.focused]}>
             <SearchIcon color={theme.ink2} size={18} />
             <TextInput
               testID="pod-search-input"
               autoFocus
+              onFocus={() => setFocused(Platform.OS === 'web')}
+              onBlur={() => setFocused(false)}
               value={props.query}
               onChangeText={props.onQuery}
               placeholder="検索"
@@ -134,6 +137,7 @@ function createStyles(theme: PodTheme) {
       gap: 10,
       paddingHorizontal: 16
     },
+    focused: { outlineColor: theme.ink, outlineStyle: 'solid', outlineWidth: 2 },
     hint: { fontSize: 16, color: theme.ink3 },
     input: {
       flex: 1,

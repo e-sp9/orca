@@ -36,6 +36,7 @@ export type PodTheme = {
   onTint: string
   /** A pinned bot's star. */
   star: string
+  onStar: string
   ink: string
   ink2: string
   ink3: string
@@ -84,9 +85,10 @@ export const POD_LIGHT: PodTheme = {
   tint: '#141414',
   onTint: '#FFFFFF',
   star: '#F5A623',
+  onStar: '#141414',
   ink: '#0E0E0E',
   ink2: '#5C5C5C',
-  ink3: '#8A8A8A',
+  ink3: '#686868',
   border: '#EDEDED',
   borderStrong: '#E2E2E2',
   accent: '#E8650F',
@@ -132,6 +134,7 @@ export const POD_DARK: PodTheme = {
   tint: '#F2F2F2',
   onTint: '#141414',
   star: '#F5A623',
+  onStar: '#141414',
   ink: '#F4F4F4',
   ink2: '#BDBDBD',
   ink3: '#8E8E8E',
@@ -207,3 +210,4 @@ export const POD_LIST_PANE_WIDTH = 300
 export const POD_CHAT_MAX_WIDTH = 720
 /** The smallest comfortable touch target (Material 48dp, Apple 44pt). */
 export const POD_TOUCH = 44
+export const POD_MIN_TAP_TARGET = 48

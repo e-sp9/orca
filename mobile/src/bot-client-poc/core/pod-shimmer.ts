@@ -9,10 +9,10 @@ const SWEEP = 0.72
 /** How many letters wide the highlight's slope is on each side. */
 const SPREAD = 2.4
 
-export const POD_SHIMMER_DIM = 0.38
+export const POD_SHIMMER_DIM = { light: 0.6, dark: 0.5 }
 export const POD_SHIMMER_BRIGHT = 1
 /** The whole line's opacity when motion is reduced: steady, between dim and bright. */
-export const POD_SHIMMER_STILL = 0.62
+export const POD_SHIMMER_STILL = 0.68
 
 export type PodShimmerRange = { inputRange: number[]; outputRange: number[] }
 
@@ -20,7 +20,12 @@ export type PodShimmerRange = { inputRange: number[]; outputRange: number[] }
  * The opacity of letter `index` (of `count`) over one cycle from 0 to 1. The input range always
  * rises strictly, as Animated's interpolation needs.
  */
-export function podShimmerRange(index: number, count: number): PodShimmerRange {
+export function podShimmerRange(
+  index: number,
+  count: number,
+  mode: keyof typeof POD_SHIMMER_DIM
+): PodShimmerRange {
+  const dim = POD_SHIMMER_DIM[mode]
   const letters = Math.max(1, Math.floor(count))
   const at = Math.min(letters - 1, Math.max(0, Math.floor(index)))
   // The highlight's centre runs from one slope before the first letter to one slope past the last.
@@ -31,12 +36,6 @@ export function podShimmerRange(index: number, count: number): PodShimmerRange {
   const end = Math.min(0.9995, peak + slope)
   return {
     inputRange: [0, start, peak, end, 1],
-    outputRange: [
-      POD_SHIMMER_DIM,
-      POD_SHIMMER_DIM,
-      POD_SHIMMER_BRIGHT,
-      POD_SHIMMER_DIM,
-      POD_SHIMMER_DIM
-    ]
+    outputRange: [dim, dim, POD_SHIMMER_BRIGHT, dim, dim]
   }
 }

@@ -19,7 +19,12 @@ import { podAnswerRequest } from '../core/pod-ask-answer'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodConnectionPath, PodHostLink, PodWriteOutcome } from '../core/pod-chat-model'
 import { podReadAgainIfSwitched } from '../core/pod-read-recovery'
-import { answerPodItemAsk, readPodHostImage, readPodItemAsks } from './rpc-pod-chat-items'
+import {
+  answerPodItemAsk,
+  readPodHostImage,
+  readPodItemAsks,
+  readPodNeedsYouByChat
+} from './rpc-pod-chat-items'
 import { createRpcPodChatLists } from './rpc-pod-chat-lists'
 import {
   emptyPodTranscriptState,
@@ -214,6 +219,8 @@ export function createRpcPodChat(deps: {
         })
       )
     },
+    listNeedsYouByChat: (botId, staleDays, signal) =>
+      readPodNeedsYouByChat(client, botId, staleDays, Date.now(), { signal, delaysMs }),
     listItemAsks: (botId, itemsChatId, signal) =>
       readPodItemAsks(client, botId, itemsChatId, Date.now(), { signal, delaysMs }),
     readImage: (path, workspaceId, signal) =>

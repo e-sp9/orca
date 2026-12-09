@@ -132,3 +132,23 @@ export function demoLongNameBot(now: number): MockBot {
     ]
   }
 }
+
+export function demoNeedsYouByChat(
+  bot: MockBot,
+  items: readonly PodItemAskMessage[]
+): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const { thread, messages } of bot.chats) {
+    const prompts = messages.filter(
+      (message) =>
+        (message.kind === 'ask' || message.kind === 'approval') && message.state === 'pending'
+    )
+    counts.set(thread.itemsChatId, prompts.length)
+  }
+  for (const item of items) {
+    if (item.state === 'pending' && item.chatId) {
+      counts.set(item.chatId, (counts.get(item.chatId) ?? 0) + 1)
+    }
+  }
+  return counts
+}

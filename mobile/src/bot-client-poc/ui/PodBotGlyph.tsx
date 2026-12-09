@@ -149,7 +149,7 @@ export function PodBotGlyph({
             justifyContent: 'center'
           }}
         >
-          <StarIcon color="#FFFFFF" size={Math.round(star * 0.5)} />
+          <StarIcon color={theme.onStar} size={Math.round(star * 0.5)} />
         </View>
       ) : null}
       {working ? (

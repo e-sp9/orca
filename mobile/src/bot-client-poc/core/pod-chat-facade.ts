@@ -41,6 +41,12 @@ export interface PodChatFacade {
     chatId: string,
     message: { text: string; imagePaths: readonly string[] }
   ): Promise<PodWriteOutcome>
+  /** Visible Needs you items grouped by their stable chat ID. */
+  listNeedsYouByChat(
+    botId: string,
+    staleDays: number | null,
+    signal?: AbortSignal
+  ): Promise<ReadonlyMap<string, number>>
   /** The bot's items waiting on the owner with an open ask, scoped to one chat when `itemsChatId` is set. */
   listItemAsks(
     botId: string,

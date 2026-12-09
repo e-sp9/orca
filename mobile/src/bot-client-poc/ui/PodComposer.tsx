@@ -18,7 +18,13 @@ import {
 import type { PodImageDraft } from '../core/pod-chat-model'
 import type { PodDraft } from '../core/pod-outbox'
 import { ArrowUpIcon, CloseIcon, PlusIcon } from './PodIcons'
-import { POD_CHAT_MAX_WIDTH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
+import {
+  POD_CHAT_MAX_WIDTH,
+  POD_MIN_TAP_TARGET,
+  podFloatShadow,
+  usePodTheme,
+  type PodTheme
+} from './pod-theme'
 
 const INPUT_LINE = 22
 const INPUT_MAX = 132
@@ -64,6 +70,7 @@ export function PodComposer(props: {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
   const [inputHeight, setInputHeight] = useState(INPUT_LINE)
+  const [focused, setFocused] = useState(false)
   const canSend =
     !props.sending &&
     props.failed?.status !== 'unknown' &&
@@ -79,7 +86,7 @@ export function PodComposer(props: {
   return (
     <View style={styles.column}>
       {props.failed ? <FailedBar failed={props.failed} styles={styles} theme={theme} /> : null}
-      <View style={[styles.pill, podFloatShadow(theme)]}>
+      <View style={[styles.pill, podFloatShadow(theme), focused && styles.focused]}>
         {props.draftImages.length > 0 ? (
           <ScrollView
             horizontal
@@ -97,11 +104,12 @@ export function PodComposer(props: {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="添付を外す"
-                  hitSlop={10}
                   onPress={() => props.onRemoveImage(image.id)}
                   style={styles.previewRemove}
                 >
-                  <CloseIcon color="#FFFFFF" size={10} />
+                  <View style={styles.previewRemoveIcon} pointerEvents="none">
+                    <CloseIcon color="#FFFFFF" size={10} />
+                  </View>
                 </Pressable>
               </View>
             ))}
@@ -122,8 +130,14 @@ export function PodComposer(props: {
             testID="pod-composer-input"
             value={props.draftText}
             onChangeText={props.onDraftText}
-            onFocus={props.onFocus}
-            onBlur={props.onBlur}
+            onFocus={() => {
+              setFocused(Platform.OS === 'web')
+              props.onFocus?.()
+            }}
+            onBlur={() => {
+              setFocused(false)
+              props.onBlur?.()
+            }}
             placeholder={podAskPlaceholder(props.botName)}
             placeholderTextColor={theme.ink3}
             multiline
@@ -167,6 +181,7 @@ function createStyles(theme: PodTheme) {
       gap: 8
     },
     pill: { borderRadius: 26, paddingHorizontal: 6, paddingVertical: 6 },
+    focused: { outlineColor: theme.ink, outlineStyle: 'solid', outlineWidth: 2 },
     // One row, never taller than a picture: more pictures scroll sideways.
     previewScroll: { flexGrow: 0, maxHeight: PREVIEW, marginBottom: 6 },
     previewBar: { flexDirection: 'row', gap: 8, paddingHorizontal: 4, paddingTop: 2 },
@@ -182,8 +197,14 @@ function createStyles(theme: PodTheme) {
     previewImage: { width: PREVIEW, height: PREVIEW },
     previewRemove: {
       position: 'absolute',
-      top: 4,
-      right: 4,
+      top: 0,
+      right: 0,
+      width: POD_MIN_TAP_TARGET,
+      height: POD_MIN_TAP_TARGET,
+      alignItems: 'flex-end',
+      padding: 4
+    },
+    previewRemoveIcon: {
       width: 20,
       height: 20,
       borderRadius: 10,

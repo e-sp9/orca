@@ -1,0 +1,60 @@
+import { useCallback, useEffect, useState } from 'react'
+import { podNeedsYouElsewhere, podNeedsYouInOtherChats } from '../core/pod-bot-list'
+import type { PodChatFacade } from '../core/pod-chat-facade'
+import type { PodBot } from '../core/pod-chat-model'
+import { beginPodRead, usePodReadTarget } from './use-pod-read-target'
+
+export function usePodNeedsYou(options: {
+  facade: PodChatFacade
+  bot: PodBot | null
+  bots: readonly PodBot[]
+  chatId: string | null
+  itemsChatId: string | null
+  connected: boolean
+  reloadItems: () => void
+}) {
+  const { facade, bot, bots, chatId, itemsChatId, connected, reloadItems } = options
+  const botId = bot?.id ?? null
+  const staleDays = bot?.itemStaleDays ?? null
+  const target = usePodReadTarget(facade, JSON.stringify([botId, staleDays]))
+  const [state, setState] = useState<{
+    target: typeof target
+    counts: ReadonlyMap<string, number>
+  }>()
+  const reload = useCallback(() => {
+    if (!target.active || !botId) {
+      return
+    }
+    const { mine, signal } = beginPodRead(target)
+    void facade
+      .listNeedsYouByChat(botId, staleDays, signal)
+      .then((counts) => {
+        if (target.request === mine) {
+          setState({ target, counts })
+        }
+      })
+      .catch(() => {})
+  }, [facade, botId, staleDays, target])
+  useEffect(() => {
+    reload()
+  }, [reload, bots])
+  useEffect(() => {
+    if (!botId || !connected || facade.source === 'mock') {
+      return
+    }
+    const timer = setInterval(() => {
+      reload()
+      reloadItems()
+    }, 30_000)
+    return () => clearInterval(timer)
+  }, [botId, connected, facade, reload, reloadItems])
+
+  const counts = state?.target === target ? state.counts : null
+  // After /clear, only the chat tree can resolve the live session to its stable item scope.
+  const otherChats = chatId && !itemsChatId ? 0 : podNeedsYouInOtherChats(counts, itemsChatId)
+  return {
+    otherChats,
+    needsElsewhere: podNeedsYouElsewhere(bots, botId, otherChats),
+    reloadNeedsByChat: reload
+  }
+}

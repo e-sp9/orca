@@ -71,8 +71,26 @@ function pinnedGlyphSize(count: number, wide: boolean): number {
   return wide ? 68 : 72
 }
 
-function rowLabel(bot: PodBot): string {
-  return bot.needsYou > 0 ? `${bot.name}（要確認 ${bot.needsYou} 件）` : bot.name
+function botAccessibility(bot: PodBot, pinned: boolean, toggle: () => void) {
+  const state = [
+    pinned ? 'ピン留め済み' : 'ピン留めなし',
+    bot.working === null ? '実行状況を取得できません' : bot.working ? '実行中' : '実行していません'
+  ]
+  if (bot.needsYou > 0) {
+    state.push(`要確認 ${bot.needsYou} 件`)
+  }
+  return {
+    accessibilityLabel: `${bot.name}（${state.join('、')}）`,
+    accessibilityActions: [
+      { name: 'togglePin', label: pinned ? 'ピン留めを外す' : 'ピン留めする' }
+    ],
+    onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => {
+      if (event.nativeEvent.actionName === 'togglePin') {
+        toggle()
+      }
+    },
+    onLongPress: toggle
+  }
 }
 
 export function PodTalkList(props: PodTalkListProps) {
@@ -80,6 +98,10 @@ export function PodTalkList(props: PodTalkListProps) {
   const canvas = props.wide ? theme.sidebar : theme.bg
   const styles = useMemo(() => createStyles(theme, canvas), [theme, canvas])
   const [dockHeight, setDockHeight] = useState(POD_TOUCH + 26)
+  const workingIncomplete =
+    props.bots.some((bot) => bot.working === null) ||
+    props.error !== null ||
+    (props.loading && props.bots.length === 0)
   const needsTotal = podNeedsYouTotal(props.bots)
   const listed = podListedBots(props.bots, {
     filter: props.filter,
@@ -101,6 +123,7 @@ export function PodTalkList(props: PodTalkListProps) {
           filter={props.filter}
           needsTotal={needsTotal}
           workingTotal={podWorkingTotal(props.bots)}
+          workingIncomplete={workingIncomplete}
           onFilter={props.onFilter}
         />
       ) : (
@@ -141,9 +164,10 @@ export function PodTalkList(props: PodTalkListProps) {
                   key={bot.id}
                   testID={`pod-pinned-${bot.id}`}
                   accessibilityRole="button"
-                  accessibilityLabel={rowLabel(bot)}
+                  {...botAccessibility(bot, props.pinnedIds.includes(bot.id), () =>
+                    props.onTogglePin(bot.id)
+                  )}
                   onPress={() => props.onSelectBot(bot.id)}
-                  onLongPress={() => props.onTogglePin(bot.id)}
                   style={({ pressed }) => [
                     styles.pinnedItem,
                     (selected || pressed) && styles.pinnedSelected
@@ -153,7 +177,7 @@ export function PodTalkList(props: PodTalkListProps) {
                     glyph={props.glyphOf(bot)}
                     size={pinnedGlyphSize(props.pinned.length, props.wide)}
                     starred={props.pinnedIds.includes(bot.id)}
-                    working={bot.working}
+                    working={bot.working === true}
                     ringColor={selected ? theme.surfaceHover : canvas}
                   />
                   <View style={styles.pinnedLabel}>
@@ -184,7 +208,11 @@ export function PodTalkList(props: PodTalkListProps) {
           <Text style={styles.notice}>読み込み中…</Text>
         ) : null}
         {!props.loading && !failedEmpty && listed.length === 0 ? (
-          <Text style={styles.notice}>{EMPTY_NOTICE[props.filter]}</Text>
+          <Text style={styles.notice}>
+            {props.filter === 'working' && workingIncomplete
+              ? '実行状況を取得できなかった Bot があります'
+              : EMPTY_NOTICE[props.filter]}
+          </Text>
         ) : null}
 
         {listed.map((bot) => {
@@ -194,15 +222,16 @@ export function PodTalkList(props: PodTalkListProps) {
               key={bot.id}
               testID={`pod-bot-row-${bot.id}`}
               accessibilityRole="button"
-              accessibilityLabel={rowLabel(bot)}
+              {...botAccessibility(bot, props.pinnedIds.includes(bot.id), () =>
+                props.onTogglePin(bot.id)
+              )}
               onPress={() => props.onSelectBot(bot.id)}
-              onLongPress={() => props.onTogglePin(bot.id)}
               style={({ pressed }) => [styles.row, (selected || pressed) && styles.rowSelected]}
             >
               <PodBotGlyph
                 glyph={props.glyphOf(bot)}
                 size={props.wide ? 42 : 48}
-                working={bot.working}
+                working={bot.working === true}
                 ringColor={selected ? theme.surfaceHover : canvas}
               />
               <View style={styles.rowBody}>

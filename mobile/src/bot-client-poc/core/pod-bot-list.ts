@@ -108,21 +108,37 @@ export function podWorkingTotal(bots: readonly Pick<PodBot, 'working'>[]): numbe
   return bots.filter((bot) => bot.working).length
 }
 
-/**
- * What waits on the person outside the open chat, for the chat's back pill: every other bot's Needs
- * you, plus one for each other chat of the open bot that waits.
- */
+export function podNeedsYouInOtherChats(
+  counts: ReadonlyMap<string, number> | null,
+  openItemsChatId: string | null
+): number {
+  let total = 0
+  for (const [chatId, count] of counts ?? []) {
+    if (chatId !== openItemsChatId) {
+      total += count
+    }
+  }
+  return total
+}
+
 export function podNeedsYouElsewhere(
   bots: readonly Pick<PodBot, 'id' | 'needsYou'>[],
   openBotId: string | null,
-  threads: readonly Pick<PodThread, 'chatId' | 'live' | 'closed'>[] = [],
-  openChatId: string | null = null
+  otherChats: number
 ): number {
-  const otherBots = podNeedsYouTotal(bots.filter((bot) => bot.id !== openBotId))
-  const otherChats = threads.filter(
-    (thread) => thread.chatId !== openChatId && thread.live === 'needs-you' && !thread.closed
-  ).length
-  return otherBots + otherChats
+  return podNeedsYouTotal(bots.filter((bot) => bot.id !== openBotId)) + otherChats
+}
+
+export function podSelectedBot(
+  bots: readonly PodBot[],
+  selectedBotId: string | null,
+  fallback: PodBot | null
+): PodBot | null {
+  return bots.find((bot) => bot.id === selectedBotId) ?? fallback
+}
+
+export function podShowsBotList(sidebarOpen: boolean, bot: PodBot | null): boolean {
+  return sidebarOpen || bot === null
 }
 
 /** Newest activity first; a bot with no recorded activity sorts last, then by name. */

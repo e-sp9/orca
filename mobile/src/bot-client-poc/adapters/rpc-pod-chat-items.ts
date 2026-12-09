@@ -34,15 +34,12 @@ function askImages(events: readonly BotItemEvent[], askId: string) {
   return event ? botItemCommentImages(event.data).map(({ path, name }) => ({ path, name })) : []
 }
 
-/** The bot's items in Needs you with an open ask, oldest activity last. A list a connection switch
- *  interrupted is read again (the official reader keeps the transport's words as its message). */
-export async function readPodItemAsks(
+async function readPodItems(
   client: RpcClient,
   botId: string,
   itemsChatId: string | null,
-  now: number = Date.now(),
-  repeat: PodReadRepeat = {}
-): Promise<PodItemAskMessage[]> {
+  repeat: PodReadRepeat
+): Promise<BotItem[]> {
   const listed = await podRetryRead(
     async () => {
       const read = await readBotItems(client, botId, {
@@ -55,10 +52,36 @@ export async function readPodItemAsks(
     },
     { retryable: isLogicalClientCutoverError, ...repeat }
   )
-  if (repeat.signal?.aborted) {
-    return []
+  return repeat.signal?.aborted ? [] : listed.items
+}
+
+export async function readPodNeedsYouByChat(
+  client: RpcClient,
+  botId: string,
+  staleDays: number | null,
+  now: number,
+  repeat: PodReadRepeat
+): Promise<ReadonlyMap<string, number>> {
+  const counts = new Map<string, number>()
+  for (const item of await readPodItems(client, botId, null, repeat)) {
+    if (botItemGroupOf(item, staleDays, now) === 'needs_you') {
+      counts.set(item.chat.id, (counts.get(item.chat.id) ?? 0) + 1)
+    }
   }
-  const waiting = listed.items.filter((item) => botItemGroupOf(item, null, now) === 'needs_you')
+  return counts
+}
+
+/** The bot's items in Needs you with an open ask, oldest activity last. A list a connection switch
+ *  interrupted is read again (the official reader keeps the transport's words as its message). */
+export async function readPodItemAsks(
+  client: RpcClient,
+  botId: string,
+  itemsChatId: string | null,
+  now: number = Date.now(),
+  repeat: PodReadRepeat = {}
+): Promise<PodItemAskMessage[]> {
+  const items = await readPodItems(client, botId, itemsChatId, repeat)
+  const waiting = items.filter((item) => botItemGroupOf(item, null, now) === 'needs_you')
   // Sorts the filtered copy in place: Hermes (the app's engine) has no Array#toSorted.
   waiting.sort((a, b) => b.lastActivityAt - a.lastActivityAt)
   const asks = await Promise.all(

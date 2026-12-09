@@ -1,69 +1,93 @@
-// Keeps a chat at its newest row as rows arrive, cards grow or the composer's dock changes height,
-// and lets go the moment the reader scrolls. While the reader's finger owns the scroll (a drag and
-// its glide, or a wheel turning up) nothing here moves the chat. Callers ask for the end only when
-// something grew (rows, a card, the dock); a growth that came during the reader's hold is answered
-// once the finger lets go, if the chat still follows, so where the reader merely chose to stop is
-// left alone. core/pod-chat-scroll decides what each scroll event means.
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react'
 import type { ScrollViewInstance } from 'react-native'
-import { podFollowStep, type PodScrollMetrics } from '../core/pod-chat-scroll'
+import {
+  POD_READER_DRAG_MS,
+  POD_SCROLL_ROUNDING,
+  podDistanceFromEnd,
+  podFollowStep,
+  podReaderIsScrolling,
+  podShowsJumpToLatest,
+  type PodEndScroll,
+  type PodScrollMetrics
+} from '../core/pod-chat-scroll'
 
-/** After a drag ends, how long a scroll still counts as the reader's (its glide may not report). */
 const GLIDE_MS = 1200
-/** The longest a reported glide counts as the reader's, should its end never be reported. */
-const GLIDE_MAX_MS = 4000
-/** A scroll up with no drag to see (a mouse wheel) counts as the reader's for this long. */
 const WHEEL_MS = 400
-/** Less than this is a layout's rounding, not a wheel. */
-const WHEEL_MOVED = 1.5
-/** A beat past the end of the reader's hold, so the move after it finds it over. */
-const SETTLE_SLACK_MS = 16
-/** The last try at reaching the end, for a layout that took longer than a frame. */
 const FOLLOW_AGAIN_MS = 160
-/** The content counts as grown from this much more height. */
-const GREW = 1
+const FOLLOW_EXPIRES_MS = 320
 
 export function usePodChatFollow(options: {
   scroll: RefObject<ScrollViewInstance | null>
-  /** The chat's scroll offset, kept here for the caller to read. */
   offsetY: RefObject<number>
-  /** The chat was moved to its end: anything measured against the offset is due again. */
   onMoved: () => void
+  onJumpVisibility: (visible: boolean) => void
 }) {
-  const { scroll, offsetY, onMoved } = options
+  const { scroll, offsetY, onMoved, onJumpVisibility } = options
   const following = useRef(true)
-  const contentHeight = useRef(0)
-  const viewportHeight = useRef(0)
+  const sizes = useRef({ contentHeight: 0, viewportHeight: 0 })
   const readerUntil = useRef(0)
-  /** Something grew under a following chat while the reader's finger owned the scroll. */
   const owed = useRef(false)
+  const pending = useRef<PodEndScroll | null>(null)
+  const frame = useRef<number | null>(null)
   const later = useRef<ReturnType<typeof setTimeout> | null>(null)
   const again = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const expires = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Now, on the next frame and once more a moment later: the native list may not have laid the new
-  // rows (or the taller dock's padding) out yet. A jump made while the list is still laying out
-  // may bring no scroll event (seen on Android), so where it lands is worked out here.
+  const metricsNow = useCallback(() => ({ ...sizes.current, offsetY: offsetY.current }), [offsetY])
+  const updateJump = useCallback(() => {
+    const metrics = metricsNow()
+    onJumpVisibility(
+      metrics.viewportHeight > 0 && !pending.current && podShowsJumpToLatest(metrics)
+    )
+  }, [metricsNow, onJumpVisibility])
+  const cancelEnd = useCallback(() => {
+    if (frame.current !== null) {
+      cancelAnimationFrame(frame.current)
+      frame.current = null
+    }
+    if (again.current !== null) {
+      clearTimeout(again.current)
+      again.current = null
+    }
+    if (expires.current !== null) {
+      clearTimeout(expires.current)
+      expires.current = null
+    }
+    pending.current = null
+  }, [])
+
   const followEnd = useCallback(() => {
-    const free = () => following.current && Date.now() >= readerUntil.current
-    if (!free()) {
+    if (!following.current || podReaderIsScrolling(readerUntil.current, Date.now())) {
       owed.current = following.current
+      updateJump()
       return
     }
     owed.current = false
-    const jump = () => {
-      if (free()) {
-        scroll.current?.scrollToEnd({ animated: false })
-      }
+    const metrics = metricsNow()
+    const distance = podDistanceFromEnd(metrics)
+    cancelEnd()
+    if (distance <= POD_SCROLL_ROUNDING) {
+      updateJump()
+      return
     }
+    pending.current = { fromY: metrics.offsetY, targetY: metrics.offsetY + distance }
+    const jump = () => scroll.current?.scrollToEnd({ animated: false })
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null
+      jump()
+    })
+    again.current = setTimeout(() => {
+      again.current = null
+      jump()
+    }, FOLLOW_AGAIN_MS)
+    expires.current = setTimeout(() => {
+      expires.current = null
+      pending.current = null
+      updateJump()
+    }, FOLLOW_EXPIRES_MS)
     jump()
-    requestAnimationFrame(jump)
-    if (again.current) {
-      clearTimeout(again.current)
-    }
-    again.current = setTimeout(jump, FOLLOW_AGAIN_MS)
-    offsetY.current = Math.max(0, contentHeight.current - viewportHeight.current)
-    onMoved()
-  }, [scroll, offsetY, onMoved])
+    updateJump()
+  }, [cancelEnd, metricsNow, scroll, updateJump])
 
   const latest = useRef(followEnd)
   useEffect(() => {
@@ -71,18 +95,17 @@ export function usePodChatFollow(options: {
   }, [followEnd])
   useEffect(
     () => () => {
-      if (later.current) {
+      if (later.current !== null) {
         clearTimeout(later.current)
       }
-      if (again.current) {
-        clearTimeout(again.current)
-      }
+      cancelEnd()
     },
-    []
+    [cancelEnd]
   )
-  /** The reader's hold ends in `ms`: answer a growth that came during it. */
-  const settleIn = useCallback((ms: number) => {
-    if (later.current) {
+
+  const hold = useCallback((ms: number) => {
+    readerUntil.current = Date.now() + ms
+    if (later.current !== null) {
       clearTimeout(later.current)
     }
     later.current = setTimeout(() => {
@@ -92,70 +115,99 @@ export function usePodChatFollow(options: {
       }
     }, ms)
   }, [])
+  const beginReaderScroll = useCallback(
+    (ms: number) => {
+      owed.current ||= pending.current !== null
+      cancelEnd()
+      hold(ms)
+      updateJump()
+    },
+    [cancelEnd, hold, updateJump]
+  )
 
-  /** Takes one scroll event; answers whether the chat still follows its newest row. */
   const onScroll = useCallback(
-    (metrics: PodScrollMetrics): boolean => {
+    (metrics: PodScrollMetrics) => {
+      const previousY = offsetY.current
+      const end = pending.current
+      const movedUp = metrics.offsetY < (end?.fromY ?? previousY) - POD_SCROLL_ROUNDING
       const now = Date.now()
-      if (metrics.offsetY < offsetY.current - WHEEL_MOVED && now + WHEEL_MS > readerUntil.current) {
-        readerUntil.current = now + WHEEL_MS
-        settleIn(WHEEL_MS + SETTLE_SLACK_MS)
+      const resized =
+        metrics.contentHeight > sizes.current.contentHeight + 1 ||
+        metrics.viewportHeight < sizes.current.viewportHeight
+      offsetY.current = metrics.offsetY
+      sizes.current = {
+        contentHeight: metrics.contentHeight,
+        viewportHeight: metrics.viewportHeight
+      }
+      if (movedUp && !podReaderIsScrolling(readerUntil.current, now)) {
+        beginReaderScroll(WHEEL_MS)
       }
       const step = podFollowStep(
         following.current,
-        offsetY.current,
+        previousY,
         metrics,
-        now < readerUntil.current
+        podReaderIsScrolling(readerUntil.current, now),
+        pending.current
       )
       following.current = step.following
-      owed.current = owed.current && step.following
-      offsetY.current = metrics.offsetY
-      contentHeight.current = metrics.contentHeight
-      viewportHeight.current = metrics.viewportHeight
-      if (step.refollow) {
+      owed.current &&= step.following
+      if (pending.current && metrics.offsetY >= pending.current.targetY - POD_SCROLL_ROUNDING) {
+        cancelEnd()
+      }
+      if (step.refollow || (resized && step.following)) {
         followEnd()
       }
-      return step.following
+      updateJump()
+      onMoved()
     },
-    [offsetY, followEnd, settleIn]
+    [offsetY, beginReaderScroll, cancelEnd, followEnd, updateJump, onMoved]
   )
 
-  /** What the chat's ScrollView needs to report its drags and sizes. */
   const scrollProps = useMemo(
     () => ({
-      onScrollBeginDrag: () => {
-        readerUntil.current = Number.POSITIVE_INFINITY
-      },
-      onScrollEndDrag: () => {
-        readerUntil.current = Date.now() + GLIDE_MS
-        settleIn(GLIDE_MS + SETTLE_SLACK_MS)
-      },
+      onScrollBeginDrag: () => beginReaderScroll(POD_READER_DRAG_MS),
+      onScrollEndDrag: () => hold(GLIDE_MS),
       onMomentumScrollBegin: () => {
-        readerUntil.current = Date.now() + GLIDE_MAX_MS
-        settleIn(GLIDE_MAX_MS + SETTLE_SLACK_MS)
+        if (podReaderIsScrolling(readerUntil.current, Date.now())) {
+          hold(POD_READER_DRAG_MS)
+        }
       },
-      onMomentumScrollEnd: () => {
-        readerUntil.current = 0
-        settleIn(0)
-      },
+      onMomentumScrollEnd: () => hold(0),
+      onTouchCancel: () => hold(0),
       onLayout: (event: { nativeEvent: { layout: { height: number } } }) => {
-        viewportHeight.current = event.nativeEvent.layout.height
+        const height = event.nativeEvent.layout.height
+        const shouldFollow =
+          sizes.current.viewportHeight === 0 || height < sizes.current.viewportHeight
+        sizes.current.viewportHeight = height
+        if (shouldFollow) {
+          followEnd()
+        }
+        updateJump()
       },
       onContentSizeChange: (_width: number, height: number) => {
-        const grew = height > contentHeight.current + GREW
-        contentHeight.current = height
+        const grew = height > sizes.current.contentHeight + 1
+        sizes.current.contentHeight = height
         if (grew) {
           followEnd()
         }
+        updateJump()
       }
     }),
-    [followEnd, settleIn]
+    [beginReaderScroll, followEnd, hold, updateJump]
   )
 
-  /** The chat was sent somewhere else on purpose (back to a waiting card). */
   const leave = useCallback(() => {
     following.current = false
-  }, [])
+    owed.current = false
+    cancelEnd()
+    updateJump()
+  }, [cancelEnd, updateJump])
 
-  return { followEnd, onScroll, scrollProps, leave }
+  const jumpToLatest = useCallback(() => {
+    leave()
+    hold(0)
+    scroll.current?.scrollToEnd({ animated: true })
+  }, [hold, leave, scroll])
+
+  return { followEnd, onScroll, scrollProps, leave, jumpToLatest }
 }

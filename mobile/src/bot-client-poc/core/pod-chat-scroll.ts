@@ -33,7 +33,14 @@ export type PodFollowStep = {
 }
 
 /** Less than this is a layout's rounding, not a reader's scroll. */
-const MOVED_UP = 1.5
+export const POD_SCROLL_ROUNDING = 1.5
+export const POD_READER_DRAG_MS = 4000
+
+export type PodEndScroll = { fromY: number; targetY: number }
+
+export function podReaderIsScrolling(readerUntil: number, now: number): boolean {
+  return now < readerUntil
+}
 
 /**
  * A scroll near the end follows. Away from the end, the reader leaving ends the following: a drag
@@ -46,12 +53,21 @@ export function podFollowStep(
   following: boolean,
   previousOffsetY: number,
   metrics: PodScrollMetrics,
-  readerScrolling: boolean
+  readerScrolling: boolean,
+  pending: PodEndScroll | null = null
 ): PodFollowStep {
   if (podSticksToEnd(metrics)) {
     return { following: true, refollow: false }
   }
-  if (!following || readerScrolling || metrics.offsetY < previousOffsetY - MOVED_UP) {
+  if (
+    following &&
+    !readerScrolling &&
+    pending &&
+    metrics.offsetY >= pending.fromY - POD_SCROLL_ROUNDING
+  ) {
+    return { following: true, refollow: false }
+  }
+  if (!following || readerScrolling || metrics.offsetY < previousOffsetY - POD_SCROLL_ROUNDING) {
     return { following: false, refollow: false }
   }
   return { following: true, refollow: true }

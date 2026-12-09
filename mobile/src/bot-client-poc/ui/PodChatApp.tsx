@@ -10,7 +10,8 @@ import type { PodBot, PodImageDraft, PodVisualMessage } from '../core/pod-chat-m
 import {
   podGlyphAssignments,
   podGlyphFor,
-  podNeedsYouElsewhere,
+  podSelectedBot,
+  podShowsBotList,
   podPinnedBots,
   type PodListFilter
 } from '../core/pod-bot-list'
@@ -40,6 +41,7 @@ import {
   usePodThreads,
   usePodTranscript
 } from './use-pod-chat-data'
+import { usePodNeedsYou } from './use-pod-needs-you'
 import { usePodChatSheet } from './use-pod-chat-sheet'
 import { podAsyncPinnedStore, podDemoPinnedStore, usePodPinned } from './use-pod-pinned'
 
@@ -123,7 +125,7 @@ function PodChatShell(
   const pinned = useMemo(() => podPinnedBots(bots, pinnedIds), [bots, pinnedIds])
   const glyphs = useMemo(() => podGlyphAssignments(bots), [bots])
   const glyphOf = useCallback((bot: PodBot) => glyphs.get(bot.id) ?? podGlyphFor(bot), [glyphs])
-  const [selectedBotId, setSelectedBotId] = useState<string | null>(props.initialBotId ?? null)
+  const [requestedBotId, setSelectedBotId] = useState<string | null>(props.initialBotId ?? null)
   const [chatChoice, setChatChoice] = useState<{ botId: string; chatId: string } | null>(null)
   const [mobileView, setMobileView] = useState<'list' | 'chat'>(props.initialView ?? 'list')
   const [filter, setFilter] = useState<PodListFilter>('all')
@@ -139,14 +141,17 @@ function PodChatShell(
     return () => clearInterval(tick)
   }, [])
 
-  // On a wide screen the chat pane is always showing, so open the first pinned bot.
-  useEffect(() => {
-    if (wide && !selectedBotId && pinned[0]) {
-      setSelectedBotId(pinned[0].id)
-    }
-  }, [wide, selectedBotId, pinned])
+  const bot = podSelectedBot(bots, requestedBotId, wide ? (pinned[0] ?? null) : null)
+  const selectedBotId = bot?.id ?? null
+  const showSidebar = podShowsBotList(sidebarOpen, bot)
+  const showMobileList = mobileView === 'list' || !bot
 
-  const bot = bots.find((each) => each.id === selectedBotId) ?? null
+  if (!botList.loading && !botList.error && requestedBotId !== selectedBotId) {
+    setSelectedBotId(selectedBotId)
+    setChatChoice(null)
+    setMobileView('list')
+  }
+
   const { threads, reload: reloadThreads } = usePodThreads(facade, selectedBotId)
   const homeThread = threads.find((thread) => thread.home) ?? null
   const chatId =
@@ -169,6 +174,15 @@ function PodChatShell(
     reload: reloadItems,
     retry: retryItems
   } = usePodItemAsks(facade, selectedBotId, chatId, itemsChatId)
+  const { otherChats, needsElsewhere, reloadNeedsByChat } = usePodNeedsYou({
+    facade,
+    bot,
+    bots,
+    chatId,
+    itemsChatId,
+    connected: host.state === 'connected',
+    reloadItems
+  })
   const actions = usePodChatActions({
     facade,
     chatId,
@@ -180,6 +194,7 @@ function PodChatShell(
       reloadBots()
       reloadThreads()
       reloadItems()
+      reloadNeedsByChat()
       if (unknown && prompt.kind !== 'item-ask') {
         reloadTranscript()
       }
@@ -202,18 +217,13 @@ function PodChatShell(
   // Counts, previews and items follow what the open chat shows.
   usePodConversationReload(transcript, scope, () => {
     reloadBots()
+    reloadThreads()
     reloadItems()
   })
-
   const workspaceId = bot?.workspaceId ?? null
   const loadImage = useCallback(
     (path: string, signal: AbortSignal) => facade.readImage(path, workspaceId, signal),
     [facade, workspaceId]
-  )
-
-  const needsElsewhere = useMemo(
-    () => podNeedsYouElsewhere(bots, selectedBotId, threads, chatId),
-    [bots, selectedBotId, threads, chatId]
   )
 
   const selectBot = (botId: string) => {
@@ -230,9 +240,8 @@ function PodChatShell(
     }
     try {
       const created = await facade.startThread(target.id)
-      setSelectedBotId(target.id)
+      selectBot(target.id)
       setChatChoice({ botId: target.id, chatId: created })
-      setMobileView('chat')
       setSheet(null)
       reloadThreads()
     } catch (failure) {
@@ -290,8 +299,9 @@ function PodChatShell(
       thread={thread}
       transcript={shownTranscript}
       error={transcriptError}
-      sidebar={wide ? { open: sidebarOpen, onToggle: () => setSidebarOpen((open) => !open) } : null}
+      sidebar={wide ? { open: showSidebar, onToggle: () => setSidebarOpen((open) => !open) } : null}
       needsElsewhere={needsElsewhere}
+      needsInOtherThreads={otherChats}
       now={now}
       topInset={props.insets.top}
       bottomInset={props.insets.bottom}
@@ -316,6 +326,7 @@ function PodChatShell(
       onBack={() => setMobileView('list')}
       onOpenThreads={() => {
         reloadThreads()
+        reloadNeedsByChat()
         setSheet({ kind: 'threads' })
       }}
       onOpenMenu={() => setSheet({ kind: 'menu' })}
@@ -333,12 +344,10 @@ function PodChatShell(
   )
 
   return (
-    <View
-      style={[styles.root, { paddingTop: !wide && mobileView === 'list' ? props.insets.top : 0 }]}
-    >
+    <View style={[styles.root, { paddingTop: !wide && showMobileList ? props.insets.top : 0 }]}>
       {wide ? (
         <View style={styles.twoPane}>
-          {sidebarOpen ? (
+          {showSidebar ? (
             <View
               style={[
                 styles.listPane,
@@ -354,7 +363,7 @@ function PodChatShell(
           ) : null}
           <View style={styles.chatPane}>{chat}</View>
         </View>
-      ) : mobileView === 'list' ? (
+      ) : showMobileList ? (
         list
       ) : (
         chat

@@ -20,6 +20,7 @@ export function PodChatHeader(props: {
   sidebar: { open: boolean; onToggle: () => void } | null
   /** What waits on the person outside this chat. */
   needsElsewhere: number
+  needsInOtherThreads: number
   demo: boolean
   onBack: () => void
   onOpenThreads: () => void
@@ -29,8 +30,9 @@ export function PodChatHeader(props: {
   const styles = useMemo(() => createStyles(theme), [theme])
   const { sidebar } = props
   const homeThread = props.thread?.home ?? true
-  // With the list showing, its own dots already say what waits.
+  // The list covers other bots; the Bot pill still points to this bot’s other chats.
   const count = sidebar?.open ? 0 : props.needsElsewhere
+  const threadCount = sidebar?.open ? props.needsInOtherThreads : 0
   const label = sidebar ? (sidebar.open ? '一覧を隠す' : '一覧を表示') : '一覧に戻る'
   return (
     <View style={[styles.header, { top: props.top }]} pointerEvents="box-none">
@@ -55,7 +57,7 @@ export function PodChatHeader(props: {
         <Pressable
           testID="pod-bot-pill"
           accessibilityRole="button"
-          accessibilityLabel={`${props.bot.name} のチャットを切り替える`}
+          accessibilityLabel={`${props.bot.name} のチャットを切り替える${threadCount > 0 ? `（別のチャットに要確認 ${threadCount} 件）` : ''}`}
           onPress={props.onOpenThreads}
           style={[styles.botPill, podFloatShadow(theme)]}
         >
@@ -70,6 +72,13 @@ export function PodChatHeader(props: {
               </Text>
             )}
           </View>
+          {threadCount > 0 ? (
+            <View style={styles.leadBadge} testID="pod-needs-in-other-threads">
+              <Text allowFontScaling={false} style={styles.leadBadgeText}>
+                {threadCount > 99 ? '99+' : String(threadCount)}
+              </Text>
+            </View>
+          ) : null}
         </Pressable>
       </View>
       <View style={styles.right} pointerEvents="box-none">

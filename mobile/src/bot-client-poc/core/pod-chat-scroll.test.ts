@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   POD_JUMP_LATEST_AFTER,
   POD_STICK_TO_END,
+  POD_READER_DRAG_MS,
+  podReaderIsScrolling,
   podDistanceFromEnd,
   podFollowStep,
   podShowsJumpToLatest,
@@ -35,6 +37,41 @@ describe('pod chat scroll', () => {
     expect(podShowsJumpToLatest({ offsetY: 0, viewportHeight: 600, contentHeight: 400 })).toBe(
       false
     )
+  })
+
+  it('updates the latest button when content grows without scrolling and reflows narrower in height', () => {
+    const reading = at(1150)
+    expect(podShowsJumpToLatest(reading)).toBe(false)
+    expect(podShowsJumpToLatest({ ...reading, contentHeight: 2200 })).toBe(true)
+    expect(podShowsJumpToLatest({ ...reading, contentHeight: 2070 })).toBe(false)
+    expect(podShowsJumpToLatest({ ...reading, contentHeight: 2200, viewportHeight: 730 })).toBe(
+      false
+    )
+  })
+
+  it('keeps following through a queued old position while a jump is pending', () => {
+    expect(podFollowStep(true, 1100, at(900), false, { fromY: 900, targetY: 1400 })).toEqual({
+      following: true,
+      refollow: false
+    })
+  })
+
+  it('resumes following after a cancelled drag with no end event', () => {
+    const started = 1000
+    const until = started + POD_READER_DRAG_MS
+    expect(podReaderIsScrolling(until, started)).toBe(true)
+    expect(podFollowStep(false, 1250, at(1400), podReaderIsScrolling(until, until))).toEqual({
+      following: true,
+      refollow: false
+    })
+    expect(
+      podFollowStep(
+        true,
+        1400,
+        { ...at(1400), contentHeight: 2250 },
+        podReaderIsScrolling(until, until + 1)
+      )
+    ).toEqual({ following: true, refollow: true })
   })
 
   describe('podFollowStep', () => {
