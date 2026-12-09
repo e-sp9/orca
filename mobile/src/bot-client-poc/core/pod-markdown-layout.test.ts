@@ -5,6 +5,8 @@ import {
   podFitTableColumns,
   podInlineSpans,
   podMarkdownIsWide,
+  podScrollsFurther,
+  podStandaloneLink,
   podTableColumnWidths,
   podWithCaret
 } from './pod-markdown-layout'
@@ -84,10 +86,18 @@ describe('streaming', () => {
 })
 
 describe('layout helpers', () => {
-  it('knows when a reply holds a block that scrolls sideways', () => {
+  it('knows when a reply needs the full width: blocks that scroll, and rows that fill it', () => {
     expect(podMarkdownIsWide(podParseMarkdown('ただの文'))).toBe(false)
+    expect(
+      podMarkdownIsWide(podParseMarkdown('## 見出し\n\n文中の [リンク](https://example.com)'))
+    ).toBe(false)
     expect(podMarkdownIsWide(podParseMarkdown('- 項目\n\n  ```\n  code\n  ```'))).toBe(true)
     expect(podMarkdownIsWide(podParseMarkdown('| a |\n| - |\n| b |'))).toBe(true)
+    // A list or a quote alone would otherwise fold the bubble to the width of its marks.
+    expect(podMarkdownIsWide(podParseMarkdown('### 資料\n\n- 項目'))).toBe(true)
+    expect(podMarkdownIsWide(podParseMarkdown('1. 項目'))).toBe(true)
+    expect(podMarkdownIsWide(podParseMarkdown('> 補足'))).toBe(true)
+    expect(podMarkdownIsWide(podParseMarkdown('https://example.com/a'))).toBe(true)
   })
 
   it('sizes table columns to their widest cell within bounds', () => {
@@ -116,6 +126,46 @@ describe('layout helpers', () => {
   it('leaves a table much wider than the room, or not yet measured, to scroll', () => {
     expect(podFitTableColumns([64, 64, 64, 300], 200)).toEqual([64, 64, 64, 300])
     expect(podFitTableColumns([120], 0)).toEqual([120])
+  })
+
+  it('knows when more of a code block lies past its right edge', () => {
+    expect(podScrollsFurther(300, 720, 0)).toBe(true)
+    expect(podScrollsFurther(300, 720, 200)).toBe(true)
+    // Scrolled to its end, or within the layout's rounding of it.
+    expect(podScrollsFurther(300, 720, 420)).toBe(false)
+    expect(podScrollsFurther(300, 720, 417)).toBe(false)
+    // It fits, it is not measured yet, or the scroll bounced past its start.
+    expect(podScrollsFurther(300, 300, 0)).toBe(false)
+    expect(podScrollsFurther(0, 720, 0)).toBe(false)
+    expect(podScrollsFurther(300, 302, -40)).toBe(false)
+  })
+})
+
+describe('podStandaloneLink', () => {
+  const spans = (text: string): PodMdSpan[] => {
+    const [block] = podParseMarkdown(text)
+    return block?.type === 'paragraph' ? block.spans : []
+  }
+
+  it('finds the link of a paragraph that is one link and nothing else', () => {
+    expect(podStandaloneLink(spans('[資料](https://example.com/a)'))?.target).toEqual({
+      kind: 'web',
+      url: 'https://example.com/a'
+    })
+    expect(podStandaloneLink(spans('https://example.com/a'))?.target.kind).toBe('web')
+    // A streaming reply's caret after the link changes nothing.
+    const streaming = podWithCaret(podParseMarkdown('https://example.com/a'))[0]
+    expect(streaming?.type === 'paragraph' && podStandaloneLink(streaming.spans)).toBeTruthy()
+  })
+
+  it('leaves a link inside a sentence, several links and links that open nothing alone', () => {
+    expect(podStandaloneLink(spans('参考：[資料](https://example.com/a)'))).toBeNull()
+    expect(
+      podStandaloneLink(spans('[a](https://example.com/a) [b](https://example.com/b)'))
+    ).toBeNull()
+    expect(podStandaloneLink(spans('[検証メモ](item:261)'))).toBeNull()
+    expect(podStandaloneLink(spans('[x](javascript:alert(1))'))).toBeNull()
+    expect(podStandaloneLink(spans('ただの文'))).toBeNull()
   })
 })
 

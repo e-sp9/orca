@@ -142,17 +142,35 @@ export function podPendingPrompts(messages: readonly PodMessage[]): PodPromptMes
   )
 }
 
+/** The words typed per question, trimmed, without the empty ones; undefined when none were. */
+function typedAnswers(pick: PodPromptPick): Record<string, string> | undefined {
+  const typed: Record<string, string> = {}
+  for (const [questionId, words] of Object.entries(pick.freeText ?? {})) {
+    if (words.trim()) {
+      typed[questionId] = words.trim()
+    }
+  }
+  return Object.keys(typed).length > 0 ? typed : undefined
+}
+
 /** The card as answered, before the host's echo arrives, so a second tap can't send twice. */
 export function podPromptAnsweredLocally(
   prompt: PodPromptMessage,
   pick: PodPromptPick
 ): PodPromptMessage {
   if (prompt.kind === 'approval') {
-    return {
-      ...prompt,
-      state: 'answered',
-      selectedOptionId: pick.optionIds[POD_APPROVAL_DECISION]?.[0] ?? null
-    }
+    const selectedOptionId = pick.optionIds[POD_APPROVAL_DECISION]?.[0] ?? null
+    const option = prompt.options.find((each) => each.id === selectedOptionId)
+    // Only the words the host was sent: those of a decline that carries them.
+    const feedback =
+      prompt.declineTakesFeedback && option?.intent === 'deny' ? pick.feedback?.trim() : undefined
+    return { ...prompt, state: 'answered', selectedOptionId, ...(feedback ? { feedback } : {}) }
   }
-  return { ...prompt, state: 'answered', answered: pick.optionIds }
+  const answeredText = typedAnswers(pick)
+  return {
+    ...prompt,
+    state: 'answered',
+    answered: pick.optionIds,
+    ...(answeredText ? { answeredText } : {})
+  }
 }

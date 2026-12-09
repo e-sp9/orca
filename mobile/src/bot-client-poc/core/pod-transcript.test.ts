@@ -239,6 +239,55 @@ describe('reducePodTranscript', () => {
     })
   })
 
+  it('keeps the words typed as an answer and the words sent with a decline', () => {
+    const view = podTranscriptView(
+      run(
+        snapshot([
+          item('q', 1, {
+            kind: 'question',
+            question: 'Next?',
+            options: [{ id: 'a', label: 'A' }],
+            freeTextQuestionId: 'q1',
+            resolution: {
+              ...pending,
+              state: 'resolved',
+              answers: [{ questionId: 'q1', optionIds: ['a'], other: '  別案で  ' }]
+            }
+          }),
+          item('p', 2, {
+            kind: 'approval',
+            title: 'Run command',
+            detail: 'npm test',
+            declineFeedback: true,
+            options: [
+              { id: 'y', label: 'Allow', intent: 'allow_once' },
+              { id: 'n', label: 'Deny', intent: 'reject_once' }
+            ],
+            resolution: {
+              ...pending,
+              state: 'resolved',
+              selectedOptionId: 'n',
+              feedback: '先にテスト'
+            }
+          }),
+          item('plain', 3, {
+            kind: 'question',
+            question: 'Again?',
+            options: [{ id: 'a', label: 'A' }],
+            resolution: { ...pending, state: 'resolved', selectedOptionId: 'a' }
+          })
+        ])
+      )
+    )
+    expect(view.messages[0]).toMatchObject({
+      answered: { q1: ['a'] },
+      answeredText: { q1: '別案で' }
+    })
+    expect(view.messages[1]).toMatchObject({ selectedOptionId: 'n', feedback: '先にテスト' })
+    // A card answered by choice alone carries no typed words.
+    expect('answeredText' in view.messages[2]!).toBe(false)
+  })
+
   it('preserves raw Codex command and MCP details, and keeps descriptions and plans as prose', () => {
     const command = 'printf "%s" "**literal** `value`"'
     const json = '{"query":"**literal** `value`"}'

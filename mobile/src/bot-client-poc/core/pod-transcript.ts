@@ -97,8 +97,12 @@ function promptState(state: 'pending' | 'resolved' | 'cancelled'): PodPromptStat
 function askMessage(item: AgentJournalRenderItem, body: AgentJournalQuestionItem): PodAskMessage {
   const questions = agentSessionPromptQuestions(body)
   const answered: Record<string, readonly string[]> = {}
+  const answeredText: Record<string, string> = {}
   for (const answer of body.resolution.answers ?? []) {
     answered[answer.questionId] = answer.optionIds
+    if (answer.other?.trim()) {
+      answeredText[answer.questionId] = answer.other.trim()
+    }
   }
   const only = questions[0]
   if (questions.length === 1 && only && !answered[only.id] && body.resolution.selectedOptionId) {
@@ -120,6 +124,7 @@ function askMessage(item: AgentJournalRenderItem, body: AgentJournalQuestionItem
     })),
     state: promptState(body.resolution.state),
     answered,
+    ...(Object.keys(answeredText).length > 0 ? { answeredText } : {}),
     at: item.observedAt
   }
 }
@@ -157,6 +162,7 @@ function approvalMessage(
     declineTakesFeedback: body.declineFeedback === true,
     state: promptState(body.resolution.state),
     selectedOptionId: body.resolution.selectedOptionId,
+    ...(body.resolution.feedback?.trim() ? { feedback: body.resolution.feedback.trim() } : {}),
     at: item.observedAt
   }
 }

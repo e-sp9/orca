@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { podLinkTarget } from './pod-markdown-link'
+import { podLinkIcon, podLinkTarget } from './pod-markdown-link'
 
 describe('podLinkTarget', () => {
   it.each([
@@ -62,5 +62,20 @@ describe('podLinkTarget', () => {
   ])('never opens %j', (href) => {
     expect(podLinkTarget(href).kind).not.toBe('web')
     expect(podLinkTarget(href).kind).not.toBe('item')
+  })
+})
+
+describe('podLinkIcon', () => {
+  it('marks an https page with a globe and mail with an envelope, from the link itself', () => {
+    expect(podLinkIcon('https://example.com/a')).toBe('web')
+    expect(podLinkIcon('HTTPS://example.com')).toBe('web')
+    expect(podLinkIcon('mailto:someone@example.com')).toBe('mail')
+  })
+
+  it('gives a plain http link, and anything that is no link, no mark', () => {
+    expect(podLinkIcon('http://example.com')).toBeNull()
+    expect(podLinkIcon('https:example.com')).toBeNull()
+    expect(podLinkIcon('item:261')).toBeNull()
+    expect(podLinkIcon('')).toBeNull()
   })
 })

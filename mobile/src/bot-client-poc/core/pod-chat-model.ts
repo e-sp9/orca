@@ -115,6 +115,8 @@ export type PodAskMessage = {
   state: PodPromptState
   /** Option ids picked, per question id, once answered. */
   answered: Readonly<Record<string, readonly string[]>>
+  /** The words typed as an answer, per question id; absent when none were. */
+  answeredText?: Readonly<Record<string, string>>
   at: number | null
 }
 
@@ -134,6 +136,8 @@ export type PodApprovalMessage = {
   declineTakesFeedback: boolean
   state: PodPromptState
   selectedOptionId: string | null
+  /** The words sent with a decline; absent when none were. */
+  feedback?: string
   at: number | null
 }
 
@@ -163,6 +167,7 @@ export type PodItemAskMessage = {
   images: { path: string; name: string }[]
   state: PodPromptState
   answered: Readonly<Record<string, readonly string[]>>
+  answeredText?: Readonly<Record<string, string>>
   at: number | null
 }
 

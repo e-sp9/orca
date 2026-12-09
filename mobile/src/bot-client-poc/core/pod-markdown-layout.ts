@@ -78,14 +78,42 @@ export function podInlineSpans(blocks: readonly PodMdBlock[]): PodMdSpan[] {
   return out
 }
 
-/** A code block or table needs the bubble's full width to scroll inside it. */
+/**
+ * The paragraph's link when the paragraph is that link and nothing else (a reference on a line of
+ * its own, a list item that is one link): its mark is then drawn beside the text instead of inside
+ * it. Null for a link inside a sentence, for several links, and for links that open nothing.
+ */
+export function podStandaloneLink(
+  spans: readonly PodMdSpan[]
+): Extract<PodMdSpan, { type: 'link' }> | null {
+  let found: Extract<PodMdSpan, { type: 'link' }> | null = null
+  for (const span of spans) {
+    if (span.type === 'caret' || (span.type === 'text' && span.value.trim() === '')) {
+      continue
+    }
+    if (span.type !== 'link' || span.target.kind !== 'web' || found) {
+      return null
+    }
+    found = span
+  }
+  return found
+}
+
+/**
+ * The reply needs the bubble's full width. Code and tables scroll sideways inside it; a list, a
+ * quote and a link on a line of its own are rows whose words take the room the bubble gives them,
+ * so the bubble has to have a width of its own: sized to its content instead, a reply that is
+ * mostly a list would fold to the width of its marks. Only plain paragraphs and headings let the
+ * bubble hug its words.
+ */
 export function podMarkdownIsWide(blocks: readonly PodMdBlock[]): boolean {
   return blocks.some(
     (block) =>
       block.type === 'code' ||
       block.type === 'table' ||
-      (block.type === 'quote' && podMarkdownIsWide(block.blocks)) ||
-      (block.type === 'list' && block.items.some((item) => podMarkdownIsWide(item.blocks)))
+      block.type === 'list' ||
+      block.type === 'quote' ||
+      (block.type === 'paragraph' && podStandaloneLink(block.spans) !== null)
   )
 }
 
@@ -117,7 +145,7 @@ export function podCloseStreamingTail(text: string): string {
 
 const CELL_MIN = 64
 const CELL_MAX = 240
-/** The horizontal padding and hairline a table cell adds to its text. */
+/** The horizontal padding a table cell adds to its text, and a point to spare for rounding. */
 export const POD_TABLE_CELL_CHROME = 25
 /** The table's own border, left and right. */
 const POD_TABLE_BORDER = 2
@@ -164,4 +192,16 @@ export function podFitTableColumns(widths: readonly number[], room: number): num
   }
   fitted[fitted.length - 1]! += inside - sum(fitted)
   return fitted
+}
+
+/** Less than this left to scroll is the layout's rounding, not more content. */
+const SIDE_SCROLL_SLACK = 4
+
+/**
+ * More of a sideways-scrolling block (a code block's long line) lies past its right edge: `room`
+ * is the block's width, `content` what it holds and `offsetX` how far it is scrolled. False until
+ * both are measured.
+ */
+export function podScrollsFurther(room: number, content: number, offsetX: number): boolean {
+  return room > 0 && content - (Math.max(0, offsetX) + room) > SIDE_SCROLL_SLACK
 }

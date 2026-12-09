@@ -1,6 +1,8 @@
-// How a bot's Markdown reads: Japanese body text at 16 / 25 (about 1.56, the room Japanese needs
-// to breathe), headings a step or two up at most, grey list numbers on a hanging indent, and code,
-// tables and quotes on calm surfaces. `card` is the same set a size down, for text inside a card.
+// How a bot's Markdown reads: Japanese body text at 15.5 / 23 (about 1.48: room enough for a long
+// reply to breathe, without an everyday bubble taking over the screen), headings a step or two up
+// at most, grey list marks on a hanging indent, inline code a little smaller on a faint tint, and
+// code, tables and quotes on calm surfaces. `card` is the same set a size down, for text inside a
+// card, where headings stay close to the body size so a plan never shouts over its card.
 import { useMemo } from 'react'
 import { Platform, StyleSheet } from 'react-native'
 import { usePodTheme, type PodTheme } from './pod-theme'
@@ -28,36 +30,54 @@ export type PodMarkdownMetrics = {
   numberWidth: number
   bulletWidth: number
   markerGap: number
+  /** Inline code: a step under the body, so it never stands out as a block in Japanese text. */
+  codeSize: number
+  /** Font size and line height of h1 to h4. */
+  headings: readonly [number, number][]
 }
 
 export const POD_MARKDOWN_METRICS: Record<PodMarkdownTone, PodMarkdownMetrics> = {
   bubble: {
-    fontSize: 16,
-    lineHeight: 25,
-    letterSpacing: 0.2,
-    paragraphGap: 10,
-    itemGap: 8,
-    nestedItemGap: 6,
+    fontSize: 15.5,
+    lineHeight: 23,
+    letterSpacing: 0.15,
+    paragraphGap: 9,
+    itemGap: 7,
+    nestedItemGap: 5,
     headingTop: 16,
-    headingBottom: 6,
+    headingBottom: 7,
     blockGap: 12,
     numberWidth: 17,
-    bulletWidth: 14,
-    markerGap: 6
+    bulletWidth: 16,
+    markerGap: 6,
+    codeSize: 13.5,
+    headings: [
+      [19.5, 28],
+      [17.5, 26],
+      [16, 24],
+      [15, 23]
+    ]
   },
   card: {
     fontSize: 14,
-    lineHeight: 22,
-    letterSpacing: 0.15,
-    paragraphGap: 8,
-    itemGap: 6,
-    nestedItemGap: 4,
+    lineHeight: 21,
+    letterSpacing: 0.1,
+    paragraphGap: 7,
+    itemGap: 5,
+    nestedItemGap: 3,
     headingTop: 12,
     headingBottom: 4,
     blockGap: 10,
     numberWidth: 15,
-    bulletWidth: 12,
-    markerGap: 6
+    bulletWidth: 14,
+    markerGap: 6,
+    codeSize: 12.5,
+    headings: [
+      [15, 22],
+      [14.5, 21],
+      [14, 21],
+      [14, 21]
+    ]
   }
 }
 
@@ -72,12 +92,11 @@ export function usePodMarkdownStyles(tone: PodMarkdownTone) {
 export function createPodMarkdownStyles(theme: PodTheme, tone: PodMarkdownTone) {
   const m = POD_MARKDOWN_METRICS[tone]
   const ink = tone === 'bubble' ? theme.ink : theme.ink2
-  const scale = m.fontSize / 16
-  const heading = (size: number, line: number, color = theme.ink) => ({
+  const heading = (level: number, color = theme.ink) => ({
     ...TIGHT,
     color,
-    fontSize: Math.round(size * scale * 2) / 2,
-    lineHeight: Math.round(line * scale),
+    fontSize: m.headings[level - 1]![0],
+    lineHeight: m.headings[level - 1]![1],
     letterSpacing: m.letterSpacing,
     fontWeight: '700' as const
   })
@@ -91,21 +110,26 @@ export function createPodMarkdownStyles(theme: PodTheme, tone: PodMarkdownTone) 
       letterSpacing: m.letterSpacing
     },
     quoteText: { color: theme.ink2 },
-    h1: heading(20, 29),
-    h2: heading(18, 27),
-    h3: heading(16.5, 25),
-    h4: heading(15, 23, theme.ink2),
+    h1: heading(1),
+    h2: heading(2),
+    h3: heading(3),
+    h4: heading(4, theme.ink2),
     strong: { fontWeight: '700', color: theme.ink },
     em: { fontStyle: 'italic' },
     del: { textDecorationLine: 'line-through', color: theme.ink3 },
     inlineCode: {
       fontFamily: POD_MONO,
-      fontSize: m.fontSize - 1.5,
+      fontSize: m.codeSize,
       letterSpacing: 0,
       color: theme.ink,
       backgroundColor: theme.inlineCodeBg
     },
     link: { color: theme.ink, textDecorationLine: 'underline' },
+    /** A link on a line of its own: its mark, then the words in the room that is left (the bubble
+     *  has a width of its own whenever it holds one: podMarkdownIsWide). */
+    linkRow: { flexDirection: 'row', alignItems: 'flex-start' },
+    linkRowMark: { height: m.lineHeight, justifyContent: 'center', marginRight: 5 },
+    linkRowText: { flex: 1, minWidth: 0 },
     itemChip: { color: theme.ink, fontWeight: '600', backgroundColor: theme.chipBg },
     fileChip: { color: theme.ink2, fontWeight: '500', backgroundColor: theme.chipBg },
     caret: { color: theme.ink3 },
@@ -123,31 +147,31 @@ export function createPodMarkdownStyles(theme: PodTheme, tone: PodMarkdownTone) 
     bulletCol: { width: m.bulletWidth, height: m.lineHeight, marginRight: m.markerGap },
     bulletDot: {
       position: 'absolute',
-      left: 2,
-      top: (m.lineHeight - 5.5) / 2,
-      width: 5.5,
-      height: 5.5,
-      borderRadius: 3,
-      backgroundColor: theme.ink3
+      left: 5,
+      top: (m.lineHeight - 5) / 2,
+      width: 5,
+      height: 5,
+      borderRadius: 2.5,
+      backgroundColor: theme.bullet
     },
-    bulletRing: {
+    /** A nested list's dot: the same quiet grey, a little smaller. */
+    bulletSmall: {
       position: 'absolute',
-      left: 2,
-      top: (m.lineHeight - 6) / 2,
-      width: 6,
-      height: 6,
-      borderRadius: 3,
-      borderWidth: 1.25,
-      borderColor: theme.ink3
+      left: 5,
+      top: (m.lineHeight - 4) / 2,
+      width: 4,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: theme.bullet
     },
     bulletDash: {
       position: 'absolute',
-      left: 1,
+      left: 3,
       top: (m.lineHeight - 1.5) / 2,
       width: 7,
       height: 1.5,
       borderRadius: 1,
-      backgroundColor: theme.ink3
+      backgroundColor: theme.bullet
     },
     taskCol: {
       width: 17,
@@ -172,8 +196,8 @@ export function createPodMarkdownStyles(theme: PodTheme, tone: PodMarkdownTone) 
     rule: { height: 1, backgroundColor: theme.rule, marginVertical: 4 },
     codeBox: {
       backgroundColor: theme.codeBg,
-      borderWidth: StyleSheet.hairlineWidth * 2,
-      borderColor: theme.codeBorder,
+      borderWidth: 1,
+      borderColor: theme.tableLine,
       borderRadius: 12,
       overflow: 'hidden'
     },
@@ -181,16 +205,16 @@ export function createPodMarkdownStyles(theme: PodTheme, tone: PodMarkdownTone) 
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingLeft: 14,
-      paddingRight: 4,
-      minHeight: 34
+      paddingLeft: 12,
+      paddingRight: 2,
+      minHeight: 32
     },
     codeLang: {
       ...TIGHT,
       flexShrink: 1,
       minWidth: 0,
       color: theme.ink3,
-      fontSize: 12,
+      fontSize: 11.5,
       lineHeight: 16,
       fontFamily: POD_MONO,
       letterSpacing: 0.2
@@ -200,46 +224,41 @@ export function createPodMarkdownStyles(theme: PodTheme, tone: PodMarkdownTone) 
       alignItems: 'center',
       gap: 5,
       paddingHorizontal: 10,
-      minHeight: 34,
-      borderRadius: 10
+      minHeight: 32,
+      borderRadius: 9
     },
     copyButtonPressed: { backgroundColor: theme.surfaceHover },
-    copyText: { ...TIGHT, color: theme.ink3, fontSize: 12, lineHeight: 16 },
-    codeScroll: { paddingHorizontal: 14, paddingBottom: 12 },
+    copyText: { ...TIGHT, color: theme.ink3, fontSize: 11.5, lineHeight: 16 },
+    codeScroll: { paddingHorizontal: 12, paddingTop: 1, paddingBottom: 11 },
+    /** Over the code's right edge while more of it lies that way. */
+    codeFade: { position: 'absolute', top: 0, right: 0, bottom: 0 },
     codeText: {
       ...TIGHT,
       color: theme.ink,
       fontFamily: POD_MONO,
-      fontSize: 13.5,
-      lineHeight: 21,
+      fontSize: 13,
+      lineHeight: 20,
       letterSpacing: 0
     },
+    // A table is ruled between its rows only: no grid, a faint line around it and a faint head.
     table: {
-      borderWidth: StyleSheet.hairlineWidth * 2,
-      borderColor: theme.codeBorder,
-      borderRadius: 12,
-      overflow: 'hidden',
-      backgroundColor: theme.codeBg
+      borderWidth: 1,
+      borderColor: theme.tableLine,
+      borderRadius: 10,
+      overflow: 'hidden'
     },
     tableRow: { flexDirection: 'row' },
     tableHead: { backgroundColor: theme.tableHeadBg },
-    tableRowLine: {
-      borderTopWidth: StyleSheet.hairlineWidth * 2,
-      borderTopColor: theme.codeBorder
-    },
-    tableCell: { paddingHorizontal: 12, paddingVertical: 9 },
-    tableCellLine: {
-      borderLeftWidth: StyleSheet.hairlineWidth * 2,
-      borderLeftColor: theme.codeBorder
-    },
+    tableRowLine: { borderTopWidth: 1, borderTopColor: theme.tableLine },
+    tableCell: { paddingHorizontal: 12, paddingVertical: 8 },
     tableText: {
       ...TIGHT,
       color: theme.ink,
       fontSize: 14,
-      lineHeight: 21,
+      lineHeight: 20,
       letterSpacing: 0.1
     },
-    tableHeadText: { fontWeight: '700' }
+    tableHeadText: { fontSize: 12.5, fontWeight: '600', color: theme.ink2 }
   })
 }
 

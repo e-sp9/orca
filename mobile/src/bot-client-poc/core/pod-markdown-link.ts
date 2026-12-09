@@ -66,3 +66,17 @@ export function podLinkTarget(href: string): PodLinkTarget {
   }
   return { kind: 'none' }
 }
+
+export type PodLinkIcon = 'web' | 'mail'
+
+/**
+ * The small mark drawn before a link that opens: a globe for an `https:` page, an envelope for
+ * mail. It is picked from the link's own scheme and drawn by the app; nothing is fetched for it
+ * (no favicon). A plain `http:` link opens too, but gets no mark.
+ */
+export function podLinkIcon(url: string): PodLinkIcon | null {
+  if (/^https:\/\//i.test(url)) {
+    return 'web'
+  }
+  return /^mailto:/i.test(url) ? 'mail' : null
+}

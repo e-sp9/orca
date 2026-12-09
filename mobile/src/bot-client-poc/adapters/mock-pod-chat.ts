@@ -8,16 +8,15 @@ import {
   podPromptAnsweredLocally
 } from '../core/pod-ask-answer'
 import type { PodHostLink, PodTranscript } from '../core/pod-chat-model'
-import { demoBots, type MockBot, type MockChat } from './mock-pod-chat-demo-data'
+import type { MockBot, MockChat } from './mock-pod-chat-demo-data'
 import {
   DEMO_HOST_IMAGES,
   DEMO_ITEM_CHATS,
   DEMO_VISUAL,
+  demoHostBots,
   demoItemAsks,
-  demoNeedsYouByChat,
-  demoLongNameBot
+  demoNeedsYouByChat
 } from './mock-pod-chat-demo-extras'
-import { demoReportBot } from './mock-pod-chat-demo-report'
 
 export type MockPodChatOptions = {
   now?: () => number
@@ -42,7 +41,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
         setTimeout(run, ms)
       }
     })
-  const bots = [...demoBots(now()), demoReportBot(now()), demoLongNameBot(now())]
+  const bots = demoHostBots(now())
   for (const { bot, chats } of bots) {
     bot.preview = mockPreview(bot.preview)
     for (const { thread } of chats) {

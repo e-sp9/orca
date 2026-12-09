@@ -1,11 +1,18 @@
 // A bot's Markdown drawn in PodChat's own type: paragraphs and headings with room between them,
-// numbered and bulleted lists on a hanging indent, task boxes, quotes, code that scrolls sideways
-// with a copy button, tables that scroll sideways, and links that open only on the web or in mail.
-// Item and file links show their words as quiet chips and open nothing.
+// numbered and bulleted lists on a hanging indent behind quiet grey marks, task boxes, quotes, code
+// that scrolls sideways with a copy button, tables ruled between their rows, and links that open
+// only on the web or in mail (each behind a small mark of its kind). Item and file links show their
+// words as quiet chips and open nothing.
 import { useMemo, type ReactNode } from 'react'
 import { StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native'
 import { podParseMarkdown } from '../core/pod-markdown'
-import { podCloseStreamingTail, podInlineSpans, podWithCaret } from '../core/pod-markdown-layout'
+import {
+  podCloseStreamingTail,
+  podInlineSpans,
+  podStandaloneLink,
+  podWithCaret
+} from '../core/pod-markdown-layout'
+import { podLinkIcon } from '../core/pod-markdown-link'
 import type { PodMdBlock, PodMdListItem } from '../core/pod-markdown-model'
 import {
   POD_MARKDOWN_METRICS,
@@ -13,7 +20,7 @@ import {
   type PodMarkdownMetrics,
   type PodMarkdownTone
 } from './pod-markdown-styles'
-import { drawSpans, type Draw } from './pod-markdown-spans'
+import { drawSpans, PodLinkMark, type Draw } from './pod-markdown-spans'
 import { CheckIcon } from './PodIcons'
 import { MdCode, MdTable } from './PodMarkdownBoxes'
 import { usePodTheme } from './pod-theme'
@@ -47,7 +54,26 @@ function drawBlocks(blocks: readonly PodMdBlock[], draw: Draw, depth: number): R
     const top = { marginTop: gapBefore(blocks[index - 1], block, draw.metrics) }
     switch (block.type) {
       case 'paragraph':
-      case 'heading':
+      case 'heading': {
+        const lone =
+          block.type === 'paragraph' && draw.interactive ? podStandaloneLink(block.spans) : null
+        const mark = lone?.target.kind === 'web' ? podLinkIcon(lone.target.url) : null
+        if (mark) {
+          // A link on a line of its own: its mark stands beside the text, never inside it.
+          return (
+            <View key={index} style={[draw.styles.linkRow, top]}>
+              <View style={draw.styles.linkRowMark}>
+                <PodLinkMark kind={mark} draw={draw} />
+              </View>
+              <Text
+                selectable={draw.selectable}
+                style={[textStyle(draw, block), draw.styles.linkRowText]}
+              >
+                {drawSpans(block.spans, { ...draw, markBeside: true })}
+              </Text>
+            </View>
+          )
+        }
         return (
           <Text
             key={index}
@@ -58,6 +84,7 @@ function drawBlocks(blocks: readonly PodMdBlock[], draw: Draw, depth: number): R
             {drawSpans(block.spans, draw)}
           </Text>
         )
+      }
       case 'list':
         return <MdList key={index} list={block} draw={draw} depth={depth} style={top} />
       case 'quote':
@@ -111,7 +138,8 @@ function ListMarker({
       </Text>
     )
   }
-  const shape = depth === 0 ? styles.bulletDot : depth === 1 ? styles.bulletRing : styles.bulletDash
+  const shape =
+    depth === 0 ? styles.bulletDot : depth === 1 ? styles.bulletSmall : styles.bulletDash
   return (
     <View style={styles.bulletCol}>
       <View style={shape} />
@@ -165,6 +193,7 @@ export function PodMarkdown({
   blocks?: readonly PodMdBlock[]
 }) {
   const styles = usePodMarkdownStyles(tone)
+  const theme = usePodTheme()
   const blocks = useMemo(() => {
     const read = parsed ?? podParseMarkdown(streaming ? podCloseStreamingTail(text) : text)
     return streaming ? podWithCaret(read) : read
@@ -174,7 +203,8 @@ export function PodMarkdown({
     metrics: POD_MARKDOWN_METRICS[tone],
     selectable,
     interactive,
-    muted: false
+    muted: false,
+    linkMark: { color: theme.ink2, tile: theme.chipBg }
   }
   return <View style={styles.root}>{drawBlocks(blocks, draw, 0)}</View>
 }
@@ -190,6 +220,7 @@ export function PodMarkdownLine({
   numberOfLines?: number
 }) {
   const styles = usePodMarkdownStyles('card')
+  const theme = usePodTheme()
   const spans = useMemo(() => podInlineSpans(podParseMarkdown(text)), [text])
   const size = StyleSheet.flatten(style)?.fontSize ?? POD_MARKDOWN_METRICS.card.fontSize
   const draw: Draw = {
@@ -198,7 +229,8 @@ export function PodMarkdownLine({
     selectable: false,
     interactive: false,
     muted: false,
-    codeSize: size - 1.5
+    codeSize: size - 1.5,
+    linkMark: { color: theme.ink2, tile: theme.chipBg }
   }
   return (
     <Text style={style} numberOfLines={numberOfLines}>

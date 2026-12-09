@@ -165,3 +165,48 @@ export function CheckIcon({ color, size = 15, width = 2.4 }: IconProps & { width
     </Svg>
   )
 }
+
+/** A pencil: the row that takes typed words. */
+export function PencilIcon({ color, size = 12 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L8 18.5z" {...stroke(color, 2.1)} />
+      <Path d="M14.5 6.5l3 3" {...stroke(color, 2.1)} />
+    </Svg>
+  )
+}
+
+/** A prompt in a window: a command or a tool about to run. */
+export function TerminalIcon({ color, size = 16 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={3} y={4.5} width={18} height={15} rx={3.2} {...stroke(color, 1.9)} />
+      <Path d="m7.5 10 3 2.5-3 2.5M13 15h3.5" {...stroke(color, 1.9)} />
+    </Svg>
+  )
+}
+
+/** A globe on a small tile: a link that opens a web page. Drawn here; nothing is fetched for it. */
+export function WebLinkIcon({ color, tile, size = 15 }: IconProps & { tile: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={1} y={1} width={22} height={22} rx={6.5} fill={tile} />
+      <Circle cx={12} cy={12} r={6.4} {...stroke(color, 1.7)} />
+      <Path
+        d="M5.6 12h12.8M12 5.6c2.3 1.9 2.3 10.9 0 12.8M12 5.6c-2.3 1.9-2.3 10.9 0 12.8"
+        {...stroke(color, 1.7)}
+      />
+    </Svg>
+  )
+}
+
+/** An envelope on a small tile: a link that opens the mail app. */
+export function MailLinkIcon({ color, tile, size = 15 }: IconProps & { tile: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={1} y={1} width={22} height={22} rx={6.5} fill={tile} />
+      <Rect x={5.4} y={7.4} width={13.2} height={9.2} rx={1.8} {...stroke(color, 1.7)} />
+      <Path d="m5.8 8.2 6.2 4.6 6.2-4.6" {...stroke(color, 1.7)} />
+    </Svg>
+  )
+}

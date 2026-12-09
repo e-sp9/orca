@@ -26,6 +26,8 @@ export function usePodChatFollow(options: {
   const following = useRef(true)
   const sizes = useRef({ contentHeight: 0, viewportHeight: 0 })
   const readerUntil = useRef(0)
+  /** A finger is on the chat, from the drag's start until its end, its cancel or a long silence. */
+  const dragging = useRef(false)
   const owed = useRef(false)
   const pending = useRef<PodEndScroll | null>(null)
   const frame = useRef<number | null>(null)
@@ -110,6 +112,8 @@ export function usePodChatFollow(options: {
     }
     later.current = setTimeout(() => {
       later.current = null
+      // The hold ran out with no word of the drag's end: the drag is over.
+      dragging.current = false
       if (owed.current) {
         latest.current()
       }
@@ -130,6 +134,12 @@ export function usePodChatFollow(options: {
       const previousY = offsetY.current
       const end = pending.current
       const movedUp = metrics.offsetY < (end?.fromY ?? previousY) - POD_SCROLL_ROUNDING
+      // A drag holds the chat for as long as its scroll events keep coming, however slowly it
+      // moves: each one pushes the hold's end out again. Only a drag that falls silent for
+      // POD_READER_DRAG_MS (its end or cancel never arrived, or the finger rests) lets go.
+      if (dragging.current) {
+        hold(POD_READER_DRAG_MS)
+      }
       const now = Date.now()
       const resized =
         metrics.contentHeight > sizes.current.contentHeight + 1 ||
@@ -160,20 +170,32 @@ export function usePodChatFollow(options: {
       updateJump()
       onMoved()
     },
-    [offsetY, beginReaderScroll, cancelEnd, followEnd, updateJump, onMoved]
+    [offsetY, beginReaderScroll, cancelEnd, followEnd, hold, updateJump, onMoved]
   )
 
   const scrollProps = useMemo(
     () => ({
-      onScrollBeginDrag: () => beginReaderScroll(POD_READER_DRAG_MS),
-      onScrollEndDrag: () => hold(GLIDE_MS),
+      onScrollBeginDrag: () => {
+        dragging.current = true
+        beginReaderScroll(POD_READER_DRAG_MS)
+      },
+      onScrollEndDrag: () => {
+        dragging.current = false
+        hold(GLIDE_MS)
+      },
       onMomentumScrollBegin: () => {
         if (podReaderIsScrolling(readerUntil.current, Date.now())) {
           hold(POD_READER_DRAG_MS)
         }
       },
-      onMomentumScrollEnd: () => hold(0),
-      onTouchCancel: () => hold(0),
+      onMomentumScrollEnd: () => {
+        dragging.current = false
+        hold(0)
+      },
+      onTouchCancel: () => {
+        dragging.current = false
+        hold(0)
+      },
       onLayout: (event: { nativeEvent: { layout: { height: number } } }) => {
         const height = event.nativeEvent.layout.height
         const shouldFollow =

@@ -1,9 +1,10 @@
 // What a chat draws: a quiet time line where a day starts or after a pause, bot bubbles on the left
-// and your own on the right (close together within a run, apart where the turn passes), and
-// the cards the bot asks through (A/B/C choices, an approval draft, an HTML document) right inside
-// the conversation.
+// and your own on the right (close together within a run, apart where the turn passes; a short line
+// as a compact pill), and the cards the bot asks through (A/B/C choices, an approval, an HTML
+// document) right inside the conversation.
 import { useMemo } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { podIsPillReply, podIsPillText } from '../core/pod-bubble-shape'
 import { podParseMarkdown } from '../core/pod-markdown'
 import { podCloseStreamingTail, podMarkdownIsWide } from '../core/pod-markdown-layout'
 import { podIsWaiting } from '../core/pod-waiting-jump'
@@ -102,7 +103,10 @@ function TextBubble({ message }: { message: PodTextMessage }) {
   if (message.role === 'user') {
     // Your own words are shown exactly as typed: `**` and `_` stay.
     return (
-      <View style={styles.userBubble} testID={`pod-msg-${message.id}`}>
+      <View
+        style={[styles.userBubble, podIsPillText(message.text) && styles.bubblePill]}
+        testID={`pod-msg-${message.id}`}
+      >
         <Text selectable style={styles.userText}>
           {message.text}
           {message.streaming ? <Text style={styles.caret}> ▍</Text> : null}
@@ -120,9 +124,14 @@ function BotTextBubble({ message }: { message: PodTextMessage }) {
     () => podParseMarkdown(message.streaming ? podCloseStreamingTail(message.text) : message.text),
     [message.text, message.streaming]
   )
+  const wide = podMarkdownIsWide(blocks)
   return (
     <View
-      style={[styles.botBubble, podMarkdownIsWide(blocks) && styles.botBubbleWide]}
+      style={[
+        styles.botBubble,
+        wide && styles.botBubbleWide,
+        !wide && podIsPillReply(blocks) && styles.bubblePill
+      ]}
       testID={`pod-msg-${message.id}`}
     >
       <PodMarkdown text={message.text} blocks={blocks} streaming={message.streaming} selectable />
@@ -166,17 +175,17 @@ function VisualCard({
       accessibilityRole="button"
       accessibilityLabel={`${message.title ?? message.file} を開く`}
       onPress={() => onOpen(message)}
-      style={({ pressed }) => [styles.fileCard, pressed && { backgroundColor: theme.surfaceSoft }]}
+      style={({ pressed }) => [styles.fileCard, pressed && styles.fileCardPressed]}
     >
       <View style={styles.fileIcon}>
-        <DocIcon color={theme.ink2} />
+        <DocIcon color={theme.ink3} size={19} />
       </View>
       <View style={styles.fileBody}>
-        <Text numberOfLines={2} style={styles.fileTitle}>
+        <Text numberOfLines={1} style={styles.fileTitle}>
           {message.title ?? message.file}
         </Text>
-        <Text numberOfLines={1} style={styles.fileMeta}>
-          HTML 資料 · {message.title ? message.file : 'タップで開く'}
+        <Text numberOfLines={1} ellipsizeMode="middle" style={styles.fileMeta}>
+          HTML · {message.title ? message.file : 'タップで開く'}
         </Text>
       </View>
     </Pressable>

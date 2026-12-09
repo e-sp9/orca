@@ -16,8 +16,11 @@ vi.mock('react-native', () => ({
 vi.mock('react-native-svg', () => ({
   default: 'svg',
   Circle: 'circle',
+  Defs: 'defs',
+  LinearGradient: 'linearGradient',
   Path: 'path',
-  Rect: 'rect'
+  Rect: 'rect',
+  Stop: 'stop'
 }))
 const { setStringAsync } = vi.hoisted(() => ({ setStringAsync: vi.fn() }))
 vi.mock('expo-clipboard', () => ({ setStringAsync }))
@@ -53,4 +56,26 @@ it('does not schedule copy feedback when a pending clipboard write finishes afte
     finish(true)
   })
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('fades the right edge of a code block only while more of it lies that way', () => {
+  act(() => {
+    tree = create(<PodMarkdown text={'```ts\nconst value = 1 // a long line\n```'} />)
+  })
+  const fades = () => tree!.root.findAllByType('linearGradient' as never).length
+  const scroller = tree!.root.find(
+    (node) => node.type === ('div' as never) && node.props.horizontal === true
+  )
+  // Nothing is measured yet.
+  expect(fades()).toBe(0)
+  act(() => {
+    scroller.parent!.props.onLayout({ nativeEvent: { layout: { width: 280, height: 60 } } })
+    scroller.props.onContentSizeChange(640, 60)
+  })
+  expect(fades()).toBe(1)
+  // Scrolled to the end of the line: the fade goes.
+  act(() => scroller.props.onScroll({ nativeEvent: { contentOffset: { x: 360 } } }))
+  expect(fades()).toBe(0)
+  act(() => scroller.props.onScroll({ nativeEvent: { contentOffset: { x: 100 } } }))
+  expect(fades()).toBe(1)
 })

@@ -23,6 +23,11 @@ export type PodTheme = {
    *  canvas inside a thin line, so a card never reads as a bubble. */
   card: string
   cardBorder: string
+  /** A card that is settled (answered, approved, sent back): a calm fill with no line, folded to
+   *  a heading and a line or two. */
+  summaryCard: string
+  /** The small A / B / C key of a choice. */
+  choiceKey: string
   /** Pressed and selected rows. */
   surfaceHover: string
   /** The floating circles, the bot pill and the composer: always opaque, so their shadow never
@@ -58,14 +63,17 @@ export type PodTheme = {
   answeredText: string
   /** Markdown inside a bot bubble: code blocks and tables sit on their own surface. */
   codeBg: string
-  codeBorder: string
   /** Inline `code`, item / file chips. */
   inlineCodeBg: string
   chipBg: string
   /** A quote's left bar and a rule's line. */
   quoteBar: string
   rule: string
+  /** A list's bullet: decoration, so quieter than the words beside it. */
+  bullet: string
   tableHeadBg: string
+  /** The faint line around a code block or a table, and between a table's rows. */
+  tableLine: string
 }
 
 export const POD_LIGHT: PodTheme = {
@@ -77,6 +85,8 @@ export const POD_LIGHT: PodTheme = {
   botBubble: '#F2F2F2',
   card: '#FFFFFF',
   cardBorder: '#E4E4E4',
+  summaryCard: '#F4F4F5',
+  choiceKey: '#F4F4F5',
   surfaceHover: '#EAEAEA',
   floating: '#FFFFFF',
   floatingBorder: 'rgba(0,0,0,0.045)',
@@ -102,20 +112,22 @@ export const POD_LIGHT: PodTheme = {
   pillSecondary: '#EFEFEF',
   pillSecondaryText: '#0E0E0E',
   backdrop: 'rgba(0,0,0,0.32)',
-  answeredBg: '#F0F0F0',
+  answeredBg: '#E9E9EB',
   answeredText: '#5C5C5C',
   codeBg: '#FAFAF9',
-  codeBorder: '#E3E3E1',
-  inlineCodeBg: '#E5E5E3',
+  inlineCodeBg: 'rgba(0,0,0,0.055)',
   chipBg: '#E5E5E3',
   quoteBar: '#CFCFCC',
   rule: '#DCDCDA',
-  tableHeadBg: '#F3F3F1'
+  bullet: '#9A9A9A',
+  tableHeadBg: 'rgba(0,0,0,0.035)',
+  tableLine: 'rgba(0,0,0,0.08)'
 }
 
 // Dark keeps Light's restraint on a calm charcoal rather than pure black: bot bubbles one step up
 // with no line, cards a half step up inside a thin bright line, floating chrome a step above both,
-// and secondary text that still reads (ink3 is about 5.5:1 on the canvas).
+// and secondary text that still reads (ink3 is about 6.2:1 on the canvas and 4.8:1 on a selected
+// row, the brightest surface it sits on).
 export const POD_DARK: PodTheme = {
   mode: 'dark',
   bg: '#141414',
@@ -125,6 +137,8 @@ export const POD_DARK: PodTheme = {
   botBubble: '#1E1E20',
   card: '#19191B',
   cardBorder: 'rgba(255,255,255,0.10)',
+  summaryCard: '#1A1A1C',
+  choiceKey: '#242426',
   surfaceHover: '#2A2A2E',
   floating: '#202022',
   floatingBorder: 'rgba(255,255,255,0.12)',
@@ -137,7 +151,7 @@ export const POD_DARK: PodTheme = {
   onStar: '#141414',
   ink: '#F4F4F4',
   ink2: '#BDBDBD',
-  ink3: '#8E8E8E',
+  ink3: '#969696',
   border: '#2A2A2E',
   borderStrong: '#3A3A3F',
   accent: '#FF8A3D',
@@ -154,12 +168,13 @@ export const POD_DARK: PodTheme = {
   answeredBg: '#2A2A2E',
   answeredText: '#C9C9C9',
   codeBg: '#161618',
-  codeBorder: '#36363B',
-  inlineCodeBg: '#34343A',
+  inlineCodeBg: 'rgba(255,255,255,0.08)',
   chipBg: '#34343A',
   quoteBar: '#55555C',
   rule: '#3C3C42',
-  tableHeadBg: '#26262A'
+  bullet: '#77777C',
+  tableHeadBg: 'rgba(255,255,255,0.045)',
+  tableLine: 'rgba(255,255,255,0.09)'
 }
 
 export function podTheme(mode: PodThemeMode): PodTheme {

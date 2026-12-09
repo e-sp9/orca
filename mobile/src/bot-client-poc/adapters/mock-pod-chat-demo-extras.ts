@@ -1,7 +1,9 @@
 // The demo host's documents, host-side images and Bot item asks. Generic on purpose.
 import type { PodItemAskMessage } from '../core/pod-chat-model'
 import { podItemAskMessage } from '../core/pod-item-ask'
-import type { MockBot } from './mock-pod-chat-demo-data'
+import { demoCardsBot } from './mock-pod-chat-demo-cards'
+import { demoBots, type MockBot } from './mock-pod-chat-demo-data'
+import { demoReportBot } from './mock-pod-chat-demo-report'
 
 // Base64 (ASCII-only drawings), which every Image implementation decodes.
 function svgDataUri(svg: string): string {
@@ -131,6 +133,11 @@ export function demoLongNameBot(now: number): MockBot {
       }
     ]
   }
+}
+
+/** Every bot of the demo host. */
+export function demoHostBots(now: number): MockBot[] {
+  return [...demoBots(now), demoCardsBot(now), demoReportBot(now), demoLongNameBot(now)]
 }
 
 export function demoNeedsYouByChat(

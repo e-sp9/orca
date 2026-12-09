@@ -167,4 +167,29 @@ describe('pending prompts', () => {
     expect(answered).toMatchObject({ state: 'answered', answered: { q1: ['a'] } })
     expect(podPendingPrompts([answered])).toHaveLength(0)
   })
+
+  it('keeps the typed words and the words of a decline on the card answered here', () => {
+    const typing = ask({ questions: [question({ allowsFreeText: true })] })
+    const typed = podPromptAnsweredLocally(typing, {
+      optionIds: { q1: ['a'] },
+      freeText: { q1: '  別案で  ', q2: '   ' }
+    })
+    expect(typed).toMatchObject({ answered: { q1: ['a'] }, answeredText: { q1: '別案で' } })
+    expect('answeredText' in podPromptAnsweredLocally(ask(), podTapPick(ask(), 'a'))).toBe(false)
+
+    const decline = {
+      optionIds: { [POD_APPROVAL_DECISION]: ['reject_once'] },
+      feedback: ' 先にテスト '
+    }
+    expect(podPromptAnsweredLocally(approval(), decline)).toMatchObject({
+      state: 'answered',
+      selectedOptionId: 'reject_once',
+      feedback: '先にテスト'
+    })
+    // Words the host is never sent are not shown as sent.
+    const allow = { optionIds: { [POD_APPROVAL_DECISION]: ['allow_once'] }, feedback: '先にテスト' }
+    expect('feedback' in podPromptAnsweredLocally(approval(), allow)).toBe(false)
+    const silent = approval({ declineTakesFeedback: false })
+    expect('feedback' in podPromptAnsweredLocally(silent, decline)).toBe(false)
+  })
 })

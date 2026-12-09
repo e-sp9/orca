@@ -1,8 +1,14 @@
-// The blocks that sit on their own surface in a reply: code (scrolls sideways, with a copy button)
-// and tables (scroll sideways, columns sized to their widest cell).
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+// The blocks that sit on their own surface in a reply: code (scrolls sideways, with a copy button
+// and a soft fade at its right edge while more lies that way) and tables (ruled between rows,
+// columns sized to their widest cell, scrolling sideways when they don't fit).
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import { podFitTableColumns, podTableColumnWidths } from '../core/pod-markdown-layout'
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
+import {
+  podFitTableColumns,
+  podScrollsFurther,
+  podTableColumnWidths
+} from '../core/pod-markdown-layout'
 import { podSpansText, type PodMdBlock, type PodMdSpan } from '../core/pod-markdown-model'
 import { podCopyText } from './pod-clipboard'
 import { drawSpans, type Draw } from './pod-markdown-spans'
@@ -10,6 +16,26 @@ import { CheckIcon, CopyIcon } from './PodIcons'
 import { usePodTheme } from './pod-theme'
 
 const COPIED_MS = 1600
+/** How wide the fade over a code block's right edge is. */
+const CODE_FADE = 30
+
+/** The code surface's colour rising from clear, over the right edge of a block that scrolls on. */
+function CodeFade({ color, height }: { color: string; height: number }) {
+  // Names the gradient; several code blocks can be on screen at once.
+  const id = `pod-code-fade-${useId().replace(/[^a-zA-Z0-9]/g, '')}`
+  return (
+    <Svg width={CODE_FADE} height={height}>
+      <Defs>
+        <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
+          <Stop offset={0} stopColor={color} stopOpacity={0} />
+          <Stop offset={0.55} stopColor={color} stopOpacity={0.7} />
+          <Stop offset={1} stopColor={color} stopOpacity={1} />
+        </LinearGradient>
+      </Defs>
+      <Rect x={0} y={0} width={CODE_FADE} height={height} fill={`url(#${id})`} />
+    </Svg>
+  )
+}
 
 export function MdCode({
   lang,
@@ -25,6 +51,12 @@ export function MdCode({
   const { styles } = draw
   const theme = usePodTheme()
   const [copied, setCopied] = useState(false)
+  // The code's own width, what it holds and how far it is scrolled: the fade shows while more of
+  // it lies to the right.
+  const [box, setBox] = useState({ width: 0, height: 0 })
+  const [content, setContent] = useState(0)
+  const [offsetX, setOffsetX] = useState(0)
+  const more = podScrollsFurther(box.width, content, offsetX)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mountedRef = useRef(false)
   useLayoutEffect(() => {
@@ -75,15 +107,30 @@ export function MdCode({
           </Pressable>
         ) : null}
       </View>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.codeScroll}
+      <View
+        onLayout={(event) => {
+          const { width, height } = event.nativeEvent.layout
+          setBox({ width: Math.floor(width), height: Math.ceil(height) })
+        }}
       >
-        <Text selectable={draw.selectable} style={styles.codeText}>
-          {value}
-        </Text>
-      </ScrollView>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.codeScroll}
+          scrollEventThrottle={64}
+          onScroll={(event) => setOffsetX(event.nativeEvent.contentOffset.x)}
+          onContentSizeChange={(width) => setContent(Math.ceil(width))}
+        >
+          <Text selectable={draw.selectable} style={styles.codeText}>
+            {value}
+          </Text>
+        </ScrollView>
+        {more ? (
+          <View pointerEvents="none" style={styles.codeFade}>
+            <CodeFade color={theme.codeBg} height={box.height} />
+          </View>
+        ) : null}
+      </View>
     </View>
   )
 }
@@ -111,10 +158,7 @@ export function MdTable({
       style={[styles.tableRow, head ? styles.tableHead : null, key > 0 && styles.tableRowLine]}
     >
       {widths.map((width, column) => (
-        <View
-          key={column}
-          style={[styles.tableCell, { width }, column > 0 && styles.tableCellLine]}
-        >
+        <View key={column} style={[styles.tableCell, { width }]}>
           <Text
             selectable={draw.selectable}
             style={[
