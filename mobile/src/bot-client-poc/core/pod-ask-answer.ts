@@ -62,6 +62,47 @@ export function podTapPick(prompt: PodPromptMessage, optionId: string): PodPromp
   return { optionIds: only ? { [only.id]: [optionId] } : {} }
 }
 
+export function podEditAskDraft(
+  prompt: PodAskMessage | PodItemAskMessage,
+  draft: PodPromptPick,
+  question: PodAskQuestion,
+  edit: { optionId: string } | { text: string }
+): PodPromptPick {
+  const current = draft.optionIds[question.id] ?? []
+  const exclusive = prompt.kind === 'ask' && !question.multiSelect
+  if ('text' in edit) {
+    return {
+      optionIds:
+        exclusive && edit.text.trim() ? { ...draft.optionIds, [question.id]: [] } : draft.optionIds,
+      freeText: { ...draft.freeText, [question.id]: edit.text }
+    }
+  }
+  const { optionId } = edit
+  const next = current.includes(optionId)
+    ? current.filter((id) => id !== optionId)
+    : question.multiSelect
+      ? [...current, optionId]
+      : [optionId]
+  return {
+    optionIds: { ...draft.optionIds, [question.id]: next },
+    freeText: exclusive && next.length ? { ...draft.freeText, [question.id]: '' } : draft.freeText
+  }
+}
+
+export function podUnansweredRequired(
+  prompt: PodAskMessage | PodItemAskMessage,
+  pick: PodPromptPick
+): number {
+  return prompt.kind === 'ask'
+    ? askAnswers(prompt, pick).filter(
+        (answer, index) =>
+          !prompt.questions[index]?.skippable &&
+          !answer.optionIds.length &&
+          answer.other === undefined
+      ).length
+    : 0
+}
+
 function journalQuestion(question: PodAskQuestion): AgentJournalQuestion {
   return {
     id: question.id,

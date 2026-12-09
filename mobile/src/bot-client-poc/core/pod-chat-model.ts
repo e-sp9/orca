@@ -117,6 +117,7 @@ export type PodAskMessage = {
   answered: Readonly<Record<string, readonly string[]>>
   /** The words typed as an answer, per question id; absent when none were. */
   answeredText?: Readonly<Record<string, string>>
+  answeredAttachments?: Readonly<Record<string, readonly string[]>>
   at: number | null
 }
 

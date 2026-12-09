@@ -33,8 +33,6 @@ import {
 } from '../core/pod-outbox'
 
 const EMPTY_ANSWERS: PodLocalAnswers = new Map()
-const NOT_LANDED = '回答が届いていませんでした。もう一度回答できます'
-const ANSWER_UNKNOWN = '回答の到達を確認中です（届いていなければ、もう一度回答できます）'
 
 export function usePodChatActions(args: {
   facade: PodChatFacade
@@ -147,11 +145,7 @@ export function usePodChatActions(args: {
       return
     }
     if (outcome.status === 'rejected') {
-      showToast(outcome.message)
       return
-    }
-    if (outcome.status === 'unknown') {
-      showToast(ANSWER_UNKNOWN)
     }
     current.onAnswered(prompt, outcome.status === 'unknown')
   }
@@ -162,21 +156,16 @@ export function usePodChatActions(args: {
       return
     }
     let current = local
-    let reopened = 0
     for (const read of [transcriptRead, itemsRead]) {
       if (read) {
         const checked = podReopenUnlanded(current, read)
         current = checked.answers
-        reopened += checked.reopened.length
       }
     }
     if (current !== local) {
       setLocalAnswers(scope, current)
     }
-    if (reopened > 0) {
-      showToast(NOT_LANDED)
-    }
-  }, [scope, transcriptRead, itemsRead, answers, setLocalAnswers, showToast])
+  }, [scope, transcriptRead, itemsRead, answers, setLocalAnswers])
 
   const attach = async () => {
     if (!args.pickImages) {

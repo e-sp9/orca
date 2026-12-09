@@ -24,6 +24,7 @@ export function usePodChatFollow(options: {
 }) {
   const { scroll, offsetY, onMoved, onJumpVisibility } = options
   const following = useRef(true)
+  const detailOffset = useRef<number | null>(null)
   const sizes = useRef({ contentHeight: 0, viewportHeight: 0 })
   const readerUntil = useRef(0)
   /** A finger is on the chat, from the drag's start until its end, its cancel or a long silence. */
@@ -152,6 +153,17 @@ export function usePodChatFollow(options: {
       if (movedUp && !podReaderIsScrolling(readerUntil.current, now)) {
         beginReaderScroll(WHEEL_MS)
       }
+      // A layout-only scroll event can still report the old end after a detail toggle.
+      if (
+        detailOffset.current !== null &&
+        !dragging.current &&
+        Math.abs(metrics.offsetY - detailOffset.current) <= POD_SCROLL_ROUNDING
+      ) {
+        updateJump()
+        onMoved()
+        return
+      }
+      detailOffset.current = null
       const step = podFollowStep(
         following.current,
         previousY,
@@ -176,6 +188,7 @@ export function usePodChatFollow(options: {
   const scrollProps = useMemo(
     () => ({
       onScrollBeginDrag: () => {
+        detailOffset.current = null
         dragging.current = true
         beginReaderScroll(POD_READER_DRAG_MS)
       },
@@ -225,11 +238,17 @@ export function usePodChatFollow(options: {
     updateJump()
   }, [cancelEnd, updateJump])
 
+  const holdForDetail = useCallback(() => {
+    leave()
+    detailOffset.current = offsetY.current
+  }, [leave, offsetY])
+
   const jumpToLatest = useCallback(() => {
+    detailOffset.current = null
     leave()
     hold(0)
     scroll.current?.scrollToEnd({ animated: true })
   }, [hold, leave, scroll])
 
-  return { followEnd, onScroll, scrollProps, leave, jumpToLatest }
+  return { followEnd, onScroll, scrollProps, leave, holdForDetail, jumpToLatest }
 }

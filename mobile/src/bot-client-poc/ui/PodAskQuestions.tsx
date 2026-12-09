@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import type { PodAskMessage, PodAskQuestion, PodItemAskMessage } from '../core/pod-chat-model'
+import { podAnswerAttachmentName } from '../core/pod-prompt-summary'
 import { podChoiceKey } from '../core/pod-ask-answer'
 import { PencilIcon } from './PodIcons'
 import { PodMarkdownLine } from './PodMarkdown'
@@ -15,7 +16,8 @@ export type PodAskDraft = {
   picks: Readonly<Record<string, readonly string[]>>
   freeText: Readonly<Record<string, string>>
   onPick: (question: PodAskQuestion, optionId: string) => void
-  onType: (questionId: string, text: string) => void
+  onType: (question: PodAskQuestion, text: string) => void
+  disabled: boolean
 }
 
 /** A choice's test id. The first question keeps the short form a single-question card always had. */
@@ -53,6 +55,7 @@ function OtherRow({
         testID={`pod-ask-other-${messageId}-${question.id}`}
         accessibilityRole="button"
         accessibilityLabel="その他を入力"
+        disabled={draft.disabled}
         onPress={() => setOpen(true)}
         style={({ pressed }) => [styles.choice, pressed && styles.choicePressed]}
       >
@@ -69,7 +72,8 @@ function OtherRow({
         accessibilityLabel="その他の回答"
         autoFocus={open}
         value={text}
-        onChangeText={(next) => draft.onType(question.id, next)}
+        editable={!draft.disabled}
+        onChangeText={(next) => draft.onType(question, next)}
         onBlur={() => setOpen(false)}
         placeholder="その他を入力…"
         placeholderTextColor={styles.placeholder.color}
@@ -110,14 +114,13 @@ export function PodAskQuestions({
                   key={option.id}
                   testID={choiceTestId(message.id, question.id, questionIndex, index)}
                   accessibilityRole={question.multiSelect ? 'checkbox' : 'radio'}
-                  accessibilityState={{ checked: picked, disabled: !draft }}
-                  disabled={!draft}
+                  accessibilityState={{ checked: picked, disabled: !draft || draft.disabled }}
+                  disabled={!draft || draft.disabled}
                   onPress={() => draft?.onPick(question, option.id)}
                   style={({ pressed }) => [
                     styles.choice,
                     pressed && styles.choicePressed,
-                    picked && styles.choicePicked,
-                    !draft && !picked && styles.choiceDimmed
+                    picked && styles.choicePicked
                   ]}
                 >
                   <View style={[styles.choiceKey, picked && styles.choiceKeyPicked]}>
@@ -158,6 +161,15 @@ export function PodAskQuestions({
                 </View>
               </View>
             ) : null}
+            {!draft && message.kind === 'ask'
+              ? (message.answeredAttachments?.[question.id] ?? []).map((path) => (
+                  <View key={path} style={[styles.choice, styles.choicePicked]}>
+                    <Text selectable style={[styles.choiceBody, styles.choiceLabel]}>
+                      添付: {podAnswerAttachmentName(path)}
+                    </Text>
+                  </View>
+                ))
+              : null}
           </View>
         )
       })}

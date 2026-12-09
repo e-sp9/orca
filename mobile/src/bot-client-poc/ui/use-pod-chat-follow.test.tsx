@@ -83,3 +83,17 @@ it('still gives up a drag whose end never arrives and that sends nothing more', 
   vi.advanceTimersByTime(2)
   expect(scrollToEnd).toHaveBeenCalled()
 })
+
+it('holds the same offset when an expanded card grows at the end of the chat', () => {
+  const { follow, at, scrollToEnd } = mountAtEnd()
+  follow.holdForDetail()
+  at(1400, 2000)
+  follow.scrollProps.onContentSizeChange(0, 2400)
+  at(1400, 2400)
+  expect(scrollToEnd).not.toHaveBeenCalled()
+  follow.jumpToLatest()
+  at(1800, 2400)
+  scrollToEnd.mockClear()
+  follow.scrollProps.onContentSizeChange(0, 2600)
+  expect(scrollToEnd).toHaveBeenCalled()
+})

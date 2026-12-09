@@ -8,6 +8,9 @@ describe('podTextUnits', () => {
     expect(podTextUnits('やあ')).toBe(4)
     expect(podTextUnits('OK です')).toBe(7)
     expect(podTextUnits('')).toBe(0)
+    expect(podTextUnits('ｶﾅ')).toBe(2)
+    expect(podTextUnits('👩🏽‍💻👨‍👩‍👧‍👦🏳️‍🌈')).toBe(6)
+    expect(podTextUnits('葛󠄀')).toBe(2)
   })
 })
 
@@ -23,6 +26,8 @@ describe('podIsPillText', () => {
     expect(podIsPillText('あ'.repeat(POD_PILL_MAX_UNITS / 2 + 1))).toBe(false)
     expect(podIsPillText('a'.repeat(POD_PILL_MAX_UNITS + 1))).toBe(false)
     expect(podIsPillText('了解\nです')).toBe(false)
+    expect(podIsPillText('了解\u2028です')).toBe(false)
+    expect(podIsPillText('了解\u2029')).toBe(false)
     expect(podIsPillText('   ')).toBe(false)
   })
 })

@@ -3,35 +3,91 @@
 // decision. A waiting card is trimmed to its question and its choices: the field for typed words
 // and the send button appear only once they are needed. A settled card folds to a summary
 // (PodSettledCard).
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type {
   PodApprovalMessage,
   PodAskMessage,
-  PodAskQuestion,
   PodItemAskMessage,
   PodPromptMessage,
   PodPromptPick
 } from '../core/pod-chat-model'
-import { POD_APPROVAL_DECISION, podAskAnswersOnTap, podTapPick } from '../core/pod-ask-answer'
+import type { PodLocalAnswers } from '../core/pod-answer-state'
+import {
+  POD_APPROVAL_DECISION,
+  podAnswerRequest,
+  podAskAnswersOnTap,
+  podEditAskDraft,
+  podTapPick,
+  podUnansweredRequired
+} from '../core/pod-ask-answer'
 import { PodAskQuestions } from './PodAskQuestions'
 import { PodHostImage, type PodImageLoader } from './PodHostImage'
 import { DocIcon, TerminalIcon } from './PodIcons'
 import { PodMarkdown, PodMarkdownLine } from './PodMarkdown'
 import { PodSettledCard } from './PodSettledCard'
 import { usePodCardStyles } from './pod-card-styles'
-import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
+import { usePodTheme } from './pod-theme'
 
 export type PodAnswerHandler = (prompt: PodPromptMessage, pick: PodPromptPick) => void
 
-export type PodAskCardHandlers = {
+export type PodPromptControls = {
   onAnswer: PodAnswerHandler
+  answers?: PodLocalAnswers
+  onToggleDetail?: () => void
+}
+
+export type PodAskCardHandlers = PodPromptControls & {
   loadImage: PodImageLoader
   onOpenImage: (uri: string, name: string) => void
 }
 
-/** A compact button is 36 tall; this much slop above and below makes its target a full thumb. */
-const COMPACT_SLOP = { top: (POD_MIN_TAP_TARGET - 36) / 2, bottom: (POD_MIN_TAP_TARGET - 36) / 2 }
+function PromptAction({
+  children,
+  primary,
+  disabled,
+  testID,
+  onPress
+}: {
+  children: ReactNode
+  primary?: boolean
+  disabled?: boolean
+  testID?: string
+  onPress: () => void
+}) {
+  const styles = usePodCardStyles()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      testID={testID}
+      onPress={onPress}
+      style={[styles.actionTarget, !primary && styles.textButton]}
+    >
+      {primary ? (
+        <View style={[styles.compactPill, disabled && styles.pillDisabled]}>
+          <Text style={styles.compactPillText}>{children}</Text>
+        </View>
+      ) : (
+        <Text style={styles.textButtonText}>{children}</Text>
+      )}
+    </Pressable>
+  )
+}
+
+function promptNotice(controls: PodPromptControls, id: string) {
+  const local = controls.answers?.get(id)
+  return {
+    locked: local?.phase === 'submitting' || local?.phase === 'unknown',
+    message:
+      local?.phase === 'submitting'
+        ? '送信中'
+        : local?.phase === 'unknown'
+          ? '結果を確認中'
+          : local?.error
+  }
+}
 
 /** A Bot item's context and the images its ask carries, above its questions. */
 function ItemAskBody({
@@ -97,14 +153,15 @@ export function PodAskCard({
 }) {
   const { onAnswer } = handlers
   const styles = usePodCardStyles()
-  const [picks, setPicks] = useState<Record<string, string[]>>({})
-  const [freeText, setFreeText] = useState<Record<string, string>>({})
+  const [pick, setPick] = useState<PodPromptPick>({ optionIds: {} })
+  const { optionIds: picks, freeText = {} } = pick
+  const notice = promptNotice(handlers, message.id)
   const oneTap = podAskAnswersOnTap(message)
   const testID = `pod-ask-${message.id}`
 
   if (message.state !== 'pending') {
     return (
-      <PodSettledCard message={message} testID={testID}>
+      <PodSettledCard message={message} testID={testID} onToggle={handlers.onToggleDetail}>
         <View style={styles.settledBody}>
           {message.kind === 'item-ask' ? (
             <ItemAskBody message={message} handlers={handlers} />
@@ -115,27 +172,12 @@ export function PodAskCard({
     )
   }
 
-  const onPick = (question: PodAskQuestion, optionId: string) => {
-    if (oneTap) {
-      onAnswer(message, podTapPick(message, optionId))
-      return
-    }
-    setPicks((previous) => {
-      const current = previous[question.id] ?? []
-      const next = question.multiSelect
-        ? current.includes(optionId)
-          ? current.filter((id) => id !== optionId)
-          : [...current, optionId]
-        : [optionId]
-      return { ...previous, [question.id]: next }
-    })
-  }
-  const onType = (questionId: string, text: string) =>
-    setFreeText((previous) => ({ ...previous, [questionId]: text }))
   const typed = message.questions.some(
     (question) => question.allowsFreeText && (freeText[question.id] ?? '').trim().length > 0
   )
   const picked = Object.values(picks).some((ids) => ids.length > 0)
+  const missing = podUnansweredRequired(message, pick)
+  const canSend = podAnswerRequest(message, pick).ok
 
   return (
     <View style={styles.card} testID={testID}>
@@ -148,22 +190,41 @@ export function PodAskCard({
             <ItemAskBody message={message} handlers={handlers} />
           </>
         ) : null}
-        <PodAskQuestions message={message} draft={{ picks, freeText, onPick, onType }} />
-        {picked || typed ? (
+        <PodAskQuestions
+          message={message}
+          draft={{
+            picks,
+            freeText,
+            disabled: notice.locked,
+            onPick: (question, optionId) => {
+              if (oneTap && !(message.kind === 'item-ask' && (typed || picked))) {
+                onAnswer(message, podTapPick(message, optionId))
+              } else {
+                setPick((draft) => podEditAskDraft(message, draft, question, { optionId }))
+              }
+            },
+            onType: (question, text) =>
+              setPick((draft) => podEditAskDraft(message, draft, question, { text }))
+          }}
+        />
+        {notice.message ? (
+          <Text accessibilityLiveRegion="polite" style={styles.promptNotice}>
+            {notice.message}
+          </Text>
+        ) : null}
+        {!oneTap || picked || typed ? (
           <View style={styles.askFooter}>
-            <Text numberOfLines={1} style={styles.askHint}>
-              {askHint(message, picks, freeText)}
+            <Text style={styles.askHint}>
+              {missing ? `必須の質問が ${missing} 問未回答` : askHint(message, picks, freeText)}
             </Text>
-            <Pressable
+            <PromptAction
               testID={`pod-ask-submit-${message.id}`}
-              accessibilityRole="button"
-              accessibilityLabel="回答を送信"
-              hitSlop={COMPACT_SLOP}
-              onPress={() => onAnswer(message, { optionIds: picks, freeText })}
-              style={styles.compactPill}
+              primary
+              disabled={!canSend || notice.locked}
+              onPress={() => onAnswer(message, pick)}
             >
-              <Text style={styles.compactPillText}>送信</Text>
-            </Pressable>
+              送信
+            </PromptAction>
           </View>
         ) : null}
       </View>
@@ -172,16 +233,21 @@ export function PodAskCard({
 }
 
 /** What an approval puts up: its words, then the plan (Markdown) or the command (as written). */
-function ApprovalDetail({ message, titled }: { message: PodApprovalMessage; titled: boolean }) {
+function ApprovalDetail({ message }: { message: PodApprovalMessage }) {
   const styles = usePodCardStyles()
-  const words = titled || message.description
+  const words = message.title || message.description || message.feedback
   return (
     <>
       {words ? (
         <View style={styles.approvalSection}>
-          {titled ? <PodMarkdownLine text={message.title} style={styles.approvalTitle} /> : null}
+          <PodMarkdownLine text={message.title} style={styles.approvalTitle} />
+          {message.feedback ? (
+            <Text selectable style={[styles.choiceLabel, styles.approvalDescription]}>
+              {message.feedback}
+            </Text>
+          ) : null}
           {message.description ? (
-            <View style={titled ? styles.approvalDescription : null}>
+            <View style={styles.approvalDescription}>
               <PodMarkdown text={message.description} tone="card" interactive={false} />
             </View>
           ) : null}
@@ -211,32 +277,30 @@ function ApprovalDetail({ message, titled }: { message: PodApprovalMessage; titl
 
 export function PodApprovalCard({
   message,
-  onAnswer
-}: {
-  message: PodApprovalMessage
-  onAnswer: PodAnswerHandler
-}) {
+  ...controls
+}: { message: PodApprovalMessage } & PodPromptControls) {
   const styles = usePodCardStyles()
   const theme = usePodTheme()
   const [declining, setDeclining] = useState(false)
   const [feedback, setFeedback] = useState('')
   const testID = `pod-approval-${message.id}`
+  const notice = promptNotice(controls, message.id)
 
   if (message.state !== 'pending') {
     return (
-      <PodSettledCard message={message} testID={testID}>
-        {message.description || message.detail ? (
-          <ApprovalDetail message={message} titled={false} />
-        ) : null}
+      <PodSettledCard message={message} testID={testID} onToggle={controls.onToggleDetail}>
+        <ApprovalDetail message={message} />
       </PodSettledCard>
     )
   }
 
-  const allow = message.options.find((option) => option.intent === 'allow')
+  const allow =
+    message.options.find((option) => option.recommended && option.intent === 'allow') ??
+    message.options.find((option) => option.intent === 'allow')
   const deny = message.options.find((option) => option.intent === 'deny')
   const others = message.options.filter((option) => option !== allow && option !== deny)
   const decide = (optionId: string, words?: string) =>
-    onAnswer(message, {
+    controls.onAnswer(message, {
       optionIds: { [POD_APPROVAL_DECISION]: [optionId] },
       ...(words ? { feedback: words } : {})
     })
@@ -265,12 +329,21 @@ export function PodApprovalCard({
         </View>
       </View>
       <View style={styles.divider} />
-      <ApprovalDetail message={message} titled />
+      <ApprovalDetail message={message} />
+      {notice.message ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[styles.approvalSection, styles.promptNotice]}
+        >
+          {notice.message}
+        </Text>
+      ) : null}
       {declining ? (
         <>
           <View style={styles.divider} />
           <TextInput
             autoFocus
+            editable={!notice.locked}
             value={feedback}
             onChangeText={setFeedback}
             placeholder="差し戻す理由（Bot に伝わります）"
@@ -278,22 +351,17 @@ export function PodApprovalCard({
             style={styles.declineField}
           />
           <View style={styles.approvalFooter}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setDeclining(false)}
-              style={styles.textButton}
-            >
-              <Text style={styles.textButtonText}>やめる</Text>
-            </Pressable>
-            <Pressable
+            <PromptAction disabled={notice.locked} onPress={() => setDeclining(false)}>
+              やめる
+            </PromptAction>
+            <PromptAction
               testID={`pod-approval-decline-send-${message.id}`}
-              accessibilityRole="button"
-              hitSlop={COMPACT_SLOP}
+              primary
+              disabled={notice.locked}
               onPress={() => deny && decide(deny.id, feedback)}
-              style={styles.compactPill}
             >
-              <Text style={styles.compactPillText}>差し戻す</Text>
-            </Pressable>
+              差し戻す
+            </PromptAction>
           </View>
         </>
       ) : (
@@ -301,44 +369,35 @@ export function PodApprovalCard({
           <View style={styles.divider} />
           <View style={styles.approvalFooter}>
             {deny ? (
-              <Pressable
+              <PromptAction
                 testID={`pod-approval-deny-${message.id}`}
-                accessibilityRole="button"
+                disabled={notice.locked}
                 onPress={() =>
                   message.declineTakesFeedback ? setDeclining(true) : decide(deny.id)
                 }
-                style={styles.textButton}
               >
-                <Text style={styles.textButtonText}>{deny.label}</Text>
-              </Pressable>
-            ) : (
-              <View />
-            )}
-            <View style={styles.approvalFooterEnd}>
-              {others.map((option) => (
-                <Pressable
-                  key={option.id}
-                  accessibilityRole="button"
-                  onPress={() => decide(option.id)}
-                  style={styles.textButton}
-                >
-                  <Text numberOfLines={1} style={styles.textButtonText}>
-                    {option.label}
-                  </Text>
-                </Pressable>
-              ))}
-              {allow ? (
-                <Pressable
-                  testID={`pod-approval-allow-${message.id}`}
-                  accessibilityRole="button"
-                  hitSlop={COMPACT_SLOP}
-                  onPress={() => decide(allow.id)}
-                  style={styles.compactPill}
-                >
-                  <Text style={styles.compactPillText}>{allow.label}</Text>
-                </Pressable>
-              ) : null}
-            </View>
+                {deny.label}
+              </PromptAction>
+            ) : null}
+            {others.map((option) => (
+              <PromptAction
+                key={option.id}
+                disabled={notice.locked}
+                onPress={() => decide(option.id)}
+              >
+                {option.label}
+              </PromptAction>
+            ))}
+            {allow ? (
+              <PromptAction
+                testID={`pod-approval-allow-${message.id}`}
+                primary
+                disabled={notice.locked}
+                onPress={() => decide(allow.id)}
+              >
+                {allow.label}
+              </PromptAction>
+            ) : null}
           </View>
         </>
       )}

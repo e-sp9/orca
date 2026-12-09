@@ -168,7 +168,7 @@ it('keeps delta and end events from settling an unknown answer and explicitly re
   })
   expect(mounted.current.actions.answers.get(prompt.id)?.phase).toBe('unknown')
   act(() => listeners[1]?.(transcript, true))
-  expect(mounted.current.actions.answers.has(prompt.id)).toBe(false)
+  expect(mounted.current.actions.answers.get(prompt.id)?.phase).toBe('rejected')
 })
 
 it('keeps the new chat reads when the previous chat answer completes out of order', async () => {

@@ -1,10 +1,10 @@
 // A bot's Markdown drawn in PodChat's own type: paragraphs and headings with room between them,
 // numbered and bulleted lists on a hanging indent behind quiet grey marks, task boxes, quotes, code
 // that scrolls sideways with a copy button, tables ruled between their rows, and links that open
-// only on the web or in mail (each behind a small mark of its kind). Item and file links show their
+// only on the web or in mail (marked on standalone lines). Item and file links show their
 // words as quiet chips and open nothing.
 import { useMemo, type ReactNode } from 'react'
-import { StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native'
+import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native'
 import { podParseMarkdown } from '../core/pod-markdown'
 import {
   podCloseStreamingTail,
@@ -20,7 +20,7 @@ import {
   type PodMarkdownMetrics,
   type PodMarkdownTone
 } from './pod-markdown-styles'
-import { drawSpans, PodLinkMark, type Draw } from './pod-markdown-spans'
+import { drawSpans, openPodWebLink, PodLinkMark, type Draw } from './pod-markdown-spans'
 import { CheckIcon } from './PodIcons'
 import { MdCode, MdTable } from './PodMarkdownBoxes'
 import { usePodTheme } from './pod-theme'
@@ -57,21 +57,29 @@ function drawBlocks(blocks: readonly PodMdBlock[], draw: Draw, depth: number): R
       case 'heading': {
         const lone =
           block.type === 'paragraph' && draw.interactive ? podStandaloneLink(block.spans) : null
-        const mark = lone?.target.kind === 'web' ? podLinkIcon(lone.target.url) : null
-        if (mark) {
+        const url = lone?.target.kind === 'web' ? lone.target.url : null
+        if (url) {
+          const mark = podLinkIcon(url)
           // A link on a line of its own: its mark stands beside the text, never inside it.
           return (
-            <View key={index} style={[draw.styles.linkRow, top]}>
-              <View style={draw.styles.linkRowMark}>
-                <PodLinkMark kind={mark} draw={draw} />
-              </View>
+            <Pressable
+              key={index}
+              accessibilityRole="link"
+              style={[draw.styles.linkRow, top]}
+              onPress={() => openPodWebLink(url)}
+            >
+              {mark ? (
+                <View style={draw.styles.linkRowMark}>
+                  <PodLinkMark kind={mark} draw={draw} />
+                </View>
+              ) : null}
               <Text
                 selectable={draw.selectable}
                 style={[textStyle(draw, block), draw.styles.linkRowText]}
               >
-                {drawSpans(block.spans, { ...draw, markBeside: true })}
+                {drawSpans(block.spans, { ...draw, interactive: false })}
               </Text>
-            </View>
+            </Pressable>
           )
         }
         return (

@@ -1,15 +1,11 @@
-// A card answered on this phone, from the tap until the host's own copy agrees. It reads as answered
-// at once, in one of three phases: `submitting` (sent, no reply yet), `unknown` (the reply never came,
-// so it may or may not have landed) and `confirmed` (the host took it). A refusal drops it. An
-// `unknown` answer is checked against the host's next fresh read: when that read still lists the
-// card as waiting, the answer never landed, so the card opens again to be answered once more.
 import { podPromptAnsweredLocally } from './pod-ask-answer'
 import type { PodMessage, PodPromptMessage, PodPromptPick, PodWriteOutcome } from './pod-chat-model'
 
-export type PodAnswerPhase = 'submitting' | 'unknown' | 'confirmed'
+export type PodAnswerPhase = 'submitting' | 'unknown' | 'confirmed' | 'rejected'
 
 export type PodLocalAnswer = {
   phase: PodAnswerPhase
+  error?: string
   /** The card as answered here, drawn over the host's waiting copy. */
   shown: PodPromptMessage
   /** When the host's reply (or its absence) settled the phase; null while submitting. */
@@ -39,7 +35,7 @@ export function podAnswerSubmitting(
   })
 }
 
-/** The host's reply to an answer: accepted confirms it, unknown leaves it in doubt, rejected drops it. */
+/** The host's reply to an answer: accepted confirms it, unknown leaves it in doubt, rejected makes it editable again. */
 export function podAnswerSettled(
   answers: PodLocalAnswers,
   promptId: string,
@@ -52,7 +48,7 @@ export function podAnswerSettled(
   }
   const next = new Map(answers)
   if (outcome.status === 'rejected') {
-    next.delete(promptId)
+    next.set(promptId, { ...current, phase: 'rejected', error: outcome.message, settledSeq: seq })
   } else {
     next.set(promptId, {
       ...current,
@@ -91,7 +87,11 @@ export function podReopenUnlanded(
       if (waiting(message)) {
         next ??= new Map(answers)
         reopened.push(message.id)
-        next.delete(message.id)
+        next.set(message.id, {
+          ...local,
+          phase: 'rejected',
+          error: '回答が届いていませんでした。もう一度回答できます'
+        })
       } else if ('state' in message && message.state === 'answered') {
         next ??= new Map(answers)
         next.set(message.id, { ...local, phase: 'confirmed' })
@@ -101,16 +101,22 @@ export function podReopenUnlanded(
   return { answers: next ?? answers, reopened }
 }
 
-/** The cards to draw as answered, for podShownMessages. */
+/** Local card snapshots, including item cards the host may stop listing during a write. */
 export function podAnsweredHere(answers: PodLocalAnswers): ReadonlyMap<string, PodPromptMessage> {
   const shown = new Map<string, PodPromptMessage>()
   for (const [id, local] of answers) {
-    shown.set(id, local.shown)
+    if (local.phase !== 'rejected') {
+      shown.set(
+        id,
+        local.phase === 'confirmed' ? local.shown : { ...local.shown, state: 'pending' }
+      )
+    }
   }
   return shown
 }
 
 /** Only a refusal or a fresh pending card allows another answer. */
 export function podAnswerBlocked(answers: PodLocalAnswers, promptId: string): boolean {
-  return answers.has(promptId)
+  const local = answers.get(promptId)
+  return local !== undefined && local.phase !== 'rejected'
 }

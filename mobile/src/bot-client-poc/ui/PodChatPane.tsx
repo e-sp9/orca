@@ -251,7 +251,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
         ) : null}
         <PodTimelineView
           entries={entries}
-          handlers={props.handlers}
+          handlers={{ ...props.handlers, onToggleDetail: follow.holdForDetail }}
           onWaitingLayout={(id, top, height) => {
             boxes.current.set(id, { top, height })
             measureAbove()

@@ -331,6 +331,7 @@ function PodChatShell(
       }}
       onOpenMenu={() => setSheet({ kind: 'menu' })}
       handlers={{
+        answers: actions.answers,
         onAnswer: (prompt, pick) => void actions.answer(prompt, pick),
         onOpenVisual: (visual: PodVisualMessage) => {
           if (chatId) {

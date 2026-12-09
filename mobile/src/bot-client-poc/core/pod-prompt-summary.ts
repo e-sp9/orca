@@ -9,13 +9,21 @@ import type {
   PodPromptMessage
 } from './pod-chat-model'
 
-export type PodSettledStatus = 'answered' | 'approved' | 'declined' | 'cancelled'
+export type PodSettledStatus =
+  | 'answered'
+  | 'approved'
+  | 'declined'
+  | 'cancelled'
+  | 'stopped'
+  | 'processed'
 
 export const POD_SETTLED_LABEL: Readonly<Record<PodSettledStatus, string>> = {
   answered: '回答済み',
   approved: '承認済み',
   declined: '差し戻し',
-  cancelled: '取り消し'
+  cancelled: '取り消し',
+  stopped: '停止',
+  processed: '処理済み'
 }
 
 /** One run of words. The bot's own (a question, a choice) are Markdown; the person's typed words
@@ -31,6 +39,10 @@ export type PodSettledSummary = {
   lines: PodSettledText[][]
 }
 
+export function podAnswerAttachmentName(path: string): string {
+  return path.split(/[\\/]/).pop() || path
+}
+
 function askLines(message: PodAskMessage | PodItemAskMessage): PodSettledText[][] {
   const lines: PodSettledText[][] = []
   for (const question of message.questions) {
@@ -44,6 +56,11 @@ function askLines(message: PodAskMessage | PodItemAskMessage): PodSettledText[][
     if (typed) {
       line.push({ text: typed, markdown: false })
     }
+    if (message.kind === 'ask') {
+      for (const path of message.answeredAttachments?.[question.id] ?? []) {
+        line.push({ text: `添付: ${podAnswerAttachmentName(path)}`, markdown: false })
+      }
+    }
     if (line.length > 0) {
       lines.push(line)
     }
@@ -56,12 +73,18 @@ function approvalSummary(message: PodApprovalMessage): PodSettledSummary {
   const status: PodSettledStatus =
     message.state === 'cancelled'
       ? 'cancelled'
-      : selected?.intent === 'deny'
-        ? 'declined'
-        : 'approved'
+      : selected?.intent === 'allow'
+        ? 'approved'
+        : selected?.intent === 'deny'
+          ? 'declined'
+          : message.selectedOptionId === 'cancel' || selected?.label.trim().toLowerCase() === 'stop'
+            ? 'stopped'
+            : 'processed'
   const lines: PodSettledText[][] = []
   if (status !== 'cancelled') {
-    const decision = [selected?.label, message.toolName].filter(Boolean).join(' · ')
+    const decision = [selected?.label ?? message.selectedOptionId, message.toolName]
+      .filter(Boolean)
+      .join(' · ')
     if (decision) {
       lines.push([{ text: decision, markdown: false }])
     }

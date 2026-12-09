@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { podSettledSummary } from './pod-prompt-summary'
 import type { AgentSessionSubscribeEvent } from '../../../../src/shared/agent-session/agent-session-wire'
 import type {
+  AgentJournalApprovalItem,
   AgentJournalItemBody,
   AgentJournalRenderItem
 } from '../../../../src/shared/agent-session/journal/agent-session-journal-types'
@@ -293,14 +295,15 @@ describe('reducePodTranscript', () => {
     const json = '{"query":"**literal** `value`"}'
     const plan = '## Plan\n\n1. **Step**'
     const description = 'Runs the **tests**'
-    const approval = (id: string, sequence: number, extra: object) =>
+    const approval = (id: string, sequence: number, extra: Partial<AgentJournalApprovalItem>) =>
       item(id, sequence, {
         kind: 'approval',
         title: 'Review',
+        detail: null,
         options: [{ id: 'y', label: 'Allow', intent: 'allow_once' }],
         resolution: pending,
         ...extra
-      } as AgentJournalItemBody)
+      })
     const view = podTranscriptView(
       run(
         snapshot([
@@ -328,4 +331,51 @@ describe('reducePodTranscript', () => {
     expect(view.messages).toHaveLength(0)
     expect(view.ended).toBe(true)
   })
+})
+
+it('decodes legacy history and favors current attachment-only answers over the legacy field', () => {
+  const single = {
+    kind: 'question' as const,
+    question: 'Which?',
+    options: [],
+    freeTextQuestionId: 'q1',
+    resolution: { ...pending, state: 'resolved' as const, selectedOptionId: 'q1:try%20again' }
+  }
+  const group = {
+    ...single,
+    questions: [
+      { id: 'q1', question: 'Which?', options: [{ id: 'a', label: 'A' }], multiSelect: false },
+      { id: 'q2', question: 'Why?', options: [], multiSelect: false, freeTextQuestionId: 'q2' }
+    ],
+    resolution: {
+      ...single.resolution,
+      selectedOptionId:
+        'question-group:%5B%7B%22questionId%22%3A%22q1%22%2C%22optionIds%22%3A%5B%22a%22%5D%7D%2C%7B%22questionId%22%3A%22q2%22%2C%22optionIds%22%3A%5B%5D%2C%22other%22%3A%22test%22%7D%5D'
+    }
+  }
+  const modern = {
+    ...single,
+    resolution: {
+      ...single.resolution,
+      answers: [{ questionId: 'q1', optionIds: [], attachments: ['/tmp/answer.png'] }]
+    }
+  }
+  const { messages } = podTranscriptView(
+    run(
+      snapshot([
+        item('old-single', 1, single),
+        item('old-group', 2, group),
+        item('modern', 3, modern)
+      ])
+    )
+  )
+  expect(messages).toMatchObject([
+    { kind: 'ask', answeredText: { q1: 'try again' } },
+    { kind: 'ask', answered: { q1: ['a'] }, answeredText: { q2: 'test' } },
+    { kind: 'ask', answered: { q1: [] }, answeredAttachments: { q1: ['/tmp/answer.png'] } }
+  ])
+  const attached = messages[2]
+  expect(attached?.kind === 'ask' && podSettledSummary(attached).lines).toEqual([
+    [{ text: '添付: answer.png', markdown: false }]
+  ])
 })

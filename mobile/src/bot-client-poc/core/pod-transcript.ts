@@ -8,7 +8,10 @@ import type {
   AgentJournalRenderItem
 } from '../../../../src/shared/agent-session/journal/agent-session-journal-types'
 import { isPlanApprovalSubject } from '../../../../src/shared/agent-session/requests/prompts/agent-session-approval-subject'
-import { agentSessionPromptQuestions } from '../../../../src/shared/agent-session/requests/prompts/agent-session-question-answer'
+import {
+  agentSessionPromptQuestions,
+  legacyAgentSessionQuestionAnswers
+} from '../../../../src/shared/agent-session/requests/prompts/agent-session-question-answer'
 import { parseNativeChatVisualDirectiveLine } from '../../../../src/shared/native-chat/visuals/native-chat-visual-directive'
 import type {
   PodApprovalMessage,
@@ -98,15 +101,18 @@ function askMessage(item: AgentJournalRenderItem, body: AgentJournalQuestionItem
   const questions = agentSessionPromptQuestions(body)
   const answered: Record<string, readonly string[]> = {}
   const answeredText: Record<string, string> = {}
-  for (const answer of body.resolution.answers ?? []) {
+  const answeredAttachments: Record<string, readonly string[]> = {}
+  const { answers, selectedOptionId } = body.resolution
+  const historyAnswers =
+    answers ?? (selectedOptionId ? legacyAgentSessionQuestionAnswers(body, selectedOptionId) : null)
+  for (const answer of historyAnswers ?? []) {
     answered[answer.questionId] = answer.optionIds
     if (answer.other?.trim()) {
       answeredText[answer.questionId] = answer.other.trim()
     }
-  }
-  const only = questions[0]
-  if (questions.length === 1 && only && !answered[only.id] && body.resolution.selectedOptionId) {
-    answered[only.id] = [body.resolution.selectedOptionId]
+    if (answer.attachments?.length) {
+      answeredAttachments[answer.questionId] = answer.attachments
+    }
   }
   return {
     kind: 'ask',
@@ -125,6 +131,7 @@ function askMessage(item: AgentJournalRenderItem, body: AgentJournalQuestionItem
     state: promptState(body.resolution.state),
     answered,
     ...(Object.keys(answeredText).length > 0 ? { answeredText } : {}),
+    ...(Object.keys(answeredAttachments).length ? { answeredAttachments } : {}),
     at: item.observedAt
   }
 }
@@ -137,11 +144,12 @@ function approvalMessage(
   const detail = plan?.text ?? body.detail ?? null
   let recommendedGiven = false
   const options = body.options.map((option): PodAskOption => {
-    const intent = option.intent?.startsWith('allow')
-      ? 'allow'
-      : option.intent?.startsWith('reject')
-        ? 'deny'
-        : 'neutral'
+    const intent =
+      option.intent === 'allow_once' || option.intent === 'allow_always'
+        ? 'allow'
+        : option.intent === 'reject_once' || option.intent === 'reject_always'
+          ? 'deny'
+          : 'neutral'
     const recommended = intent === 'allow' && option.intent === 'allow_once' && !recommendedGiven
     recommendedGiven ||= recommended
     return { ...askOption(option), intent, recommended }

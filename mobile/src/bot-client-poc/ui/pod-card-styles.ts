@@ -5,7 +5,7 @@
 import { useMemo } from 'react'
 import { Platform, StyleSheet } from 'react-native'
 import { POD_BOT_COLUMN } from './pod-message-styles'
-import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
+import { POD_MIN_TAP_TARGET, POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
 
 export function usePodCardStyles() {
   const theme = usePodTheme()
@@ -66,7 +66,6 @@ export function createPodCardStyles(theme: PodTheme) {
     },
     choicePressed: { backgroundColor: theme.surfaceSoft },
     choicePicked: { backgroundColor: theme.surfaceSoft },
-    choiceDimmed: { opacity: 0.45 },
     choiceKey: {
       width: 22,
       height: 22,
@@ -96,7 +95,7 @@ export function createPodCardStyles(theme: PodTheme) {
       includeFontPadding: false
     },
     choiceLabelPicked: { fontWeight: '600' },
-    choiceDesc: { fontSize: 12.5, lineHeight: 18, color: theme.ink3, marginTop: 1 },
+    choiceDesc: { fontSize: 12.5, lineHeight: 18, color: theme.ink2, marginTop: 1 },
     recommended: {
       backgroundColor: theme.badgeBg,
       borderRadius: 6,
@@ -136,6 +135,14 @@ export function createPodCardStyles(theme: PodTheme) {
       paddingBottom: 6
     },
     askHint: { flexShrink: 1, fontSize: 12.5, color: theme.ink3, lineHeight: 17 },
+    promptNotice: { fontSize: 13.5, fontWeight: '600', color: theme.ink, marginVertical: 4 },
+    actionTarget: {
+      minHeight: POD_MIN_TAP_TARGET,
+      minWidth: POD_MIN_TAP_TARGET,
+      maxWidth: '100%',
+      justifyContent: 'center'
+    },
+    pillDisabled: { opacity: 0.5 },
     compactPill: {
       backgroundColor: theme.pillButton,
       borderRadius: 999,
@@ -192,13 +199,13 @@ export function createPodCardStyles(theme: PodTheme) {
     approvalFooter: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      justifyContent: 'flex-end',
       gap: 4,
-      paddingLeft: 4,
+      paddingLeft: 10,
       paddingRight: 10,
       paddingVertical: 6
     },
-    approvalFooterEnd: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 2 },
     declineField: {
       marginHorizontal: 14,
       marginTop: 10,
@@ -210,7 +217,7 @@ export function createPodCardStyles(theme: PodTheme) {
       color: theme.ink,
       fontSize: 15
     },
-    textButton: { paddingHorizontal: 10, minHeight: 40, justifyContent: 'center' },
+    textButton: { paddingHorizontal: 10 },
     textButtonText: { color: theme.ink2, fontSize: 13.5, fontWeight: '500' },
     /** A settled card: a calm fill with no line, folded to a heading and a line or two. */
     settled: {

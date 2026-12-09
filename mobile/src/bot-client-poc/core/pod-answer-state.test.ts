@@ -28,21 +28,26 @@ const pick = podTapPick(card, '0')
 const empty: PodLocalAnswers = new Map()
 
 describe('a card answered here', () => {
-  it('reads as answered while it is sent, and cannot be sent twice meanwhile', () => {
+  it('stays pending while it is sent, and cannot be sent twice meanwhile', () => {
     const sending = podAnswerSubmitting(empty, card, pick)
     expect(sending.get(card.id)).toMatchObject({ phase: 'submitting', settledSeq: null })
-    expect(podAnsweredHere(sending).get(card.id)).toMatchObject({ state: 'answered' })
+    expect(podAnsweredHere(sending).get(card.id)).toMatchObject({ state: 'pending' })
     expect(podAnswerBlocked(sending, card.id)).toBe(true)
   })
 
-  it('is confirmed when the host takes it, dropped when it refuses', () => {
+  it('is confirmed when the host takes it, editable with the reason when it refuses', () => {
     const sending = podAnswerSubmitting(empty, card, pick)
     expect(
       podAnswerSettled(sending, card.id, { status: 'accepted' }, 5).get(card.id)
     ).toMatchObject({ phase: 'confirmed', settledSeq: 5 })
-    expect(
-      podAnswerSettled(sending, card.id, { status: 'rejected', message: 'changed' }, 5).has(card.id)
-    ).toBe(false)
+    const rejected = podAnswerSettled(
+      sending,
+      card.id,
+      { status: 'rejected', message: 'changed' },
+      5
+    )
+    expect(rejected.get(card.id)).toMatchObject({ phase: 'rejected', error: 'changed' })
+    expect(podAnswerBlocked(rejected, card.id)).toBe(false)
     expect(
       podAnswerBlocked(podAnswerSettled(sending, card.id, { status: 'accepted' }, 5), card.id)
     ).toBe(true)
@@ -63,11 +68,11 @@ describe('a card answered here', () => {
     }
     const fresh = podReopenUnlanded(unknown, { startedSeq: nextPodSequence(), messages: [card] })
     expect(fresh.reopened).toEqual([card.id])
-    expect(fresh.answers.has(card.id)).toBe(false)
+    expect(fresh.answers.get(card.id)?.phase).toBe('rejected')
     expect(podAnsweredHere(fresh.answers).has(card.id)).toBe(false)
   })
 
-  it('stays answered when the later read no longer lists it (it landed)', () => {
+  it('requires positive confirmation before showing a missing card as answered', () => {
     const unknown = podAnswerSettled(
       podAnswerSubmitting(empty, card, pick),
       card.id,
@@ -77,6 +82,7 @@ describe('a card answered here', () => {
     const landed = podReopenUnlanded(unknown, { startedSeq: 200, messages: [] })
     expect(landed.reopened).toEqual([])
     expect(landed.answers.get(card.id)?.phase).toBe('unknown')
+    expect(podAnsweredHere(landed.answers).get(card.id)?.state).toBe('pending')
     const shownAnswered = podReopenUnlanded(unknown, {
       startedSeq: 200,
       messages: [{ ...card, state: 'answered' }]

@@ -2,6 +2,7 @@
 // &bot=<id> &fail=send (every send is refused after a moment, to show a failed send)
 // &fail=bots (the bot list fails as a connection switch leaves it) &fail=bots-later (the first list
 // answers, later ones fail), both until `window.podPreview.botsFailing` is set false
+// &answer=reject|unknown (exercise the card's write and recovery states).
 // &threads=many (each bot lists 24 extra chats, to show the chat sheet scrolling).
 import { useMemo } from 'react'
 import { AppRegistry, ScrollView, Text, View } from 'react-native'
@@ -69,6 +70,35 @@ function previewFacade(): PodChatFacade {
           ]
         }
       : {}
+  const answer = params.get('answer')
+  if (answer === 'reject' || answer === 'unknown') {
+    let checking = false
+    return {
+      ...mock,
+      ...many,
+      answer: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+        checking = answer === 'unknown'
+        return checking
+          ? { status: 'unknown' }
+          : { status: 'rejected', message: 'ホストが回答を受け付けませんでした' }
+      },
+      openTranscript: (chatId, listener, onError) => {
+        if (!checking) {
+          return mock.openTranscript(chatId, listener, onError)
+        }
+        let unsubscribe: (() => void) | undefined
+        const timer = setTimeout(() => {
+          checking = false
+          unsubscribe = mock.openTranscript(chatId, listener, onError)
+        }, 2500)
+        return () => {
+          clearTimeout(timer)
+          unsubscribe?.()
+        }
+      }
+    }
+  }
   const fail = params.get('fail')
   if (fail === 'bots' || fail === 'bots-later') {
     // The headless check flips this to let the next read answer (a retry, a pull).

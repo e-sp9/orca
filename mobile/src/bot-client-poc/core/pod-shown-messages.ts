@@ -11,10 +11,14 @@ export function podShownMessages(
   /** The open chat's `itemsChatId`: only its own answered items stay on screen. */
   itemsChatId: string | null
 ): PodMessage[] {
+  const confirmedHere = (id: string) => {
+    const local = answeredHere.get(id)
+    return local?.state === 'answered' ? local : undefined
+  }
   const overlay = (message: PodMessage): PodMessage =>
     (message.kind === 'ask' || message.kind === 'approval' || message.kind === 'item-ask') &&
     message.state === 'pending'
-      ? (answeredHere.get(message.id) ?? message)
+      ? (confirmedHere(message.id) ?? message)
       : message
   const listed = new Set(itemAsks.map((ask) => ask.id))
   // An item the host stops listing once answered keeps its answered card for the rest of the visit.

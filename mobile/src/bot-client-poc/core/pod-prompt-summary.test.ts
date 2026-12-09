@@ -141,7 +141,7 @@ describe('podSettledSummary', () => {
       [{ text: '承認する', markdown: false }]
     ])
     expect(podSettledSummary(approval({ selectedOptionId: null, toolName: null }))).toMatchObject({
-      status: 'approved',
+      status: 'processed',
       lines: []
     })
     expect(podSettledSummary(approval({ state: 'cancelled', feedback: 'x' }))).toMatchObject({
@@ -149,4 +149,19 @@ describe('podSettledSummary', () => {
       lines: []
     })
   })
+})
+
+it('keeps the Stop label and reserves approval for an allow intent', () => {
+  const stop = {
+    ...approval().options[0]!,
+    id: 'cancel',
+    label: 'Stop',
+    intent: 'neutral' as const
+  }
+  expect(
+    podSettledSummary(approval({ toolName: null, selectedOptionId: 'cancel', options: [stop] }))
+  ).toMatchObject({ status: 'stopped', lines: [[{ text: 'Stop', markdown: false }]] })
+  expect(
+    podSettledSummary(approval({ toolName: null, selectedOptionId: 'old-decision' }))
+  ).toMatchObject({ status: 'processed', lines: [[{ text: 'old-decision', markdown: false }]] })
 })

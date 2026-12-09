@@ -18,12 +18,11 @@ import type { PodTimelineEntry, PodTimelineGap } from '../core/pod-timeline'
 import { PodHostImage, type PodImageLoader } from './PodHostImage'
 import { DocIcon } from './PodIcons'
 import { PodMarkdown } from './PodMarkdown'
-import { PodApprovalCard, PodAskCard, type PodAnswerHandler } from './PodPromptCards'
+import { PodApprovalCard, PodAskCard, type PodPromptControls } from './PodPromptCards'
 import { usePodMessageStyles } from './pod-message-styles'
 import { usePodTheme } from './pod-theme'
 
-export type PodMessageHandlers = {
-  onAnswer: PodAnswerHandler
+export type PodMessageHandlers = PodPromptControls & {
   onOpenVisual: (visual: PodVisualMessage) => void
   /** Reads a host image for the open chat (its workspace is the adapter's business). */
   loadImage: PodImageLoader
@@ -94,7 +93,14 @@ export function PodMessageView({
     case 'item-ask':
       return <PodAskCard message={message} handlers={handlers} />
     case 'approval':
-      return <PodApprovalCard message={message} onAnswer={handlers.onAnswer} />
+      return (
+        <PodApprovalCard
+          message={message}
+          onAnswer={handlers.onAnswer}
+          answers={handlers.answers}
+          onToggleDetail={handlers.onToggleDetail}
+        />
+      )
   }
 }
 

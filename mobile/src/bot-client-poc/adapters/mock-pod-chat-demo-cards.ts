@@ -39,7 +39,15 @@ const choice = (id: string, label: string, description: string | null = null): P
 
 const decisions: PodAskOption[] = [
   { id: 'allow', label: '承認する', description: null, recommended: true, intent: 'allow' },
-  { id: 'reject', label: '差し戻す', description: null, recommended: false, intent: 'deny' }
+  {
+    id: 'session',
+    label: 'セッション中の実行を許可',
+    description: null,
+    recommended: false,
+    intent: 'allow'
+  },
+  { id: 'reject', label: '差し戻す', description: null, recommended: false, intent: 'deny' },
+  choice('cancel', 'Stop')
 ]
 
 /** A bot whose Home Chat walks through every card state. */
@@ -107,7 +115,7 @@ export function demoCardsBot(now: number): MockBot {
                 skippable: false,
                 options: [
                   choice('lake', '湖畔のロッジ', '定員 30 名。駅から送迎あり'),
-                  choice('station', '駅前の会議室'),
+                  choice('station', '駅前の会議室', '定員 20 名。改札から徒歩 3 分'),
                   choice('online', 'オンライン開催')
                 ]
               }
@@ -120,15 +128,17 @@ export function demoCardsBot(now: number): MockBot {
             id: 'e8',
             itemId: 'e8',
             revision: 2,
-            title: '仮予約のメールを送信する',
+            title:
+              '参加人数と送迎の希望をまとめ、湖畔のロッジに来月の合宿の仮予約を依頼するメールを送信する',
             toolName: 'mail send',
-            detail: 'to: events@example.com\nsubject: 合宿の仮予約について',
+            detail: null,
             detailProse: false,
             options: decisions,
             declineTakesFeedback: true,
             state: 'answered',
             selectedOptionId: 'reject',
-            feedback: '人数が決まってから送ってください。',
+            feedback:
+              '人数が決まってから送ってください。送迎を希望する人の人数と到着時刻も確認し、集合時刻が決まり次第、会場に伝えてください。',
             at: at(60)
           },
           text('e9', 'assistant', '承知しました。人数が決まるまで保留にします。', 59),
@@ -175,7 +185,7 @@ export function demoCardsBot(now: number): MockBot {
                 question: '集合時間はどうしますか？',
                 header: null,
                 multiSelect: false,
-                allowsFreeText: false,
+                allowsFreeText: true,
                 skippable: false,
                 options: [choice('nine', '9:00'), choice('ten', '10:00')]
               }

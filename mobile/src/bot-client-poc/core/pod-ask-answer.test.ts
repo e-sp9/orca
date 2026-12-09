@@ -5,6 +5,8 @@ import {
   podAnswerRequest,
   podAskAnswersOnTap,
   podChoiceKey,
+  podEditAskDraft,
+  podUnansweredRequired,
   podPendingPrompts,
   podPromptAnsweredLocally,
   podTapPick
@@ -192,4 +194,28 @@ describe('pending prompts', () => {
     const silent = approval({ declineTakesFeedback: false })
     expect('feedback' in podPromptAnsweredLocally(silent, decline)).toBe(false)
   })
+})
+
+it('switches a required single choice to text without clearing its sibling selections', () => {
+  const single = question({ allowsFreeText: true })
+  const multiple = question({ id: 'q2', multiSelect: true, allowsFreeText: true })
+  const prompt = ask({ questions: [single, multiple] })
+  const picked = podEditAskDraft(prompt, { optionIds: {} }, single, { optionId: 'a' })
+  expect(podUnansweredRequired(prompt, picked)).toBe(1)
+  expect(podAnswerRequest(prompt, picked).ok).toBe(false)
+
+  const both = podEditAskDraft(prompt, picked, multiple, { optionId: 'b' })
+  const withNote = podEditAskDraft(prompt, both, multiple, { text: 'also C' })
+  const switched = podEditAskDraft(prompt, withNote, single, { text: 'another answer' })
+  const built = podAnswerRequest(prompt, switched)
+  expect(built.ok && built.request.fields).toMatchObject({
+    answers: [
+      { questionId: 'q1', optionIds: [], other: 'another answer' },
+      { questionId: 'q2', optionIds: ['b'], other: 'also C' }
+    ]
+  })
+  const back = podEditAskDraft(prompt, switched, single, { optionId: 'a' })
+  expect(back.freeText).toEqual({ q1: '', q2: 'also C' })
+  const cleared = podEditAskDraft(prompt, back, single, { optionId: 'a' })
+  expect(podAnswerRequest(prompt, cleared).ok).toBe(false)
 })

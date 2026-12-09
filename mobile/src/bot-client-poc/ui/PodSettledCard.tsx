@@ -41,10 +41,12 @@ function SettledText({
 export function PodSettledCard({
   message,
   testID,
+  onToggle,
   children
 }: {
   message: PodPromptMessage
   testID: string
+  onToggle?: () => void
   /** The card's own body, drawn under the summary while it is open; null when it has none. */
   children: ReactNode
 }) {
@@ -104,7 +106,10 @@ export function PodSettledCard({
           ...lines.map((line) => line.map((part) => part.text).join(BETWEEN)),
           open ? '詳細を閉じる' : '詳細を開く'
         ].join('、')}
-        onPress={() => setOpen((value) => !value)}
+        onPress={() => {
+          onToggle?.()
+          setOpen((value) => !value)
+        }}
         style={({ pressed }) => [styles.settledHead, pressed && styles.settledHeadPressed]}
       >
         {head}
