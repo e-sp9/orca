@@ -134,10 +134,12 @@ function toBlocks(tokens: readonly PodMdToken[]): PodMdBlock[] {
       case 'bullet_list_open':
       case 'ordered_list_open': {
         const parent = target()
+        const startAttribute = token.attrGet('start') ?? '1'
+        const start = /^\d+$/.test(startAttribute) ? Number(startAttribute) : 1
         const list: Extract<PodMdBlock, { type: 'list' }> = {
           type: 'list',
           ordered: token.type === 'ordered_list_open',
-          start: Number(token.attrGet('start') ?? 1) || 1,
+          start: Number.isSafeInteger(start) ? start : 1,
           items: []
         }
         if (parent.depth >= POD_MARKDOWN_MAX_DEPTH) {
