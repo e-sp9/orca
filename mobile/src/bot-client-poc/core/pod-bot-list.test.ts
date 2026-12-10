@@ -140,6 +140,21 @@ describe('pinning', () => {
     expect(togglePodPin(full, 'p0')).toEqual(full.slice(1))
   })
 
+  it('keeps the pin of a bot the host left out while there is room for the new pin', () => {
+    const known = new Set(['a', 'c'])
+    expect(setPodPin(['a', 'away'], 'c', true, known)).toEqual(['a', 'away', 'c'])
+    expect(setPodPin(['a', 'away'], 'unlisted', true, known)).toEqual(['a', 'away'])
+  })
+
+  it('drops pins of bots the host no longer lists only to make room on a full stage', () => {
+    const listed = new Set([...full.slice(0, POD_PINNED_MAX - 2), 'extra'])
+    expect(setPodPin(full, 'extra', true, listed)).toEqual([
+      ...full.slice(0, POD_PINNED_MAX - 2),
+      'extra'
+    ])
+    expect(setPodPin(full, 'extra', true, new Set([...full, 'extra']))).toEqual(full)
+  })
+
   it('moves a pin one place earlier or later and stops at the ends', () => {
     expect(movePodPin(['a', 'b', 'c'], 'c', -1)).toEqual(['a', 'c', 'b'])
     expect(movePodPin(['a', 'b', 'c'], 'a', 1)).toEqual(['b', 'a', 'c'])

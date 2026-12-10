@@ -29,6 +29,23 @@ export function podFadeStops(solid: number, fade: number): PodFadeStop[] {
   ]
 }
 
+export function podHeaderFadeStops(
+  topInset: number,
+  chromeBottom: number,
+  row: number
+): PodFadeStop[] {
+  const fade = 34
+  return [
+    { at: 0, opacity: 1 },
+    { at: topInset + 4, opacity: 1 },
+    { at: chromeBottom - row / 2, opacity: 0.94 },
+    { at: chromeBottom, opacity: 0.74 },
+    { at: chromeBottom + fade * 0.36, opacity: 0.36 },
+    { at: chromeBottom + fade * 0.7, opacity: 0.1 },
+    { at: chromeBottom + fade, opacity: 0 }
+  ]
+}
+
 export function PodFade({
   id,
   color,

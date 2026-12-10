@@ -123,6 +123,7 @@ export function createRpcPodChatLists(
               : undefined
           bots[start + offset] = {
             ...bot,
+            chatCount: threads.length,
             working: threads.some((thread) => thread.live === 'replying'),
             preview: home?.preview ?? bot.preview,
             lastActiveAt:

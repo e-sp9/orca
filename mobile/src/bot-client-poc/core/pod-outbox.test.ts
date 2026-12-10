@@ -104,6 +104,22 @@ describe('a chat composer while a message is sent', () => {
     })
   })
 
+  it.each([
+    ['説明です。\n\n', '```\ncode\n```', '説明です。\n\n```\ncode\n```'],
+    ['一行目  ', '二行目', '一行目  \n二行目'],
+    ['一行目\n', '二行目', '一行目\n二行目'],
+    ['一行目', '\n二行目', '一行目\n二行目'],
+    ['一行目\n\n', '   ', '一行目\n\n   '],
+    ['  \n', '二行目', '  \n二行目']
+  ])('keeps the failed text %j as written when it goes back before %j', (first, later, text) => {
+    const { compose } = sendFrom(typed(first, [shot('a')]))
+    const failed = podComposeFailed(
+      podComposeEdit(compose, () => ({ text: later, images: [shot('b')] })),
+      'offline'
+    )
+    expect(podComposeRestore(failed).draft.text).toBe(text)
+  })
+
   it('moves a failed message into the composer when a newer draft is sent past it', () => {
     const { compose } = sendFrom(typed('first'))
     const failed = podComposeFailed(

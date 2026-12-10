@@ -27,6 +27,9 @@ function focus(origin: PodFocusTarget): void {
   }
   if (typeof target === 'number') {
     AccessibilityInfo.setAccessibilityFocus(target)
+  } else if ('isConnected' in target && target.isConnected === false) {
+    // Its screen is gone (a chat switch unmounted the pane it was on): nothing to go back to.
+    return
   } else if ('measure' in target) {
     target.focus()
     AccessibilityInfo.sendAccessibilityEvent(target, 'focus')

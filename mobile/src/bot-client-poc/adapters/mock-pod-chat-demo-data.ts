@@ -1,3 +1,4 @@
+import { demoReleaseThreads } from './mock-pod-chat-demo-threads'
 // The demo host's bots and chats. Generic on purpose: no real people, projects or products.
 import type { PodBot, PodMessage, PodThread } from '../core/pod-chat-model'
 
@@ -141,7 +142,8 @@ export function demoBots(now: number): MockBot[] {
               60 * 20
             )
           ]
-        }
+        },
+        ...demoReleaseThreads(now)
       ]
     },
     {

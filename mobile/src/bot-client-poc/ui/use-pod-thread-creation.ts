@@ -48,7 +48,9 @@ export function usePodThreadCreation({
         onCreated(targetId, created)
       }
     } catch (failure) {
-      if (stillHere()) {
+      // A failure is said even when the screen changed while waiting (a search opened): only
+      // another host's screen has nothing to do with it.
+      if (latest.current.facade === facade) {
         showToast(failure instanceof Error ? failure.message : '新しいチャットを作れませんでした')
       }
     } finally {

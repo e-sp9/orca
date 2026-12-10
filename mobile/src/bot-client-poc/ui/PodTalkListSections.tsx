@@ -97,6 +97,9 @@ export function PodTalkListSections(props: {
                         <Text numberOfLines={1} style={styles.rowPreview}>
                           {bot.preview ?? (bot.paused ? '一時停止中' : ' ')}
                         </Text>
+                        {bot.chatCount && bot.chatCount > 1 ? (
+                          <Text style={styles.rowTime}>{bot.chatCount} チャット</Text>
+                        ) : null}
                         {bot.needsYou > 0 ? <View style={styles.needsDot} /> : null}
                       </View>
                     </View>

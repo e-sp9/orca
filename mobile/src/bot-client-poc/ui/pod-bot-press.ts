@@ -24,6 +24,9 @@ export function podBotPress(
   if (bot.needsYou > 0) {
     state.push(`要確認 ${bot.needsYou} 件`)
   }
+  if (bot.chatCount && bot.chatCount > 1) {
+    state.push(`${bot.chatCount} チャット`)
+  }
   if (groupName !== null) {
     state.push(`グループ ${groupName}`)
   }

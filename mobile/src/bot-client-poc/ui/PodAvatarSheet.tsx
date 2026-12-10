@@ -2,7 +2,7 @@
 // it. A tap dresses the bot at once (the list, the chat and its theme colour follow), and "初期値
 // に戻す" puts it back in the avatar PodChat gave it.
 import { useMemo, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
 import {
   POD_PAL_COLORS,
@@ -15,7 +15,7 @@ import { PodBotGlyph } from './PodBotGlyph'
 import { CheckIcon } from './PodIcons'
 import { RefreshIcon } from './PodMenuIcons'
 import type { PodFocusTarget } from './PodOverlay'
-import { PodSheet, PodSheetRow } from './PodSheet'
+import { PodSheet, PodSheetRow, podSheetBodyWidth } from './PodSheet'
 import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
 
 export function PodAvatarSheet(props: {
@@ -32,7 +32,11 @@ export function PodAvatarSheet(props: {
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
-  const [gridWidth, setGridWidth] = useState(0)
+  // Until the grid is measured, its width is worked out from the window: a wide sheet opens on
+  // six columns at once instead of jumping there from four.
+  const { width: windowWidth } = useWindowDimensions()
+  const [measuredWidth, setGridWidth] = useState<number | null>(null)
+  const gridWidth = measuredWidth ?? podSheetBodyWidth(windowWidth)
   const cell = gridWidth >= 6 * (POD_MIN_TAP_TARGET + 4) ? styles.sixColumns : styles.fourColumns
   const { glyph } = props
   const colorLabel = podPalColorLabel(glyph.color)

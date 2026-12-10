@@ -16,6 +16,36 @@ export function usePodNeedsYou(options: {
   const { facade, bot, bots, chatId, itemsChatId, connected, reloadItems } = options
   const botId = bot?.id ?? null
   const staleDays = bot?.itemStaleDays ?? null
+  const { counts, reload } = usePodThreadCounts(facade, botId, staleDays)
+  useEffect(() => {
+    reload()
+  }, [reload, bots])
+  useEffect(() => {
+    if (!botId || !connected || facade.source === 'mock') {
+      return
+    }
+    const timer = setInterval(() => {
+      reload()
+      reloadItems()
+    }, 30_000)
+    return () => clearInterval(timer)
+  }, [botId, connected, facade, reload, reloadItems])
+
+  // After /clear, only the chat tree can resolve the live session to its stable item scope.
+  const otherChats = chatId && !itemsChatId ? 0 : podNeedsYouInOtherChats(counts, itemsChatId)
+  return {
+    counts,
+    otherChats,
+    needsElsewhere: podNeedsYouElsewhere(bots, botId, otherChats),
+    reloadNeedsByChat: reload
+  }
+}
+
+export function usePodThreadCounts(
+  facade: PodChatFacade,
+  botId: string | null,
+  staleDays: number | null
+) {
   const target = usePodReadTarget(facade, JSON.stringify([botId, staleDays]))
   const [state, setState] = useState<{
     target: typeof target
@@ -35,26 +65,6 @@ export function usePodNeedsYou(options: {
       })
       .catch(() => {})
   }, [facade, botId, staleDays, target])
-  useEffect(() => {
-    reload()
-  }, [reload, bots])
-  useEffect(() => {
-    if (!botId || !connected || facade.source === 'mock') {
-      return
-    }
-    const timer = setInterval(() => {
-      reload()
-      reloadItems()
-    }, 30_000)
-    return () => clearInterval(timer)
-  }, [botId, connected, facade, reload, reloadItems])
-
   const counts = state?.target === target ? state.counts : null
-  // After /clear, only the chat tree can resolve the live session to its stable item scope.
-  const otherChats = chatId && !itemsChatId ? 0 : podNeedsYouInOtherChats(counts, itemsChatId)
-  return {
-    otherChats,
-    needsElsewhere: podNeedsYouElsewhere(bots, botId, otherChats),
-    reloadNeedsByChat: reload
-  }
+  return { counts, reload }
 }

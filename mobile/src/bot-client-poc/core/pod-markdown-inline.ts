@@ -49,7 +49,9 @@ export function podSpansOf(
             })
           } else if (
             token.markup.startsWith('_') &&
-            (PATH_FLANK.test(before) || PATH_FLANK.test(after))
+            (PATH_FLANK.test(before) || PATH_FLANK.test(after)) &&
+            // Only plain words are a path's own underscores; a link inside is real emphasis.
+            inner.spans.every((span) => span.type === 'text')
           ) {
             podPushText(spans, `${token.markup}${podSpansText(inner.spans)}${token.markup}`)
           } else if (token.type === 'strong_open') {

@@ -174,6 +174,28 @@ describe('a card answered here', () => {
     ).toBe(unknown)
   })
 
+  it('says the answer never arrived when a question that had dropped off the list comes back', () => {
+    const unknown = podAnswerSettled(
+      podAnswerSubmitting(empty, card, pick),
+      card.id,
+      { status: 'unknown' },
+      100
+    )
+    const ended = podReopenUnlanded(unknown, {
+      startedSeq: 200,
+      messages: [],
+      itemsChatId: 'c1'
+    }).answers
+    expect(ended.get(card.id)?.phase).toBe('ended-unknown')
+    const back = podReopenUnlanded(ended, { startedSeq: 300, messages: [card], itemsChatId: 'c1' })
+    expect(back.reopened).toEqual([card.id])
+    expect(back.answers.get(card.id)).toMatchObject({
+      phase: 'rejected',
+      error: '回答が届いていませんでした。もう一度回答できます'
+    })
+    expect(podAnswerBlocked(back.answers, card.id)).toBe(false)
+  })
+
   it('never reopens an answer still being sent or one the host confirmed', () => {
     const sending = podAnswerSubmitting(empty, card, pick)
     expect(podReopenUnlanded(sending, { startedSeq: 1e12, messages: [card] }).reopened).toEqual([])

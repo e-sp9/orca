@@ -12,6 +12,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type GestureResponderEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -34,13 +35,21 @@ import {
 } from '../core/pod-waiting-jump'
 import { PodBotGlyph } from './PodBotGlyph'
 import { POD_CHAT_HEADER_ROW, PodChatHeader } from './PodChatHeader'
+import { PodQuickThreads, POD_QUICK_HEIGHT } from './PodQuickThreads'
+import type { PodThreadCounts } from '../core/pod-thread-switch'
 import { PodChatMenu } from './PodChatMenu'
 import { POD_CHAT_SEARCH_ROW, PodChatSearchBar } from './PodChatSearchBar'
-import { PodFade, podFadeStops, type PodFadeStop } from './PodFade'
+import { PodFade, podFadeStops, podHeaderFadeStops } from './PodFade'
 import { PodComposer, type PodFailedSend } from './PodComposer'
 import { ChevronDownIcon } from './PodIcons'
 import { PodTimelineView, type PodMessageHandlers } from './PodMessageViews'
-import { PodThemeContext, podChatTheme, podFloatShadow, usePodTheme } from './pod-theme'
+import {
+  POD_LIST_PANE_WIDTH,
+  PodThemeContext,
+  podChatTheme,
+  podFloatShadow,
+  usePodTheme
+} from './pod-theme'
 import { usePodChatFollow } from './use-pod-chat-follow'
 import { usePodChatSearch } from './use-pod-chat-search'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
@@ -60,7 +69,9 @@ export type PodChatPaneProps = {
   sidebar: { open: boolean; onToggle: () => void } | null
   /** What waits on the person outside this chat; the lead pill carries the count. */
   needsElsewhere: number
-  needsInOtherThreads: number
+  threads: readonly PodThread[]
+  counts: PodThreadCounts
+  onPickThread: (chatId: string) => void
   now: number
   topInset: number
   bottomInset: number
@@ -98,8 +109,6 @@ export type PodChatPaneProps = {
 }
 
 const HEADER_ROW = POD_CHAT_HEADER_ROW
-/** How far past the header its fade runs before the canvas is clear. */
-const HEADER_FADE = 34
 const DOCK_FADE = 44
 /** The room between the chat and the dock's first row. */
 const DOCK_TOP = 8
@@ -148,6 +157,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const replying = props.transcript?.replying === true
   const working =
     replying && !messages.some((message) => message.kind === 'text' && message.streaming)
+  const { width, fontScale } = useWindowDimensions()
+  const paneWidth = width - (props.sidebar?.open ? POD_LIST_PANE_WIDTH : 0)
+  const compact = paneWidth < 365 * Math.max(1, fontScale)
   const headerTop = props.topInset + 8
   const headerBottom = headerTop + HEADER_ROW
 
@@ -171,7 +183,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   }
   usePodDismiss(search.open ? closeSearch : null, POD_LAYER.search)
   // What the header (and the search row under it) covers: the solid part of the top fade.
-  const chromeBottom = headerBottom + (search.open ? SEARCH_BAND : 0)
+  const quickShown = props.threads.length > 1 || props.thread?.home === false
+  const quickBottom = headerBottom + (quickShown ? POD_QUICK_HEIGHT : 0)
+  const chromeBottom = quickBottom + (search.open ? SEARCH_BAND : 0)
   // Content under the header and its fade can't be read: a card counts as seen below this line.
   const coveredTop = chromeBottom + 10
   const [above, setAbove] = useState<readonly string[]>([])
@@ -221,18 +235,8 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
     dockWas.current = dockHeight
   }, [followEnd, dockHeight])
 
-  // Solid behind the status bar, most of the way behind the header's pills (and the search row
-  // under them), then clear.
-  const topStops = useMemo<PodFadeStop[]>(
-    () => [
-      { at: 0, opacity: 1 },
-      { at: props.topInset + 4, opacity: 1 },
-      { at: chromeBottom - HEADER_ROW / 2, opacity: 0.94 },
-      { at: chromeBottom, opacity: 0.74 },
-      { at: chromeBottom + HEADER_FADE * 0.36, opacity: 0.36 },
-      { at: chromeBottom + HEADER_FADE * 0.7, opacity: 0.1 },
-      { at: chromeBottom + HEADER_FADE, opacity: 0 }
-    ],
+  const topStops = useMemo(
+    () => podHeaderFadeStops(props.topInset, chromeBottom, HEADER_ROW),
     [props.topInset, chromeBottom]
   )
   // The waiting chip has a row of its own in the dock: the canvas stays solid behind it.
@@ -324,22 +328,35 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
 
         <PodFade id="pod-fade-chat-top" color={theme.bg} edge="top" stops={topStops} />
         <PodChatHeader
+          compact={compact}
           top={headerTop}
           bot={props.bot}
           glyph={props.glyph}
           thread={props.thread}
           sidebar={props.sidebar}
           needsElsewhere={props.needsElsewhere}
-          needsInOtherThreads={props.needsInOtherThreads}
           demo={props.demo}
           onBack={props.onBack}
-          onOpenThreads={(event) => props.onOpenThreads(podPressOrigin(event))}
+          onOpenProfile={(event) => props.onOpenProfile(podPressOrigin(event))}
           menuOpen={menuOpen}
           onOpenMenu={(event) => props.onOpenMenu(podPressOrigin(event))}
         />
+        {quickShown ? (
+          <PodQuickThreads
+            compact={compact}
+            top={headerBottom}
+            threads={props.threads}
+            current={props.thread?.chatId ?? null}
+            counts={props.counts}
+            onPick={props.onPickThread}
+            onAll={(event) => props.onOpenThreads(podPressOrigin(event))}
+            onNew={props.onNewThread}
+            creating={props.creatingThread}
+          />
+        ) : null}
         {search.open ? (
           <PodChatSearchBar
-            top={headerBottom + 8}
+            top={quickBottom + 8}
             query={search.query}
             count={search.count}
             canStep={search.canStep}

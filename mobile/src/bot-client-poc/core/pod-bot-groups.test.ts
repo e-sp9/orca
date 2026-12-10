@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   POD_GROUPS_EMPTY,
   POD_GROUP_MAX,
@@ -180,4 +180,26 @@ it('keeps twenty whole emoji in both the group input and saved name', () => {
     name: '😀'.repeat(21)
   })
   expect(renamed.groups[0]?.name).toBe('😀'.repeat(20))
+})
+
+describe('group names where Intl.Segmenter is missing', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  it('counts code points instead, so a surrogate pair is never cut in half', async () => {
+    vi.stubGlobal('Intl', { ...Intl, Segmenter: undefined })
+    vi.resetModules()
+    const fallback = await import('./pod-bot-groups')
+    const emoji = '😀'.repeat(POD_GROUP_NAME_MAX + 3)
+    const kept = fallback.podGroupInputName(emoji)
+    expect(Array.from(kept)).toHaveLength(POD_GROUP_NAME_MAX)
+    expect(kept).toBe('😀'.repeat(POD_GROUP_NAME_MAX))
+    expect(fallback.podGroupName(`  ${'あ'.repeat(POD_GROUP_NAME_MAX + 5)}  `)).toBe(
+      'あ'.repeat(POD_GROUP_NAME_MAX)
+    )
+    // A joined emoji is several code points: this path counts each of them.
+    expect(Array.from(fallback.podGroupInputName('👨‍👩‍👧'.repeat(10)))).toHaveLength(POD_GROUP_NAME_MAX)
+  })
 })

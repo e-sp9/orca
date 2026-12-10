@@ -63,6 +63,9 @@ export function PodTalkListStage(props: {
                 </Text>
                 {bot.needsYou > 0 ? <View style={styles.needsDot} /> : null}
               </View>
+              {bot.chatCount && bot.chatCount > 1 ? (
+                <Text style={{ color: theme.ink3, fontSize: 12 }}>{bot.chatCount} チャット</Text>
+              ) : null}
             </Pressable>
           </View>
         )

@@ -75,6 +75,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
   const recount = (bot: MockBot): void => {
     bot.bot = {
       ...bot.bot,
+      working: bot.chats.some((chat) => chat.replying),
       needsYou: [...demoNeedsYouByChat(bot, itemAsks[bot.bot.id] ?? []).values()].reduce(
         (sum, count) => sum + count,
         0
@@ -156,7 +157,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     getHost: () => host,
     subscribeHost: () => () => {},
     async listBots() {
-      return bots.map((each) => ({ ...each.bot }))
+      return bots.map((each) => ({ ...each.bot, chatCount: each.chats.length }))
     },
     async listThreads(botId) {
       const bot = bots.find((each) => each.bot.id === botId)
@@ -167,7 +168,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       if (!bot) {
         throw new Error('Bot が見つかりません')
       }
-      const chatId = `${botId}:t${nextId++}`
+      const chatId = `${botId}:new-${nextId++}`
       bot.chats.push({
         thread: {
           chatId,

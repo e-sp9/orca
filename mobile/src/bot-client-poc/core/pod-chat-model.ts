@@ -24,6 +24,7 @@ export type PodBot = {
   name: string
   /** The Home Chat's session; null until the host has made one. */
   homeChatId: string | null
+  chatCount?: number
   /** Visible Needs you count, as the host's `bots.list` reports it. */
   needsYou: number
   /** A chat of the bot is replying right now. */

@@ -2,7 +2,7 @@
 // line between its rows, each row an icon, a label and what it holds on the right (a state in
 // words, a chevron, a switch, or the theme's three choices). Also the quiet heading above a group
 // and the small note under it.
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   type GestureResponderEvent,
   Pressable,
@@ -162,7 +162,18 @@ export function PodSwitch({ on, testID }: { on: boolean; testID?: string }) {
   )
 }
 
-/** システム / ライト / ダーク: the theme in use is the filled one. */
+/** The room the three choices need side by side at this text size, and what a row leaves them. */
+function podSegmentsCrowded(width: number, fontScale: number): boolean {
+  const letters = POD_THEME_CHOICES.reduce((sum, each) => sum + each.label.length, 0)
+  const needed = letters * 13 * fontScale + POD_THEME_CHOICES.length * 18 + 6
+  return needed > width - 100
+}
+
+/**
+ * システム / ライト / ダーク: the theme in use is the filled one. Side by side where the three fit
+ * on one line; where they don't (a narrow phone at a large text size) they stand in one column,
+ * each the full width, instead of breaking into two and one.
+ */
 export function PodThemeSegments({
   choice,
   onChoice,
@@ -173,10 +184,20 @@ export function PodThemeSegments({
   testID: string
 }) {
   const theme = usePodTheme()
+  const { width, fontScale } = useWindowDimensions()
+  // The first frame goes by an estimate; a choice that still lands on a second line settles it.
+  const windowKey = `${width}:${fontScale}`
+  const [wrapped, setWrapped] = useState<string | null>(null)
+  const column = wrapped === windowKey || podSegmentsCrowded(width, fontScale)
   return (
     <View
       accessibilityRole="radiogroup"
-      style={[styles.segments, { backgroundColor: theme.surfaceSoft }]}
+      testID={testID}
+      style={[
+        styles.segments,
+        column && styles.segmentsColumn,
+        { backgroundColor: theme.surfaceSoft }
+      ]}
     >
       {POD_THEME_CHOICES.map((each) => {
         const selected = each.choice === choice
@@ -189,7 +210,16 @@ export function PodThemeSegments({
             accessibilityState={{ checked: selected }}
             accessibilityLabel={`外観テーマ: ${each.label}`}
             onPress={() => onChoice(each.choice)}
-            style={[styles.segment, selected && { backgroundColor: theme.pillButton }]}
+            onLayout={(event) => {
+              if (!column && event.nativeEvent.layout.y > SEGMENTS_PADDING + 2) {
+                setWrapped(windowKey)
+              }
+            }}
+            style={[
+              styles.segment,
+              column && styles.segmentColumn,
+              selected && { backgroundColor: theme.pillButton }
+            ]}
           >
             <Text
               style={[
@@ -206,6 +236,8 @@ export function PodThemeSegments({
     </View>
   )
 }
+
+const SEGMENTS_PADDING = 3
 
 const styles = StyleSheet.create({
   group: { borderRadius: 20, borderWidth: 1, overflow: 'hidden' },
@@ -251,8 +283,16 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-end',
     maxWidth: '100%',
     borderRadius: 16,
-    padding: 3
+    padding: SEGMENTS_PADDING
   },
+  segmentsColumn: {
+    flexDirection: 'column',
+    flexWrap: 'nowrap',
+    justifyContent: 'flex-start',
+    alignSelf: 'stretch',
+    gap: 2
+  },
+  segmentColumn: { alignSelf: 'stretch' },
   segment: {
     minHeight: POD_MIN_TAP_TARGET,
     maxWidth: '100%',

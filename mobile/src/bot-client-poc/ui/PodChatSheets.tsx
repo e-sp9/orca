@@ -1,3 +1,5 @@
+import type { PodChatFacade } from '../core/pod-chat-facade'
+import { PodThreadHistory } from './PodThreadHistory'
 import { PodImageFrame } from './PodHostImage'
 import type { PodFocusTarget } from './PodOverlay'
 // PodChat's sheets: switch or start a chat, the host this phone talks to (with the theme and a
@@ -5,14 +7,7 @@ import type { PodFocusTarget } from './PodOverlay'
 // inline HTML document and a host image. Every row carries a small icon; the chat's own menu is the
 // popover under its … button (PodChatMenu), not a sheet.
 import { StyleSheet, Text } from 'react-native'
-import type {
-  PodBot,
-  PodHostLink,
-  PodThread,
-  PodVisualMessage,
-  PodVisualRead
-} from '../core/pod-chat-model'
-import { podRelativeTime } from '../core/pod-bot-list'
+import type { PodBot, PodHostLink, PodVisualMessage, PodVisualRead } from '../core/pod-chat-model'
 import {
   podHostPathLabel,
   podHostStateLabel,
@@ -20,16 +15,7 @@ import {
   type PodThemeChoice
 } from '../core/pod-bot-profile'
 import { DesktopIcon, ImageIcon, QrIcon } from './PodIcons'
-import {
-  ChatIcon,
-  ComposeIcon,
-  HomeIcon,
-  ProfileIcon,
-  PulseIcon,
-  RefreshIcon,
-  RouteIcon,
-  ThemeIcon
-} from './PodMenuIcons'
+import { PulseIcon, RefreshIcon, RouteIcon, ThemeIcon } from './PodMenuIcons'
 import { PodThemeSegments, usePodStackedControl } from './PodSettingsGroup'
 import { PodSheet, PodSheetRow } from './PodSheet'
 import { PodVisualFrame } from './PodVisualFrame'
@@ -37,7 +23,7 @@ import type { PodOrganizeSheet } from './pod-organize-sheet'
 import { usePodTheme, type PodThemeMode } from './pod-theme'
 
 export type PodChatSheet =
-  | { kind: 'threads' }
+  | { kind: 'threads'; botId: string }
   | { kind: 'host' }
   | { kind: 'attach' }
   | {
@@ -55,7 +41,7 @@ export function PodChatSheets(props: {
   bot: PodBot | null
   /** The chat open now, marked in the chat list. */
   chatId: string | null
-  threads: readonly PodThread[]
+  facade: PodChatFacade
   host: PodHostLink
   mode: PodThemeMode
   /** The theme follows the system's Light / Dark (nothing picked for PodChat). */
@@ -68,68 +54,17 @@ export function PodChatSheets(props: {
   onClose: () => void
   onPickThread: (chatId: string) => void
   onNewThread: () => void
-  onOpenProfile: () => void
   onTheme: (choice: PodThemeChoice) => void
   onRefresh: () => void
   onRepair: () => void
 }) {
   const theme = usePodTheme()
   const stacked = usePodStackedControl()
-  const { sheet, bot, threads, host, now, bottomInset } = props
+  const { sheet, bot, host, bottomInset } = props
   return (
     <>
       {sheet.kind === 'threads' && bot ? (
-        <PodSheet
-          title={`${bot.name} のチャット`}
-          onClose={props.onClose}
-          bottomInset={bottomInset}
-          topInset={props.topInset}
-          origin={props.origin}
-          testID="pod-sheet-threads"
-          footer={
-            <>
-              <PodSheetRow
-                icon={(color) => <ComposeIcon color={color} size={18} />}
-                label="新しいチャットを始める"
-                onPress={props.onNewThread}
-                disabled={props.creatingThread}
-                testID="pod-thread-new"
-              />
-              <PodSheetRow
-                icon={(color) => <ProfileIcon color={color} size={18} />}
-                label="プロフィールを表示"
-                onPress={props.onOpenProfile}
-                testID="pod-thread-profile"
-              />
-            </>
-          }
-        >
-          {threads.map((each) => (
-            <PodSheetRow
-              key={each.chatId}
-              testID={`pod-thread-${each.chatId}`}
-              icon={(color) =>
-                each.home ? (
-                  <HomeIcon color={color} size={18} />
-                ) : (
-                  <ChatIcon color={color} size={18} />
-                )
-              }
-              label={each.home ? 'Home' : each.title}
-              detail={each.preview}
-              current={each.chatId === props.chatId}
-              trailingAccent={each.live === 'needs-you'}
-              trailing={
-                each.live === 'needs-you'
-                  ? '要確認'
-                  : each.live === 'replying'
-                    ? '返信中'
-                    : podRelativeTime(each.lastActiveAt, now)
-              }
-              onPress={() => props.onPickThread(each.chatId)}
-            />
-          ))}
-        </PodSheet>
+        <PodThreadHistory {...props} bot={bot} key={bot.id} />
       ) : null}
 
       {sheet.kind === 'host' ? (

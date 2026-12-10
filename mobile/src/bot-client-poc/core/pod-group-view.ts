@@ -94,6 +94,31 @@ function plain(bots: readonly PodBot[]): PodListSection {
   return { id: 'all', name: null, bots: [...bots], collapsed: false, mark: null }
 }
 
+/**
+ * The pinned stage is on screen only on the plain list: search, "要確認" and "実行中" list every
+ * match in one place, with no stage above.
+ */
+export function podListStaged(input: {
+  filter: PodListFilter
+  query: string
+  searchOpen: boolean
+}): boolean {
+  return !input.searchOpen && input.filter === 'all' && input.query.trim().length === 0
+}
+
+/**
+ * A bot's place among the pins on the stage and how many are on it; null when the bot is not on
+ * it, or when no stage is on screen (so a quick menu offers no move that nothing would show).
+ */
+export function podStagePin(
+  stage: readonly Pick<PodBot, 'id'>[],
+  botId: string,
+  staged: boolean
+): { index: number; count: number } | null {
+  const index = staged ? stage.findIndex((bot) => bot.id === botId) : -1
+  return index === -1 ? null : { index, count: stage.length }
+}
+
 export function podTalkListView(input: {
   bots: readonly PodBot[]
   /** The person's pins, in their order (podPinnedBots). */
@@ -112,8 +137,7 @@ export function podTalkListView(input: {
       : null
   const inScope = (bot: PodBot) => groupId === null || input.groups.memberOf.get(bot.id) === groupId
   const scoped = input.bots.filter(inScope)
-  // Search, "要確認" and "実行中" list every match in one place; only the plain list has a stage.
-  const staged = !input.searchOpen && input.filter === 'all' && input.query.trim().length === 0
+  const staged = podListStaged(input)
   const stage = staged ? input.pinned.filter(inScope) : []
   const listed = podListedBots(scoped, {
     filter: input.filter,

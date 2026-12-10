@@ -4,7 +4,7 @@
 // the seam between the list and the chat. A round ✕ and the title stay put at its top left, its
 // rows scroll when there are more than its height holds, and an optional footer stays under them.
 // A tap outside, Android's back or Esc closes it.
-import { useRef, type ComponentRef, type ReactNode } from 'react'
+import { useRef, type ComponentRef, type ReactElement, type ReactNode } from 'react'
 import {
   type GestureResponderEvent,
   Platform,
@@ -21,12 +21,30 @@ import { CloseIcon } from './PodIcons'
 import { POD_MIN_TAP_TARGET, POD_TWO_PANE_MIN_WIDTH, usePodTheme } from './pod-theme'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
 
+/**
+ * How wide a sheet's rows are for a window this wide, before the sheet is laid out: what a sheet's
+ * own grid goes by on its first frame, so it never starts on the wrong number of columns.
+ */
+export function podSheetBodyWidth(windowWidth: number): number {
+  const sheet =
+    windowWidth >= POD_TWO_PANE_MIN_WIDTH
+      ? Math.min(SHEET_CENTRED_MAX, windowWidth - 2 * SHEET_CENTRED_MARGIN)
+      : Math.min(SHEET_BOTTOM_MAX, windowWidth)
+  return Math.max(0, sheet - 2 * SHEET_PADDING - 2)
+}
+
+const SHEET_PADDING = 12
+const SHEET_BOTTOM_MAX = 560
+const SHEET_CENTRED_MAX = 440
+const SHEET_CENTRED_MARGIN = 24
+
 export function PodSheet({
   title,
   onClose,
   children,
   full,
   footer,
+  toolbar,
   bottomInset = 0,
   topInset = 0,
   origin,
@@ -37,6 +55,7 @@ export function PodSheet({
   children: ReactNode
   /** Rows kept under the scrolling ones (a sheet's own actions). */
   footer?: ReactNode
+  toolbar?: ReactElement | null
   /** A near full-screen card, for the HTML document and image viewers. */
   full?: boolean
   /** The home indicator / gesture bar: the sheet's last row stays above it. */
@@ -89,7 +108,9 @@ export function PodSheet({
               ? [styles.full, { marginBottom: 14 + safeBottom }]
               : centred
                 ? styles.centred
-                : [styles.bottom, { paddingBottom: 14 + safeBottom }]
+                : [styles.bottom, { paddingBottom: 14 + safeBottom }],
+            toolbar && (centred ? styles.historyCentred : styles.historyBottom),
+            toolbar && lift > 0 && styles.historyKeyboard
           ]}
         >
           <View style={styles.titleRow}>
@@ -105,18 +126,19 @@ export function PodSheet({
               <CloseIcon color={theme.ink} size={15} />
             </Pressable>
             <Text
-              numberOfLines={1}
+              numberOfLines={toolbar ? 2 : 1}
               accessibilityRole="header"
               style={[styles.title, { color: theme.ink }]}
             >
               {title}
             </Text>
           </View>
+          {toolbar}
           {full ? (
             <View style={styles.fullBody}>{children}</View>
           ) : (
             <ScrollView
-              style={styles.scroll}
+              style={[styles.scroll, toolbar && styles.historyScroll]}
               testID={testID ? `${testID}-scroll` : undefined}
               keyboardShouldPersistTaps="handled"
             >
@@ -228,10 +250,14 @@ export function PodSheetRow({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityState={current ? { selected: true } : undefined}
+      accessibilityState={{
+        ...(current ? { selected: true } : {}),
+        ...(disabled ? { disabled: true } : {})
+      }}
       style={({ pressed }) => [
         styles.row,
-        (pressed || current) && { backgroundColor: theme.surfaceSoft }
+        (pressed || current) && { backgroundColor: theme.surfaceSoft },
+        disabled && styles.rowDisabled
       ]}
     >
       {content}
@@ -242,21 +268,21 @@ export function PodSheetRow({
 const styles = StyleSheet.create({
   layer: { zIndex: 40 },
   position: { justifyContent: 'flex-end', alignItems: 'center' },
-  positionCentred: { justifyContent: 'center', padding: 24 },
+  positionCentred: { justifyContent: 'center', padding: SHEET_CENTRED_MARGIN },
   sheet: {
     width: '100%',
-    paddingHorizontal: 12,
+    paddingHorizontal: SHEET_PADDING,
     paddingTop: 14,
     borderWidth: StyleSheet.hairlineWidth * 2
   },
   bottom: {
-    maxWidth: 560,
+    maxWidth: SHEET_BOTTOM_MAX,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     borderBottomWidth: 0,
     maxHeight: '82%'
   },
-  centred: { maxWidth: 440, borderRadius: 28, paddingBottom: 14, maxHeight: '86%' },
+  centred: { maxWidth: SHEET_CENTRED_MAX, borderRadius: 28, paddingBottom: 14, maxHeight: '86%' },
   full: {
     width: '96%',
     maxWidth: 900,
@@ -264,6 +290,10 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     paddingBottom: 12
   },
+  historyCentred: { height: '86%' },
+  historyBottom: { height: '82%' },
+  historyKeyboard: { maxHeight: '100%', height: '100%' },
+  historyScroll: { flexGrow: 1 },
   fullBody: { flex: 1, borderRadius: 16, overflow: 'hidden' },
   // Shrinks to what's left of the sheet's height under the title, then scrolls.
   scroll: { flexGrow: 0, flexShrink: 1 },
@@ -293,6 +323,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 16
   },
+  // A row that can't be pressed now reads as dimmed, not as one that ignores the tap.
+  rowDisabled: { opacity: 0.42 },
   rowIcon: {
     width: 36,
     height: 36,

@@ -5,7 +5,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { podBotStatus, podBotStatusLabel } from '../core/pod-bot-profile'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
 import { PodBotGlyph } from './PodBotGlyph'
-import { ComposeIcon, PinIcon, ProfileIcon } from './PodMenuIcons'
+import { ComposeIcon, SwitchIcon, PinIcon, ProfileIcon } from './PodMenuIcons'
 import { GroupsIcon, MoveEarlierIcon, MoveLaterIcon } from './PodOrganizeIcons'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodSheet, PodSheetRow } from './PodSheet'
@@ -27,6 +27,7 @@ export function PodBotActionsSheet(props: {
   onTogglePin: () => void
   onMovePin: (delta: -1 | 1) => void
   onOpenGroup: () => void
+  onOpenThreads: () => void
   onNewThread: () => void
   onOpenProfile: () => void
 }) {
@@ -59,6 +60,15 @@ export function PodBotActionsSheet(props: {
           {about.join(' · ')}
         </Text>
       </View>
+      {bot.chatCount && bot.chatCount > 1 ? (
+        <PodSheetRow
+          testID="pod-bot-actions-threads"
+          icon={(color) => <SwitchIcon color={color} size={18} />}
+          label="チャットを切り替え"
+          trailing={String(bot.chatCount)}
+          onPress={props.onOpenThreads}
+        />
+      ) : null}
       <PodSheetRow
         testID="pod-bot-actions-pin"
         icon={(color) => <PinIcon color={color} size={18} />}

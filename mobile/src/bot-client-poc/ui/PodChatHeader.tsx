@@ -1,6 +1,6 @@
 // The chat's floating header: a lead pill (back on a phone, the list's show / hide beside a chat)
 // that also carries what waits on you elsewhere as "‹ 2", the bot pill (glyph and name; a tap
-// switches chats), the DEMO tag on the in-memory host, and the … button that drops the chat's menu.
+// opens its profile), the DEMO tag on the in-memory host, and the … button that drops the chat's menu.
 import { useMemo } from 'react'
 import { type GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { PodBot, PodGlyph, PodThread } from '../core/pod-chat-model'
@@ -12,6 +12,7 @@ import { POD_TOUCH, podFloatShadow, usePodTheme, type PodTheme } from './pod-the
 export const POD_CHAT_HEADER_ROW = POD_TOUCH
 
 export function PodChatHeader(props: {
+  compact: boolean
   top: number
   bot: PodBot
   glyph: PodGlyph
@@ -20,10 +21,9 @@ export function PodChatHeader(props: {
   sidebar: { open: boolean; onToggle: () => void } | null
   /** What waits on the person outside this chat. */
   needsElsewhere: number
-  needsInOtherThreads: number
   demo: boolean
   onBack: () => void
-  onOpenThreads: (event: GestureResponderEvent) => void
+  onOpenProfile: (event: GestureResponderEvent) => void
   /** The … menu is open under its button. */
   menuOpen: boolean
   onOpenMenu: (event: GestureResponderEvent) => void
@@ -32,9 +32,7 @@ export function PodChatHeader(props: {
   const styles = useMemo(() => createStyles(theme), [theme])
   const { sidebar } = props
   const homeThread = props.thread?.home ?? true
-  // The list covers other bots; the Bot pill still points to this bot’s other chats.
   const count = sidebar?.open ? 0 : props.needsElsewhere
-  const threadCount = sidebar?.open ? props.needsInOtherThreads : 0
   const label = sidebar ? (sidebar.open ? '一覧を隠す' : '一覧を表示') : '一覧に戻る'
   return (
     <View style={[styles.header, { top: props.top }]} pointerEvents="box-none">
@@ -59,8 +57,8 @@ export function PodChatHeader(props: {
         <Pressable
           testID="pod-bot-pill"
           accessibilityRole="button"
-          accessibilityLabel={`${props.bot.name} のチャットを切り替える${threadCount > 0 ? `（別のチャットに要確認 ${threadCount} 件）` : ''}`}
-          onPress={props.onOpenThreads}
+          accessibilityLabel={`${props.bot.name} のプロフィール`}
+          onPress={props.onOpenProfile}
           style={[styles.botPill, podFloatShadow(theme)]}
         >
           <PodBotGlyph glyph={props.glyph} size={28} ringColor={theme.floating} />
@@ -68,23 +66,20 @@ export function PodChatHeader(props: {
             <Text numberOfLines={1} style={styles.botPillName}>
               {props.bot.name}
             </Text>
-            {homeThread ? null : (
+            {props.compact && props.demo ? (
+              <Text allowFontScaling={false} style={styles.demo}>
+                DEMO
+              </Text>
+            ) : homeThread ? null : (
               <Text numberOfLines={1} style={styles.botPillThread}>
                 {props.thread?.title}
               </Text>
             )}
           </View>
-          {threadCount > 0 ? (
-            <View style={styles.leadBadge} testID="pod-needs-in-other-threads">
-              <Text allowFontScaling={false} style={styles.leadBadgeText}>
-                {threadCount > 99 ? '99+' : String(threadCount)}
-              </Text>
-            </View>
-          ) : null}
         </Pressable>
       </View>
       <View style={styles.right} pointerEvents="box-none">
-        {props.demo ? <PodDemoTag floating /> : null}
+        {props.demo && !props.compact ? <PodDemoTag floating /> : null}
         <Pressable
           testID="pod-chat-menu"
           accessibilityRole="button"
@@ -163,6 +158,7 @@ function createStyles(theme: PodTheme) {
     },
     botPillText: { flexShrink: 1, minWidth: 0 },
     botPillName: { fontSize: 16, fontWeight: '500', color: theme.ink, letterSpacing: -0.1 },
+    demo: { fontSize: 9, fontWeight: '700', letterSpacing: 0.8, color: theme.ink3 },
     botPillThread: { fontSize: 11, color: theme.ink3, marginTop: -1 }
   })
 }

@@ -19,10 +19,16 @@ import type { NativeChatBlock } from '../../../../src/shared/native-chat/native-
 
 /** A line Orca writes for the agent: its notes, rule and memory updates, and the mail rule. */
 const ORCA_LINE =
-  /^\[(?:Orca(?: rules update| event)?: |Orca agent "|Your (?:SOUL\.md|MEMORY\.md|memory\/ topic files) |Agent mail\. )/
+  /^\[(?:Orca(?: rules update| event)?: |Orca agent "|Your (?:SOUL\.md|MEMORY\.md|memory\/ topic files) |Agent mail\. |The skills from your linked projects, |You have no skills from linked projects now; )/
 /** A note whose own text follows it unmarked, as paragraphs of its own. */
 const RULES_UPDATE = /^\[Orca rules update: /
 const FIRST_RUN = /^\[Orca: you are in your first run /
+/** The linked projects' skills, listed unmarked under their note (`bot-turn-linked-skills.ts`). */
+const SKILLS_UPDATE = /^\[The skills from your linked projects, /
+const SKILLS_HEADING = '## Skills from linked projects'
+const SKILLS_INTRO = /^Skills from .+: use them to /
+const SKILLS_NAMED_ROW = /^- [^:]+: \S/
+const SKILLS_INDEX = /^These are not loaded as your skills\. /
 const SOUL_UPDATE = /^\[Your SOUL\.md was updated/m
 /** The name line and the sections a rules update carries after its note. */
 const RULES_NAME_LINE = /^Your name is .+\. If SOUL\.md names you differently, use .+\.$/
@@ -38,7 +44,7 @@ const FENCE_OPEN = /^<{3,}$/
 
 /** The same shapes on a list's one-line preview, where the host has joined the lines. */
 const ORCA_PREVIEW =
-  /^(?:─{4} From: .*? \([a-z_]+\) ─{4}(?: |$)|\[Orca: |\[Orca rules update: |\[Orca event: |\[Orca agent "|\[Your (?:SOUL\.md was updated|MEMORY\.md changed|memory\/ topic files changed)|\[Agent mail\. |You have \d+ (?:new )?orchestration messages?(?: \(|\.)|--- Orchestration Messages \(\d+\) ---)/
+  /^(?:─{4} From: .*? \([a-z_]+\) ─{4}(?: |$)|\[Orca: |\[Orca rules update: |\[Orca event: |\[Orca agent "|\[Your (?:SOUL\.md was updated|MEMORY\.md changed|memory\/ topic files changed)|\[Agent mail\. |\[The skills from your linked projects, |\[You have no skills from linked projects now; |You have \d+ (?:new )?orchestration messages?(?: \(|\.| after delivery )|--- Orchestration Messages \(\d+\) ---)/
 const JAPANESE_QUIET_END = /([。！？])[ \t]+(\S+)$/u
 
 /** The line after a fenced run that opens at `open`; the end of the text when it never closes. */
@@ -103,10 +109,30 @@ function afterRulesText(lines: readonly string[], from: number): number {
   return index
 }
 
+/** Past a skills note's own text: its heading, how to use them, the names and the index. */
+function afterSkillsText(lines: readonly string[], from: number): number {
+  let index = skipBlank(lines, from)
+  if (lines[index] !== SKILLS_HEADING) {
+    return index
+  }
+  index = skipBlank(lines, index + 1)
+  if (SKILLS_INTRO.test(lines[index] ?? '')) {
+    index = skipBlank(lines, afterParagraph(lines, index))
+  }
+  const named = afterParagraph(lines, index)
+  if (named > index && lines.slice(index, named).every((line) => SKILLS_NAMED_ROW.test(line))) {
+    index = skipBlank(lines, named)
+  }
+  if (SKILLS_INDEX.test(lines[index] ?? '')) {
+    index = skipBlank(lines, afterParagraph(lines, index))
+  }
+  return index
+}
+
 /**
  * The line after the block Orca wrote at `at` (a mail or one of its notes), or `at` itself when the
  * line is not Orca's. A note reaches to the end of its paragraph, with the rows or fenced data
- * under it; a rules update whose text follows unmarked reaches to the next
+ * under it; a rules update or a skills list whose text follows unmarked reaches to the next
  * line Orca wrote, since a person's words are always the last part of what Orca sends.
  */
 function afterOrcaBlock(lines: readonly string[], at: number): number {
@@ -144,15 +170,15 @@ function afterOrcaBlock(lines: readonly string[], at: number): number {
     return at
   }
   const end = afterParagraph(lines, at)
-  const rules = RULES_UPDATE.test(line) || FIRST_RUN.test(line)
-  if (!rules) {
+  const skills = SKILLS_UPDATE.test(line)
+  if (!skills && !RULES_UPDATE.test(line) && !FIRST_RUN.test(line)) {
     return end
   }
   const next = nextOrcaBlock(lines, end)
   if (next !== -1) {
     return next
   }
-  return afterRulesText(lines, end)
+  return skills ? afterSkillsText(lines, end) : afterRulesText(lines, end)
 }
 
 /** Remove legacy SOUL text up to the next known notice, carrying an open update across blocks. */

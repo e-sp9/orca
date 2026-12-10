@@ -2,7 +2,7 @@
 // the screen moved on, so a slow host never paints a stale bot or chat. A newer read, a new scope
 // or leaving the screen aborts the older read's repeats; each read starts again when the host link
 // comes back (reconnected, or switched between Direct and Relay).
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type {
   PodBot,
@@ -139,40 +139,13 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
   return { ...state, reload, retry, refresh }
 }
 
-export function usePodConversationReload(
-  transcript: PodTranscript | null,
-  scope: string,
-  reload: () => void
-): void {
-  const reloadLists = useEffectEvent(reload)
-  const previous = useRef<{ scope: string; hadActivity: boolean } | null>(null)
-  const messages = transcript?.messages
-  const pending =
-    messages?.filter(
-      (message) =>
-        (message.kind === 'ask' || message.kind === 'approval') && message.state === 'pending'
-    ).length ?? 0
-  const lastId = messages?.[messages.length - 1]?.id
-  const replying = transcript?.replying ?? false
-  const hasTranscript = transcript !== null
-  useEffect(() => {
-    const hadActivity = previous.current?.scope === scope && previous.current.hadActivity
-    const hasActivity = lastId !== undefined || replying
-    previous.current = { scope, hadActivity: hasActivity }
-    if (!hasTranscript || (!hasActivity && !hadActivity)) {
-      return
-    }
-    const timer = setTimeout(() => reloadLists(), 400)
-    return () => clearTimeout(timer)
-  }, [scope, hasTranscript, pending, lastId, replying])
-}
-
-export function usePodThreads(
-  facade: PodChatFacade,
-  botId: string | null
-): { threads: PodThread[]; reload: () => void } {
+export function usePodThreads(facade: PodChatFacade, botId: string | null) {
   const target = usePodReadTarget(facade, botId)
-  const [state, setState] = useState<{ target: typeof target; list: PodThread[] }>()
+  const [state, setState] = useState<{
+    target: typeof target
+    list: PodThread[]
+    failed: boolean
+  }>()
   const reload = useCallback(() => {
     if (!target.active || !botId) {
       return
@@ -182,16 +155,29 @@ export function usePodThreads(
       .listThreads(botId, signal)
       .then((list) => {
         if (target.request === mine) {
-          setState({ target, list: orderPodThreads(list) })
+          setState({ target, list: orderPodThreads(list), failed: false })
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (target.request === mine) {
+          setState((previous) => ({
+            target,
+            list: previous?.target === target ? previous.list : [],
+            failed: true
+          }))
+        }
+      })
   }, [facade, botId, target])
   useEffect(() => {
     reload()
   }, [reload])
   usePodLinkRenewal(facade, reload)
-  return { threads: state?.target === target ? state.list : [], reload }
+  return {
+    threads: state?.target === target ? state.list : [],
+    loaded: state?.target === target,
+    failed: state?.target === target && state.failed,
+    reload
+  }
 }
 
 export function usePodTranscript(

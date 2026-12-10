@@ -20,13 +20,9 @@ import { createPodPinnedStore, podHostPinnedKey } from '../core/pod-pinned-store
 import { POD_SWITCH_INTERRUPTED, PodReadError, podRetryRead } from '../core/pod-read-recovery'
 import { usePodToast } from './PodToast'
 import { usePodChatActions } from './use-pod-chat-actions'
-import {
-  usePodBots,
-  usePodConversationReload,
-  usePodItemAsks,
-  usePodThreads,
-  usePodTranscript
-} from './use-pod-chat-data'
+import { usePodBots, usePodItemAsks, usePodThreads, usePodTranscript } from './use-pod-chat-data'
+import { usePodConversationReload } from './use-pod-conversation-reload'
+import { usePodThreadCreation } from './use-pod-thread-creation'
 import { usePodChatSheet } from './use-pod-chat-sheet'
 import { usePodPinned } from './use-pod-pinned'
 
@@ -97,6 +93,40 @@ const prompt: PodAskMessage = {
 }
 const pick = podTapPick(prompt, 'yes')
 const ignore = () => {}
+
+it('reports a delayed chat creation error on the same host after navigation', async () => {
+  const pending = deferred<string>()
+  const facade = { ...createMockPodChat(), startThread: () => pending.promise }
+  let createThread: (() => Promise<void>) | undefined
+  let lastError: string | null = null
+  function Screen({ screen }: { screen: string }) {
+    const { toast, showToast } = usePodToast()
+    lastError = toast
+    createThread = usePodThreadCreation({
+      facade,
+      targetId: 'notes',
+      selectedBotId: 'notes',
+      screen,
+      reloadThreads: ignore,
+      showToast,
+      onCreated: ignore
+    }).newThread
+    return null
+  }
+  act(() => {
+    tree = create(<Screen screen="chat" />)
+  })
+  let result: Promise<void> | undefined
+  act(() => {
+    result = createThread?.()
+  })
+  act(() => tree?.update(<Screen screen="search" />))
+  await act(async () => {
+    pending.reject(new Error('作成に失敗しました'))
+    await result
+  })
+  expect(lastError).toBe('作成に失敗しました')
+})
 
 function mountChat(
   facade: PodChatFacade,

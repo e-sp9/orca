@@ -146,7 +146,8 @@ export function createRpcPodChat(deps: {
           let lastActiveAt = 0
           // Compare host timestamps from the same transcript as the preview, including turn settlement.
           for (const item of state.items.values()) {
-            lastActiveAt = Math.max(lastActiveAt, item.observedAt)
+            // A turn closed by crash recovery settles at `recoveredAt`, as the host's list reads it.
+            lastActiveAt = Math.max(lastActiveAt, item.observedAt, item.recoveredAt ?? 0)
             if (item.body.kind === 'turn') {
               lastActiveAt = Math.max(lastActiveAt, item.body.completedAt ?? 0)
             }

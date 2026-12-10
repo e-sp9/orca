@@ -96,10 +96,8 @@ export function podReopenUnlanded(
         next.set(message.id, {
           ...local,
           phase: 'rejected',
-          error:
-            local.phase === 'unknown'
-              ? '回答が届いていませんでした。もう一度回答できます'
-              : undefined
+          // Also for a question that had dropped off the list (ended-unknown) and came back.
+          error: '回答が届いていませんでした。もう一度回答できます'
         })
       } else if ('state' in message && message.state === 'answered') {
         next ??= new Map(answers)

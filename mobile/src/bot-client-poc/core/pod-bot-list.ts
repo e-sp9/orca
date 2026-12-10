@@ -77,7 +77,11 @@ export function podDefaultBot(bots: readonly PodBot[], pinned: readonly PodBot[]
   return pinned[0] ?? [...bots].sort(comparePodBots)[0] ?? null
 }
 
-/** Pins or unpins a bot. A pin past POD_PINNED_MAX is refused: the pins stay as they were. */
+/**
+ * Pins or unpins a bot. A pin past POD_PINNED_MAX is refused: the pins stay as they were. Pins of
+ * bots the host no longer lists (`known` leaves them out) are dropped only when the stage is full
+ * and the new pin needs their place, so a bot the host left out for a moment keeps its pin.
+ */
 export function setPodPin(
   pinnedIds: readonly string[],
   botId: string,
@@ -90,6 +94,9 @@ export function setPodPin(
   }
   if (pinnedIds.includes(botId) || (known && !known.has(botId))) {
     return [...pinnedIds]
+  }
+  if (without.length < POD_PINNED_MAX) {
+    return [...without, botId]
   }
   const available = known ? without.filter((id) => known.has(id)) : without
   return available.length >= POD_PINNED_MAX ? [...pinnedIds] : [...available, botId]
@@ -128,16 +135,16 @@ export function movePodPin(
   return next
 }
 
-function normalizeQuery(value: string): string {
+export function normalizePodQuery(value: string): string {
   return value.normalize('NFKC').trim().toLowerCase()
 }
 
 export function podBotMatches(bot: PodBot, query: string): boolean {
-  const needle = normalizeQuery(query)
+  const needle = normalizePodQuery(query)
   if (needle.length === 0) {
     return true
   }
-  return [bot.name, bot.preview ?? ''].some((text) => normalizeQuery(text).includes(needle))
+  return [bot.name, bot.preview ?? ''].some((text) => normalizePodQuery(text).includes(needle))
 }
 
 /**
@@ -150,7 +157,7 @@ export function podListedBots(
   bots: readonly PodBot[],
   options: { filter: PodListFilter; query: string; pinned: readonly PodBot[]; flat?: boolean }
 ): PodBot[] {
-  const searching = normalizeQuery(options.query).length > 0
+  const searching = normalizePodQuery(options.query).length > 0
   const pinnedIds = new Set(options.pinned.map((bot) => bot.id))
   const matching = bots.filter((bot) => podBotMatches(bot, options.query))
   if (options.filter === 'needs-you') {

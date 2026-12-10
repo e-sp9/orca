@@ -114,6 +114,52 @@ describe('createRpcPodChat', () => {
     expect(await pod.listBots()).toMatchObject([{ preview: '新しい返信です' }])
   })
 
+  it('keeps the chat’s own preview when its last turn was closed by crash recovery', async () => {
+    const home = chat('home', {
+      liveSessionId: 'live-home',
+      preview: 'NO_REPLY',
+      lastActiveAt: 180
+    })
+    const { client, streams } = fakeClient({
+      'bots.chatTree': () => ({ chats: [home], workspaceChats: {} }),
+      'agentSession.hold': () => mutationOk,
+      'agentSession.release': () => mutationOk
+    })
+    const pod = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+    const close = pod.openTranscript(
+      'live-home',
+      () => {},
+      () => {}
+    )
+    await flush()
+    streams[0]?.({
+      type: 'snapshot',
+      sessionId: 'live-home',
+      fence: 5,
+      page: {
+        items: [
+          {
+            itemId: 'reply',
+            sequence: 1,
+            revision: 2,
+            observedAt: 100,
+            // The host reads the recovered turn's end as its last activity (180).
+            recovered: true,
+            recoveredAt: 180,
+            body: {
+              kind: 'message',
+              role: 'assistant',
+              blocks: [{ type: 'text', text: '復旧前の返信です' }]
+            }
+          }
+        ],
+        removedItemIds: []
+      }
+    })
+    close()
+    expect(await pod.listThreads('b1')).toMatchObject([{ preview: '復旧前の返信です' }])
+  })
+
   it('lists bots from bots.list with Needs you counts and Home Chat previews from bots.chatTree', async () => {
     const { client, calls } = fakeClient({
       'bots.list': () => ({

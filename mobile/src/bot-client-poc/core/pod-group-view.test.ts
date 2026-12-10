@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest'
 import { podPinnedBots } from './pod-bot-list'
 import { POD_GROUPS_EMPTY, POD_GROUP_OTHER, type PodBotGroups } from './pod-bot-groups'
 import type { PodBot } from './pod-chat-model'
-import { podGroupPills, podGroupSections, podTalkListView } from './pod-group-view'
+import {
+  podGroupPills,
+  podGroupSections,
+  podStagePin,
+  podListStaged,
+  podTalkListView
+} from './pod-group-view'
 
 function bot(id: string, lastActiveAt: number, extra: Partial<PodBot> = {}): PodBot {
   return {
@@ -211,5 +217,27 @@ describe('a picked group', () => {
     const search = view({ groups, groupId: 'work', searchOpen: true })
     expect(search.groupId).toBeNull()
     expect(listed(search)).toHaveLength(bots.length)
+  })
+})
+
+describe('a pin’s place on the stage', () => {
+  const stage = [{ id: 'release' }, { id: 'ops' }]
+
+  it('is counted where the stage is on screen', () => {
+    const staged = podListStaged({ filter: 'all', query: '', searchOpen: false })
+    expect(staged).toBe(true)
+    expect(podStagePin(stage, 'ops', staged)).toEqual({ index: 1, count: 2 })
+    expect(podStagePin(stage, 'design', staged)).toBeNull()
+  })
+
+  it.each([
+    { filter: 'needs-you' as const, query: '', searchOpen: false },
+    { filter: 'working' as const, query: '', searchOpen: false },
+    { filter: 'all' as const, query: '', searchOpen: true },
+    { filter: 'all' as const, query: 'rel', searchOpen: false }
+  ])('is not offered with no stage on screen (%j)', (shown) => {
+    expect(podListStaged(shown)).toBe(false)
+    expect(podStagePin(stage, 'ops', podListStaged(shown))).toBeNull()
+    expect(view({ pins: ['release', 'ops'], ...shown }).stage).toEqual([])
   })
 })

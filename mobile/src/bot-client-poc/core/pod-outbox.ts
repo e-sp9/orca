@@ -117,15 +117,28 @@ export function podComposeUnknown(compose: PodCompose): PodCompose {
   }
 }
 
+/**
+ * The failed message's words ahead of what was written since. Its trailing blank lines stay (they
+ * part a paragraph from a code block); a line break is added only when the two don't have one
+ * between them.
+ */
+function podJoinRestored(failed: string, later: string): string {
+  if (!failed) {
+    return later
+  }
+  if (!later) {
+    return failed
+  }
+  return /[\r\n]$/.test(failed) || /^[\r\n]/.test(later) ? failed + later : `${failed}\n${later}`
+}
+
 /** Puts the retained message back into the composer ahead of what was written since. */
 export function podComposeRestore(compose: PodCompose): PodCompose {
   if (!compose.outbox || compose.outbox.status === 'sending') {
     return compose
   }
   const failed = compose.outbox.payload
-  const text = [failed.text.trimEnd(), compose.draft.text]
-    .filter((part) => part.trim().length > 0)
-    .join('\n')
+  const text = podJoinRestored(failed.text, compose.draft.text)
   const images = [...failed.images, ...compose.draft.images]
   return podImageAdmissionError(images) ? compose : { draft: { text, images }, outbox: null }
 }

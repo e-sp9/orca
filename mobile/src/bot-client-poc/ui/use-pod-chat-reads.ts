@@ -32,7 +32,7 @@ export function usePodChatReads({
     reload: reloadItems,
     retry: retryItems
   } = usePodItemAsks(facade, selectedBotId, chatId, itemsChatId)
-  const { otherChats, needsElsewhere, reloadNeedsByChat } = usePodNeedsYou({
+  const { counts, otherChats, needsElsewhere, reloadNeedsByChat } = usePodNeedsYou({
     facade,
     bot,
     bots,
@@ -50,6 +50,7 @@ export function usePodChatReads({
     itemsRead,
     reloadItems,
     retryItems,
+    counts,
     otherChats,
     needsElsewhere,
     reloadNeedsByChat
