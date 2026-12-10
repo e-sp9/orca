@@ -264,11 +264,13 @@ describe('an item answer whose delivery was in doubt', () => {
 })
 
 describe('pinned store', () => {
-  it('reads only a list of ids, newest three, and null when nothing usable was saved', () => {
+  it('reads only a list of ids, the newest nine, and null when nothing usable was saved', () => {
     expect(parsePodPinned(null)).toBeNull()
     expect(parsePodPinned('not json')).toBeNull()
     expect(parsePodPinned('{"a":1}')).toBeNull()
-    expect(parsePodPinned('["a", 3, "", "b", "a", "c", "d"]')).toEqual(['b', 'c', 'd'])
+    expect(parsePodPinned('["a", 3, "", "b", "a", "c", "d"]')).toEqual(['a', 'b', 'c', 'd'])
+    const eleven = Array.from({ length: 11 }, (_, index) => `b${index}`)
+    expect(parsePodPinned(JSON.stringify(eleven))).toEqual(eleven.slice(2))
   })
 
   it('saves and loads through the given storage', async () => {
@@ -315,7 +317,7 @@ describe('pinned store', () => {
     await expect(store.save(['x'])).resolves.toBeUndefined()
   })
 
-  it('pins saved ids in order ahead of the most recent bots', () => {
+  it('puts the saved pins on the stage and no other bot', () => {
     const bot = (id: string, lastActiveAt: number) => ({
       id,
       name: id,
@@ -330,10 +332,9 @@ describe('pinned store', () => {
       createdAt: null
     })
     const bots = [bot('a', 1), bot('b', 9), bot('c', 5)]
-    expect(podPinnedBots(bots, parsePodPinned('["a"]') ?? []).map((each) => each.id)).toEqual([
-      'a',
-      'b',
-      'c'
+    expect(podPinnedBots(bots, parsePodPinned('["c","a"]') ?? []).map((each) => each.id)).toEqual([
+      'c',
+      'a'
     ])
   })
 })

@@ -1,9 +1,18 @@
-// The bottom of the talk list, in the thumb's reach: a quick switch to what waits on you beside a
-// wide search pill. On the search screen it becomes the search field with a ✕ to leave, and rides
+// The bottom of the talk list, in the thumb's reach: a quick switch to what waits on you and the
+// groups button beside a wide search pill. On the search screen it becomes the search field with a ✕ to leave, and rides
 // on the soft keyboard. The list scrolls and fades out under it.
 import { useMemo, useState } from 'react'
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import {
+  type GestureResponderEvent,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
+} from 'react-native'
 import { CloseIcon, FilterIcon, SearchIcon } from './PodIcons'
+import { GroupsIcon } from './PodOrganizeIcons'
 import { POD_TOUCH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
 import { usePodKeyboardHeight } from './use-pod-keyboard'
 
@@ -15,6 +24,8 @@ export function PodTalkListDock(props: {
   /** The list shows only what waits on you. */
   needsActive: boolean
   onToggleNeeds: () => void
+  /** Make, edit and sort the person's groups. */
+  onOpenGroups: (event: GestureResponderEvent) => void
   onQuery: (query: string) => void
   onOpenSearch: () => void
   onCloseSearch: () => void
@@ -77,6 +88,15 @@ export function PodTalkListDock(props: {
           >
             <FilterIcon color={props.needsActive ? theme.pillButtonText : theme.ink} size={19} />
             {props.needsTotal > 0 && !props.needsActive ? <View style={styles.circleDot} /> : null}
+          </Pressable>
+          <Pressable
+            testID="pod-groups-open"
+            accessibilityRole="button"
+            accessibilityLabel="グループを管理"
+            onPress={props.onOpenGroups}
+            style={[styles.circle, podFloatShadow(theme)]}
+          >
+            <GroupsIcon color={theme.ink} size={19} />
           </Pressable>
           <Pressable
             testID="pod-search-open"

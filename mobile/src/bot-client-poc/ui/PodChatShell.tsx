@@ -2,30 +2,28 @@
 // bot's profile over it, the sheets and the toast, all on the facade's reads. Narrow screens show
 // one pane at a time; from POD_TWO_PANE_MIN_WIDTH (an unfolded Fold) the list and the chat sit side
 // by side, and the chat's lead pill hides the list to give the chat the whole width.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Keyboard, useWindowDimensions } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodBot } from '../core/pod-chat-model'
 import {
-  podGlyphAssignments,
-  podGlyphFor,
+  podDefaultBot,
   podSelectedBot,
   podShowsBotList,
-  podPinnedBots,
   type PodListFilter
 } from '../core/pod-bot-list'
-import { podAnsweredHere } from '../core/pod-answer-state'
+import { podGroupOf } from '../core/pod-bot-groups'
 import type { PodThemeChoice } from '../core/pod-bot-profile'
-import { podShownMessages } from '../core/pod-shown-messages'
 import type { PodChatAppProps } from './PodChatApp'
 import { PodChatArea } from './PodChatArea'
 import { PodChatLayout } from './PodChatLayout'
 import { PodChatPane } from './PodChatPane'
 import { PodChatSheets } from './PodChatSheets'
+import { PodOrganizeSheets } from './PodOrganizeSheets'
 import { podPressOrigin, type PodFocusTarget } from './PodOverlay'
 import { PodTalkList } from './PodTalkList'
 import { usePodToast } from './PodToast'
 import { podCopyText } from './pod-clipboard'
+import { isPodOrganizeSheet, type PodOrganizeSheet } from './pod-organize-sheet'
 import { POD_TWO_PANE_MIN_WIDTH, type PodThemeMode } from './pod-theme'
 import { usePodChatActions } from './use-pod-chat-actions'
 import {
@@ -38,7 +36,9 @@ import { usePodChatReads } from './use-pod-chat-reads'
 import { usePodThreadCreation } from './use-pod-thread-creation'
 import { usePodChatOverlays } from './use-pod-chat-overlays'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
-import { podAsyncPinnedStore, podDemoPinnedStore, usePodPinned } from './use-pod-pinned'
+import { usePodNow } from './use-pod-now'
+import { podOrganizeListProps, usePodOrganize } from './use-pod-organize'
+import { usePodShownTranscript } from './use-pod-shown-transcript'
 
 export function PodChatShell(
   props: PodChatAppProps & {
@@ -57,17 +57,11 @@ export function PodChatShell(
   const host = usePodHost(facade)
   const botList = usePodBots(facade)
   const { bots, reload: reloadBots } = botList
-  const store = useMemo(
-    () => (demo ? podDemoPinnedStore : podAsyncPinnedStore(host.hostId)),
-    [demo, host.hostId]
-  )
-  const { pinnedIds, toggle: togglePin } = usePodPinned(
-    props.pinnedStore ?? store,
-    props.initialPinnedIds
-  )
-  const pinned = useMemo(() => podPinnedBots(bots, pinnedIds), [bots, pinnedIds])
-  const glyphs = useMemo(() => podGlyphAssignments(bots), [bots])
-  const glyphOf = useCallback((bot: PodBot) => glyphs.get(bot.id) ?? podGlyphFor(bot), [glyphs])
+  const { toast, showToast } = usePodToast()
+  // Pins, avatars and groups: what the person arranged, kept per host.
+  const organize = usePodOrganize({ demo, hostId: host.hostId, bots, options: props, showToast })
+  const { pinned, glyphOf } = organize
+  const fallbackBot = useMemo(() => podDefaultBot(bots, pinned), [bots, pinned])
   const [requestedBotId, setSelectedBotId] = useState<string | null>(props.initialBotId ?? null)
   const [chatChoice, setChatChoice] = useState<{ botId: string; chatId: string } | null>(null)
   const [mobileView, setMobileView] = useState<'list' | 'chat'>(props.initialView ?? 'list')
@@ -81,15 +75,9 @@ export function PodChatShell(
   const overlays = usePodChatOverlays(facade, setProfileBotId)
   const { menu, setMenu, closeMenu, sheet, setSheet, openHost, openProfile, prepareSheet } =
     overlays
-  const { toast, showToast } = usePodToast()
-  const [now, setNow] = useState(() => Date.now())
+  const now = usePodNow()
 
-  useEffect(() => {
-    const tick = setInterval(() => setNow(Date.now()), 60_000)
-    return () => clearInterval(tick)
-  }, [])
-
-  const bot = podSelectedBot(bots, requestedBotId, wide ? (pinned[0] ?? null) : null)
+  const bot = podSelectedBot(bots, requestedBotId, wide ? fallbackBot : null)
   const selectedBotId = bot?.id ?? null
   const showSidebar = podShowsBotList(sidebarOpen, bot)
   const showMobileList = mobileView === 'list' || !bot
@@ -158,21 +146,7 @@ export function PodChatShell(
     itemsRead: reads.itemsRead
   })
 
-  // The transcript, then the chat's waiting items; cards answered here read as answered.
-  const answeredHere = useMemo(() => podAnsweredHere(actions.answers), [actions.answers])
-  const shownTranscript = useMemo(
-    () =>
-      reads.transcript && {
-        ...reads.transcript,
-        messages: podShownMessages(
-          reads.transcript.messages,
-          reads.itemAsks,
-          answeredHere,
-          itemsChatId
-        )
-      },
-    [reads.transcript, reads.itemAsks, answeredHere, itemsChatId]
-  )
+  const shownTranscript = usePodShownTranscript(reads, actions.answers, itemsChatId)
 
   // Counts, previews and items follow what the open chat shows.
   usePodConversationReload(reads.transcript, scope, () => {
@@ -199,7 +173,7 @@ export function PodChatShell(
 
   const { creatingThread, newThread } = usePodThreadCreation({
     facade,
-    targetId: bot?.id ?? pinned[0]?.id ?? null,
+    targetId: bot?.id ?? fallbackBot?.id ?? null,
     selectedBotId,
     screen,
     reloadThreads,
@@ -226,9 +200,14 @@ export function PodChatShell(
       reads.reloadTranscript()
     }
   }
-  const toggleBotPin = (botId: string) => {
-    togglePin(botId)
-    showToast(pinnedIds.includes(botId) ? 'ピン留めを外しました' : 'ピン留めしました')
+  const openOrganize = (next: PodOrganizeSheet, origin: PodFocusTarget) => {
+    prepareSheet(origin)
+    setSheet(next)
+  }
+  const openBotProfile = (botId: string) => {
+    selectBot(botId)
+    setSheet(null)
+    openProfile(botId, overlays.sheetOrigin.current)
   }
   const setTheme = (choice: PodThemeChoice) => props.onMode(choice === 'system' ? null : choice)
 
@@ -237,9 +216,7 @@ export function PodChatShell(
       wide={wide}
       bottomInset={props.insets.bottom}
       bots={bots}
-      glyphOf={glyphOf}
-      pinned={pinned}
-      pinnedIds={pinnedIds}
+      {...podOrganizeListProps(organize, openOrganize)}
       selectedBotId={wide || mobileView === 'chat' ? selectedBotId : null}
       filter={filter}
       query={query}
@@ -250,7 +227,6 @@ export function PodChatShell(
       error={botList.error}
       now={now}
       onSelectBot={selectBot}
-      onTogglePin={toggleBotPin}
       onFilter={setFilter}
       onQuery={setQuery}
       onOpenSearch={() => setSearchOpen(true)}
@@ -321,6 +297,9 @@ export function PodChatShell(
       onBack={() => setMobileView('list')}
       onOpenThreads={openThreads}
       onOpenProfile={(origin) => openProfile(selectedBotId, origin)}
+      pinned={bot !== null && organize.pinnedIds.includes(bot.id)}
+      onTogglePin={() => bot && organize.togglePin(bot.id)}
+      onOpenGroup={(origin) => bot && openOrganize({ kind: 'group-pick', botId: bot.id }, origin)}
       onNewThread={() => void newThread()}
       onRefresh={() => {
         refresh()
@@ -343,7 +322,8 @@ export function PodChatShell(
           ? {
               bot,
               glyph: glyphOf(bot),
-              pinned: pinnedIds.includes(bot.id),
+              pinned: organize.pinnedIds.includes(bot.id),
+              groupName: podGroupOf(organize.groups, bot.id)?.name ?? null,
               chatCount: threads.length > 0 ? threads.length : null,
               host,
               mode: props.mode,
@@ -359,7 +339,11 @@ export function PodChatShell(
               onBack: () => setProfileBotId(null),
               onOpenThreads: (event) => openThreads(podPressOrigin(event)),
               onOpenHost: (event) => openHost(podPressOrigin(event)),
-              onTogglePin: () => toggleBotPin(bot.id),
+              onTogglePin: () => organize.togglePin(bot.id),
+              onOpenAvatar: (event) =>
+                openOrganize({ kind: 'avatar', botId: bot.id }, podPressOrigin(event)),
+              onOpenGroup: (event) =>
+                openOrganize({ kind: 'group-pick', botId: bot.id }, podPressOrigin(event)),
               onNewThread: () => void newThread(),
               onTheme: setTheme,
               onCopyId: () =>
@@ -386,7 +370,17 @@ export function PodChatShell(
       toast={profileShown ? null : toast}
       onCloseMenu={menu ? closeMenu : null}
       sheet={
-        sheet ? (
+        sheet === null ? null : isPodOrganizeSheet(sheet) ? (
+          <PodOrganizeSheets
+            {...{ sheet, organize, bots, creatingThread }}
+            topInset={props.insets.top}
+            bottomInset={props.insets.bottom}
+            origin={overlays.sheetOrigin.current}
+            onSheet={setSheet}
+            onNewThread={(botId) => void newThread(botId)}
+            onOpenProfile={openBotProfile}
+          />
+        ) : (
           <PodChatSheets
             {...{ sheet, bot, chatId, threads, host, now, creatingThread }}
             mode={props.mode}
@@ -417,7 +411,7 @@ export function PodChatShell(
             }}
             onRepair={props.onPairScan}
           />
-        ) : null
+        )
       }
     />
   )

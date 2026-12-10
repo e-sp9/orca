@@ -32,6 +32,8 @@ function mountPins(store: PodPinnedStore, initial?: readonly string[]) {
       return pins.pinnedIds
     },
     toggle: (id: string) => act(() => pins.toggle(id)),
+    move: (id: string, delta: -1 | 1, shown: readonly string[]) =>
+      act(() => pins.move(id, delta, shown)),
     switchStore: (next: PodPinnedStore) => act(() => tree?.update(<Screen store={next} />))
   }
 }
@@ -112,11 +114,40 @@ it('keeps merged pins after a failed write and includes them in the next save', 
   pins.toggle('research')
 
   await finishLoad(['design', 'ops', 'release'])
-  expect(pins.ids).toEqual(['ops', 'release', 'research'])
+  expect(pins.ids).toEqual(['design', 'ops', 'release', 'research'])
   pins.toggle('release')
-  expect(pins.ids).toEqual(['ops', 'research'])
+  expect(pins.ids).toEqual(['design', 'ops', 'research'])
   expect(storage.setItem.mock.calls).toEqual([
-    [hostKey, '["ops","release","research"]'],
-    [hostKey, '["ops","research"]']
+    [hostKey, '["design","ops","release","research"]'],
+    [hostKey, '["design","ops","research"]']
   ])
+})
+
+it('moves a pin along the stage, also before the saved pins were read', async () => {
+  const finishLoad = delayNextLoad()
+  const pins = mountPins(podAsyncPinnedStore('host'), ['release', 'design'])
+
+  pins.move('design', -1, ['release', 'design'])
+  expect(pins.ids).toEqual(['design', 'release'])
+  expect(storage.setItem).not.toHaveBeenCalled()
+
+  await finishLoad(['release', 'ops', 'design'])
+  expect(pins.ids).toEqual(['design', 'ops', 'release'])
+  pins.move('release', -1, ['design', 'release'])
+  expect(pins.ids).toEqual(['release', 'ops', 'design'])
+  expect(storage.setItem.mock.calls).toEqual([
+    [hostKey, '["design","ops","release"]'],
+    [hostKey, '["release","ops","design"]']
+  ])
+})
+
+it('refuses a tenth pin without touching storage', async () => {
+  const nine = Array.from({ length: 9 }, (_, index) => `bot-${index}`)
+  storage.getItem.mockResolvedValueOnce(JSON.stringify(nine))
+  const pins = mountPins(podAsyncPinnedStore('host'))
+  await act(async () => {})
+
+  pins.toggle('one-more')
+  expect(pins.ids).toEqual(nine)
+  expect(storage.setItem).not.toHaveBeenCalled()
 })

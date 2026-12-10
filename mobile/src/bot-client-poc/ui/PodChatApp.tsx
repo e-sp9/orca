@@ -5,12 +5,12 @@ import { useState } from 'react'
 import { StyleSheet, useColorScheme, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodPickedImages } from '../core/pod-chat-model'
-import type { PodPinnedStore } from '../core/pod-pinned-store'
 import { PodChatShell } from './PodChatShell'
 import { PodPairingWelcome } from './PodPairingWelcome'
 import { usePodSafeArea } from './use-pod-safe-area'
 import { PodStatusBar } from './PodStatusBar'
 import { PodThemeContext, podTheme, type PodThemeMode } from './pod-theme'
+import type { PodOrganizeOptions } from './use-pod-organize'
 
 export type PodChatAppProps = {
   /** Null until a desktop is paired: the welcome screen shows instead. */
@@ -25,11 +25,7 @@ export type PodChatAppProps = {
   initialBotId?: string
   initialView?: 'list' | 'chat'
   insets?: { top: number; bottom: number; left?: number; right?: number }
-  /** Pinned bot ids until the saved ones load (or when none were saved). */
-  initialPinnedIds?: readonly string[]
-  /** Where pins persist; AsyncStorage by default (the demo host's under a key of its own). */
-  pinnedStore?: PodPinnedStore
-}
+} & PodOrganizeOptions
 
 export function PodChatApp(props: PodChatAppProps) {
   const system = useColorScheme()

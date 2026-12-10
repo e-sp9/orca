@@ -1,8 +1,10 @@
 import type { PodFocusTarget } from './PodOverlay'
-// The chat's … menu: five things that all work from here. The bot's profile, a search inside this
-// chat, the bot's other chats, a new chat, and reading the lists again.
+// The chat's … menu: things that all work from here. The bot's profile, a search inside this chat,
+// the bot's other chats, a new chat, pinning the bot and putting it in a group, and reading the
+// lists again.
 import { SearchIcon } from './PodIcons'
-import { ComposeIcon, ProfileIcon, RefreshIcon, SwitchIcon } from './PodMenuIcons'
+import { ComposeIcon, PinIcon, ProfileIcon, RefreshIcon, SwitchIcon } from './PodMenuIcons'
+import { GroupsIcon } from './PodOrganizeIcons'
 import { PodPopover, type PodPopoverItem } from './PodPopover'
 
 export function PodChatMenu(props: {
@@ -10,6 +12,10 @@ export function PodChatMenu(props: {
   insets: Parameters<typeof PodPopover>[0]['insets']
   origin: PodFocusTarget
   creatingThread: boolean
+  /** The person pinned this bot. */
+  pinned: boolean
+  onTogglePin: () => void
+  onOpenGroup: () => void
   onClose: () => void
   onOpenProfile: () => void
   onSearch: () => void
@@ -42,6 +48,18 @@ export function PodChatMenu(props: {
       icon: (color) => <ComposeIcon color={color} />,
       onPress: props.onNewThread,
       disabled: props.creatingThread
+    },
+    {
+      key: 'pin',
+      label: props.pinned ? 'ピン留めを外す' : 'ピン留めする',
+      icon: (color) => <PinIcon color={color} />,
+      onPress: props.onTogglePin
+    },
+    {
+      key: 'group',
+      label: 'グループを設定',
+      icon: (color) => <GroupsIcon color={color} />,
+      onPress: props.onOpenGroup
     },
     {
       key: 'refresh',

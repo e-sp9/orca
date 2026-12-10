@@ -1,4 +1,4 @@
-// First run: vivid bot glyphs around the name, and the two ways to pair with the desktop: scan its
+// First run: a few Pod Pals around the name, and the two ways to pair with the desktop: scan its
 // QR code, or paste the pairing code. Both hand off to the official pairing screens. The glyphs
 // keep inside the safe area, so none sits under the status bar or the system's navigation bar.
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
@@ -14,27 +14,27 @@ type Float = { glyph: PodGlyph; size: number; style: object }
 function cornerFloats(bottomInset: number): Float[] {
   return [
     {
-      glyph: { shape: 'clover', color: '#16a34a' },
+      glyph: { motif: 'sprout', color: '#22B573' },
       size: 70,
       style: { top: '8%', left: 26, transform: [{ rotate: '-10deg' }] }
     },
     {
-      glyph: { shape: 'diamond', color: '#f59e0b' },
+      glyph: { motif: 'star', color: '#F2A100' },
       size: 66,
       style: { top: '16%', right: 34, transform: [{ rotate: '12deg' }] }
     },
     {
-      glyph: { shape: 'hex', color: '#e11d48' },
+      glyph: { motif: 'cat', color: '#F04452' },
       size: 78,
       style: { bottom: '21%', left: -18, transform: [{ rotate: '-8deg' }] }
     },
     {
-      glyph: { shape: 'arch', color: '#1f7aec' },
+      glyph: { motif: 'penguin', color: '#1E88FF' },
       size: 74,
       style: { bottom: '14%', right: -16, transform: [{ rotate: '10deg' }] }
     },
     {
-      glyph: { shape: 'squircle', color: '#db2777' },
+      glyph: { motif: 'bunny', color: '#EC4899' },
       size: 80,
       // Half off the bottom edge where nothing is drawn under the app; whole above a navigation bar.
       style: { bottom: bottomInset > 0 ? 14 : -24, alignSelf: 'center' }
@@ -45,15 +45,15 @@ function cornerFloats(bottomInset: number): Float[] {
 // On a wide screen (an unfolded Fold, a tablet) the glyphs ring the name instead: nine of them,
 // large and small in turn, with room between each and the words in the middle.
 const RING: Array<{ glyph: PodGlyph; size: number }> = [
-  { glyph: { shape: 'clover', color: '#16a34a' }, size: 84 },
-  { glyph: { shape: 'drop', color: '#db2777' }, size: 62 },
-  { glyph: { shape: 'circle', color: '#8b5e34' }, size: 66 },
-  { glyph: { shape: 'pill', color: '#e11d48' }, size: 86 },
-  { glyph: { shape: 'diamond', color: '#0d9488' }, size: 62 },
-  { glyph: { shape: 'hex', color: '#ea580c' }, size: 80 },
-  { glyph: { shape: 'squircle', color: '#1f7aec' }, size: 70 },
-  { glyph: { shape: 'arch', color: '#f59e0b' }, size: 88 },
-  { glyph: { shape: 'tri', color: '#7c3aed' }, size: 62 }
+  { glyph: { motif: 'sprout', color: '#22B573' }, size: 84 },
+  { glyph: { motif: 'bunny', color: '#EC4899' }, size: 62 },
+  { glyph: { motif: 'bear', color: '#B9743F' }, size: 66 },
+  { glyph: { motif: 'cat', color: '#F04452' }, size: 86 },
+  { glyph: { motif: 'robo', color: '#14B8A6' }, size: 62 },
+  { glyph: { motif: 'fox', color: '#FF7A1A' }, size: 80 },
+  { glyph: { motif: 'penguin', color: '#1E88FF' }, size: 70 },
+  { glyph: { motif: 'star', color: '#F2A100' }, size: 88 },
+  { glyph: { motif: 'owl', color: '#7C5CFC' }, size: 62 }
 ]
 const RING_LARGEST = 88
 

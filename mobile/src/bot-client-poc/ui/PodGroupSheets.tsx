@@ -1,0 +1,149 @@
+// Two small sheets about which bots are in which group: picking a bot's group (from its quick
+// menu, the chat's … menu or its profile; a new group can be made right there, and the bot goes
+// into it), and picking the bots of a group (from an empty group's own screen).
+import { StyleSheet, Text, View } from 'react-native'
+import { podGroupOf, type PodBotGroups } from '../core/pod-bot-groups'
+import type { PodBot, PodGlyph } from '../core/pod-chat-model'
+import { PodBotGlyph } from './PodBotGlyph'
+import { PodGroupCreate } from './PodGroupCreate'
+import { CheckIcon, CloseIcon, PencilIcon } from './PodIcons'
+import { GroupsIcon } from './PodOrganizeIcons'
+import type { PodFocusTarget } from './PodOverlay'
+import { PodSheet, PodSheetRow } from './PodSheet'
+import { usePodTheme } from './pod-theme'
+
+type SheetFrame = {
+  bottomInset: number
+  topInset: number
+  origin: PodFocusTarget
+  onClose: () => void
+}
+
+export function PodGroupPickSheet(
+  props: SheetFrame & {
+    bot: PodBot
+    groups: PodBotGroups
+    onAssign: (groupId: string | null) => void
+    /** Makes the group and puts the bot in it. */
+    onCreate: (name: string) => void
+    onManage: () => void
+  }
+) {
+  const theme = usePodTheme()
+  const current = podGroupOf(props.groups, props.bot.id)
+  const mark = <CheckIcon color={theme.ink} size={17} />
+  return (
+    <PodSheet
+      title={`${props.bot.name} のグループ`}
+      onClose={props.onClose}
+      bottomInset={props.bottomInset}
+      topInset={props.topInset}
+      origin={props.origin}
+      testID="pod-sheet-group-pick"
+      footer={
+        props.groups.groups.length > 0 ? (
+          <PodSheetRow
+            testID="pod-group-pick-manage"
+            icon={(color) => <PencilIcon color={color} size={15} />}
+            label="グループを管理"
+            onPress={props.onManage}
+          />
+        ) : undefined
+      }
+    >
+      <PodSheetRow
+        testID="pod-group-pick-none"
+        icon={(color) => <CloseIcon color={color} size={14} />}
+        label="なし"
+        current={current === null}
+        control={current === null ? mark : undefined}
+        onPress={() => props.onAssign(null)}
+      />
+      {props.groups.groups.map((group) => (
+        <PodSheetRow
+          key={group.id}
+          testID={`pod-group-pick-${group.id}`}
+          icon={(color) => <GroupsIcon color={color} size={18} />}
+          label={group.name}
+          current={current?.id === group.id}
+          control={current?.id === group.id ? mark : undefined}
+          onPress={() => props.onAssign(group.id)}
+        />
+      ))}
+      <Text style={[styles.heading, { color: theme.ink3 }]}>新しいグループを作って入れる</Text>
+      <PodGroupCreate
+        testID="pod-group-pick-create"
+        groups={props.groups}
+        onCreate={props.onCreate}
+      />
+    </PodSheet>
+  )
+}
+
+export function PodGroupAddSheet(
+  props: SheetFrame & {
+    group: { id: string; name: string }
+    groups: PodBotGroups
+    bots: readonly PodBot[]
+    glyphOf: (bot: PodBot) => PodGlyph
+    onAssign: (botId: string, groupId: string | null) => void
+  }
+) {
+  const theme = usePodTheme()
+  return (
+    <PodSheet
+      title={`「${props.group.name}」に Bot を追加`}
+      onClose={props.onClose}
+      bottomInset={props.bottomInset}
+      topInset={props.topInset}
+      origin={props.origin}
+      testID="pod-sheet-group-add"
+    >
+      {props.bots.length === 0 ? (
+        <Text style={[styles.notice, { color: theme.ink3 }]}>Bot がまだありません</Text>
+      ) : null}
+      {props.bots.map((bot) => {
+        const current = podGroupOf(props.groups, bot.id)
+        const inside = current?.id === props.group.id
+        return (
+          <PodSheetRow
+            key={bot.id}
+            testID={`pod-group-add-${bot.id}`}
+            icon={() => (
+              <PodBotGlyph glyph={props.glyphOf(bot)} size={30} ringColor={theme.surfaceSoft} />
+            )}
+            label={bot.name}
+            detail={current && !inside ? `いまは「${current.name}」` : null}
+            current={inside}
+            control={
+              <View
+                style={[
+                  styles.check,
+                  { borderColor: inside ? theme.ink : theme.borderStrong },
+                  inside && { backgroundColor: theme.ink }
+                ]}
+              >
+                {inside ? <CheckIcon color={theme.bg} size={13} width={3} /> : null}
+              </View>
+            }
+            onPress={() => props.onAssign(bot.id, inside ? null : props.group.id)}
+          />
+        )
+      })}
+    </PodSheet>
+  )
+}
+
+const styles = StyleSheet.create({
+  heading: { fontSize: 13, paddingHorizontal: 10, paddingTop: 14 },
+  notice: { fontSize: 13, textAlign: 'center', paddingVertical: 24 },
+  check: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  }
+})

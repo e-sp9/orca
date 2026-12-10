@@ -1,18 +1,23 @@
 // PodChat's own view of bots and chats. The UI reads only these types, so it never depends on the
 // host's wire shapes; adapters translate the official RPC replies into them.
 
-export type PodGlyphShape =
-  | 'circle'
-  | 'diamond'
-  | 'squircle'
-  | 'hex'
-  | 'pill'
-  | 'arch'
-  | 'clover'
-  | 'tri'
-  | 'drop'
+/** The twelve Pod Pals: PodChat's own small companions, one per bot. */
+export type PodPalMotif =
+  | 'cat'
+  | 'bear'
+  | 'bunny'
+  | 'bird'
+  | 'fox'
+  | 'owl'
+  | 'sprout'
+  | 'star'
+  | 'spirit'
+  | 'robo'
+  | 'crown'
+  | 'penguin'
 
-export type PodGlyph = { shape: PodGlyphShape; color: string }
+/** A bot's avatar: which Pod Pal it is, and its body colour (#RRGGBB). */
+export type PodGlyph = { motif: PodPalMotif; color: string }
 
 export type PodBot = {
   id: string

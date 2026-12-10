@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { PodBot, PodThread } from './pod-chat-model'
-import { POD_GLYPH_MIN_CONTRAST, podContrastRatio, podGlyphColors } from './pod-glyph-contrast'
 import {
-  POD_GLYPH_PALETTE,
   POD_PINNED_MAX,
+  movePodPin,
   orderPodThreads,
-  podGlyphAssignments,
-  podGlyphFor,
+  podDefaultBot,
   podListedBots,
   podNeedsYouElsewhere,
   podNeedsYouInOtherChats,
@@ -16,6 +14,7 @@ import {
   podPinnedBots,
   podRelativeTime,
   podWorkingTotal,
+  setPodPin,
   togglePodPin
 } from './pod-bot-list'
 
@@ -82,30 +81,6 @@ describe('bot selection after a list refresh', () => {
   })
 })
 
-describe('POD_GLYPH_PALETTE', () => {
-  it('stands off every surface a glyph sits on, so no palette glyph flips to ink', () => {
-    expect(new Set(POD_GLYPH_PALETTE).size).toBe(POD_GLYPH_PALETTE.length)
-    // Canvas, sidebar, selected row and floating pill, in Light and in Dark.
-    const surfaces = ['#FFFFFF', '#F7F7F7', '#EAEAEA', '#141414', '#0F0F10', '#2A2A2E', '#202022']
-    for (const color of POD_GLYPH_PALETTE) {
-      expect(color).toMatch(/^#[0-9A-F]{6}$/)
-      for (const surface of surfaces) {
-        expect(podContrastRatio(color, surface)!).toBeGreaterThanOrEqual(POD_GLYPH_MIN_CONTRAST)
-        expect(podGlyphColors(color, surface).fill).toBe(color)
-      }
-      // On the two plain canvases every colour is well clear of the flip.
-      expect(podContrastRatio(color, '#FFFFFF')!).toBeGreaterThanOrEqual(2)
-      expect(podContrastRatio(color, '#141414')!).toBeGreaterThanOrEqual(2)
-    }
-  })
-
-  it('still flips a colour lost in its canvas', () => {
-    expect(podGlyphColors('#141414', '#2A2A2E').fill).not.toBe('#141414')
-    expect(podGlyphColors('#1C1C1E', '#141414').fill).not.toBe('#1C1C1E')
-    expect(podGlyphColors('#F4F4F4', '#EAEAEA').fill).not.toBe('#F4F4F4')
-  })
-})
-
 describe('podPinnedBots', () => {
   const bots = [
     bot('old', { lastActiveAt: 1 }),
@@ -113,32 +88,70 @@ describe('podPinnedBots', () => {
     bot('mid', { lastActiveAt: 20 }),
     bot('newest', { lastActiveAt: 40 })
   ]
+  const ids = (pinned: PodBot[]) => pinned.map((each) => each.id)
 
-  it('keeps explicit pins first, in the order the person pinned them', () => {
-    expect(podPinnedBots(bots, ['old', 'mid']).map((each) => each.id)).toEqual([
-      'old',
-      'mid',
-      'newest'
-    ])
+  it('holds only the bots the person pinned, in the order they pinned them', () => {
+    expect(ids(podPinnedBots(bots, ['old', 'mid']))).toEqual(['old', 'mid'])
+    expect(ids(podPinnedBots(bots, ['newest']))).toEqual(['newest'])
   })
 
-  it('fills an empty pin row with the three most recent bots', () => {
-    expect(podPinnedBots(bots, []).map((each) => each.id)).toEqual(['newest', 'new', 'mid'])
+  it('is empty with no pins: a recent bot is never promoted onto the stage', () => {
+    expect(podPinnedBots(bots, [])).toEqual([])
   })
 
-  it('drops pins of bots the host no longer lists', () => {
-    expect(podPinnedBots(bots, ['gone', 'old']).map((each) => each.id)[0]).toBe('old')
+  it('skips pins of bots the host no longer lists, and a pin saved twice', () => {
+    expect(ids(podPinnedBots(bots, ['gone', 'old', 'old']))).toEqual(['old'])
+  })
+
+  it('holds more than three pins, up to the cap', () => {
+    const many = Array.from({ length: POD_PINNED_MAX + 2 }, (_, index) => bot(`b${index}`))
+    expect(podPinnedBots(many, ['b0', 'b1', 'b2', 'b3'])).toHaveLength(4)
+    expect(
+      podPinnedBots(
+        many,
+        many.map((each) => each.id)
+      )
+    ).toHaveLength(POD_PINNED_MAX)
   })
 })
 
-describe('togglePodPin', () => {
-  it('unpins a pinned bot', () => {
-    expect(togglePodPin(['a', 'b'], 'a')).toEqual(['b'])
+describe('podDefaultBot', () => {
+  const bots = [bot('old', { lastActiveAt: 1 }), bot('new', { lastActiveAt: 30 })]
+
+  it('is the first pinned bot, else the most recent one, else none', () => {
+    expect(podDefaultBot(bots, [bots[0]!])?.id).toBe('old')
+    expect(podDefaultBot(bots, [])?.id).toBe('new')
+    expect(podDefaultBot([], [])).toBeNull()
+  })
+})
+
+describe('pinning', () => {
+  const full = Array.from({ length: POD_PINNED_MAX }, (_, index) => `p${index}`)
+
+  it('pins at the end and unpins in place', () => {
+    expect(togglePodPin(['a', 'b'], 'c')).toEqual(['a', 'b', 'c'])
+    expect(togglePodPin(['a', 'b', 'c'], 'b')).toEqual(['a', 'c'])
+    expect(setPodPin(['a'], 'a', true)).toEqual(['a'])
+    expect(setPodPin(['a'], 'b', false)).toEqual(['a'])
   })
 
-  it('drops the oldest pin when a fourth is added', () => {
-    expect(togglePodPin(['a', 'b', 'c'], 'd')).toEqual(['b', 'c', 'd'])
-    expect(togglePodPin(['a', 'b', 'c'], 'd')).toHaveLength(POD_PINNED_MAX)
+  it('refuses a pin past the cap and keeps every earlier pin', () => {
+    expect(togglePodPin(full, 'extra')).toEqual(full)
+    expect(togglePodPin(full, 'p0')).toEqual(full.slice(1))
+  })
+
+  it('moves a pin one place earlier or later and stops at the ends', () => {
+    expect(movePodPin(['a', 'b', 'c'], 'c', -1)).toEqual(['a', 'c', 'b'])
+    expect(movePodPin(['a', 'b', 'c'], 'a', 1)).toEqual(['b', 'a', 'c'])
+    expect(movePodPin(['a', 'b', 'c'], 'a', -1)).toEqual(['a', 'b', 'c'])
+    expect(movePodPin(['a', 'b', 'c'], 'c', 1)).toEqual(['a', 'b', 'c'])
+    expect(movePodPin(['a', 'b'], 'missing', 1)).toEqual(['a', 'b'])
+  })
+
+  it('moves past a pin of a bot that is not on the stage', () => {
+    const shown = new Set(['a', 'c'])
+    expect(movePodPin(['a', 'gone', 'c'], 'c', -1, shown)).toEqual(['c', 'gone', 'a'])
+    expect(movePodPin(['gone', 'a', 'c'], 'a', -1, shown)).toEqual(['gone', 'a', 'c'])
   })
 })
 
@@ -196,19 +209,6 @@ describe('podListedBots', () => {
   })
 })
 
-describe('podGlyphFor', () => {
-  it('gives a bot the same glyph every time', () => {
-    expect(podGlyphFor({ id: 'abc', avatarColor: null })).toEqual(
-      podGlyphFor({ id: 'abc', avatarColor: null })
-    )
-  })
-
-  it("uses the host's hex colour and ignores anything else", () => {
-    expect(podGlyphFor({ id: 'abc', avatarColor: '#123456' }).color).toBe('#123456')
-    expect(podGlyphFor({ id: 'abc', avatarColor: 'blue' }).color).toMatch(/^#[0-9a-f]{6}$/i)
-  })
-})
-
 describe('orderPodThreads', () => {
   const thread = (chatId: string, extra: Partial<PodThread>): PodThread => ({
     chatId,
@@ -250,31 +250,5 @@ describe('podRelativeTime', () => {
     expect(podRelativeTime(new Date(2026, 11, 5, 23, 0).getTime(), now)).toBe('昨日')
     expect(podRelativeTime(new Date(2026, 11, 2, 12, 0).getTime(), now)).toBe('12/2')
     expect(podRelativeTime(null, now)).toBe('')
-  })
-})
-
-describe('podGlyphAssignments', () => {
-  const nine = Array.from({ length: 9 }, (_, index) => bot(`bot-${index}`, { createdAt: index }))
-
-  it('gives nine bots nine different shapes and different palette colours', () => {
-    const glyphs = podGlyphAssignments(nine)
-    expect(new Set([...glyphs.values()].map((glyph) => glyph.shape)).size).toBe(9)
-    expect(new Set([...glyphs.values()].map((glyph) => glyph.color)).size).toBe(9)
-  })
-
-  it('keeps the older bots glyphs when a newer bot arrives', () => {
-    const before = podGlyphAssignments(nine.slice(0, 5))
-    const after = podGlyphAssignments([...nine.slice(0, 5), bot('newcomer', { createdAt: 99 })])
-    for (const [id, glyph] of before) {
-      expect(after.get(id)).toEqual(glyph)
-    }
-    const shapes = new Set([...before.values()].map((glyph) => glyph.shape))
-    expect(shapes.has(after.get('newcomer')!.shape)).toBe(false)
-  })
-
-  it('keeps a hex colour the host chose', () => {
-    expect(podGlyphAssignments([bot('a', { avatarColor: '#123456' })]).get('a')?.color).toBe(
-      '#123456'
-    )
   })
 })

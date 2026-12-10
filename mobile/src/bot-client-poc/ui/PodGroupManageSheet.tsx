@@ -1,0 +1,267 @@
+// The person's groups in one sheet: each with how many bots are in it, moved up or down the order,
+// renamed in place, or deleted (its bots go back to no group, nothing else about them changes; a
+// second tap confirms). New groups are made at the bottom, by name or from a suggested one.
+import { useMemo, useState, type ReactNode } from 'react'
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import {
+  POD_GROUP_NAME_MAX,
+  podGroupNameProblem,
+  podGroupNameProblemText,
+  type PodBotGroup,
+  type PodBotGroups,
+  type PodGroupOp
+} from '../core/pod-bot-groups'
+import type { PodBot } from '../core/pod-chat-model'
+import { PodGroupCreate } from './PodGroupCreate'
+import { CheckIcon, CloseIcon, PencilIcon } from './PodIcons'
+import { ArrowDownIcon, ArrowUpSmallIcon, TrashIcon } from './PodOrganizeIcons'
+import type { PodFocusTarget } from './PodOverlay'
+import { PodSheet } from './PodSheet'
+import { usePodTheme, type PodTheme } from './pod-theme'
+
+const BUTTON = 40
+
+export function PodGroupManageSheet(props: {
+  groups: PodBotGroups
+  bots: readonly PodBot[]
+  bottomInset: number
+  topInset: number
+  origin: PodFocusTarget
+  onClose: () => void
+  onChange: (op: PodGroupOp) => void
+  onCreate: (name: string) => void
+}) {
+  const theme = usePodTheme()
+  const styles = useMemo(() => createStyles(theme), [theme])
+  const [editing, setEditing] = useState<{ id: string; name: string; deleting: boolean } | null>(
+    null
+  )
+  const { groups } = props.groups
+  const count = (group: PodBotGroup) =>
+    props.bots.filter((bot) => props.groups.memberOf.get(bot.id) === group.id).length
+  const problem = editing ? podGroupNameProblem(props.groups, editing.name, editing.id) : null
+  const save = () => {
+    if (editing && problem === null) {
+      props.onChange({ kind: 'rename', groupId: editing.id, name: editing.name })
+      setEditing(null)
+    }
+  }
+  const button = (
+    testID: string,
+    label: string,
+    icon: (color: string) => ReactNode,
+    onPress: () => void,
+    disabled = false
+  ) => (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      hitSlop={4}
+      onPress={onPress}
+      style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
+    >
+      {icon(disabled ? theme.borderStrong : theme.ink2)}
+    </Pressable>
+  )
+  return (
+    <PodSheet
+      title="グループを管理"
+      onClose={props.onClose}
+      bottomInset={props.bottomInset}
+      topInset={props.topInset}
+      origin={props.origin}
+      testID="pod-sheet-groups"
+    >
+      {groups.length === 0 ? (
+        <Text style={styles.intro}>
+          グループを作ると、一覧の Bot
+          を「仕事」「個人開発」のように分けて、絞り込んだり折りたたんだりできます。
+        </Text>
+      ) : null}
+      {groups.map((group, index) =>
+        editing?.id === group.id ? (
+          <View key={group.id} style={styles.editing} testID={`pod-group-edit-${group.id}`}>
+            <View style={styles.line}>
+              <View style={styles.field}>
+                <TextInput
+                  testID="pod-group-edit-input"
+                  accessibilityLabel="グループ名"
+                  autoFocus
+                  value={editing.name}
+                  onChangeText={(name) => setEditing({ ...editing, name })}
+                  onSubmitEditing={save}
+                  maxLength={POD_GROUP_NAME_MAX}
+                  returnKeyType="done"
+                  style={styles.input}
+                />
+              </View>
+              {button(
+                'pod-group-edit-save',
+                '名前を保存',
+                (color) => (
+                  <CheckIcon color={color} size={18} />
+                ),
+                save,
+                problem !== null
+              )}
+              {button(
+                'pod-group-edit-cancel',
+                '編集をやめる',
+                (color) => (
+                  <CloseIcon color={color} size={15} />
+                ),
+                () => setEditing(null)
+              )}
+            </View>
+            {problem !== null ? (
+              <Text style={styles.problem}>{podGroupNameProblemText(problem)}</Text>
+            ) : null}
+            {editing.deleting ? (
+              <View style={styles.line}>
+                <Text style={styles.confirmText}>
+                  削除しますか？ 所属 {count(group)} 件の Bot は「グループなし」に戻ります。
+                </Text>
+                <Pressable
+                  testID="pod-group-delete-confirm"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    props.onChange({ kind: 'remove', groupId: group.id })
+                    setEditing(null)
+                  }}
+                  style={styles.confirm}
+                >
+                  <Text style={styles.confirmLabel}>削除する</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                testID="pod-group-delete"
+                accessibilityRole="button"
+                onPress={() => setEditing({ ...editing, deleting: true })}
+                style={styles.delete}
+              >
+                <TrashIcon color={theme.statusAccent} size={17} />
+                <Text style={styles.deleteText}>このグループを削除</Text>
+              </Pressable>
+            )}
+          </View>
+        ) : (
+          <View key={group.id} style={styles.row} testID={`pod-group-row-${group.id}`}>
+            <View style={styles.rowBody}>
+              <Text numberOfLines={1} style={styles.rowName}>
+                {group.name}
+              </Text>
+              <Text style={styles.rowCount}>{count(group)} 件</Text>
+            </View>
+            {button(
+              `pod-group-up-${group.id}`,
+              `${group.name} を上へ`,
+              (color) => (
+                <ArrowUpSmallIcon color={color} />
+              ),
+              () => props.onChange({ kind: 'move', groupId: group.id, delta: -1 }),
+              index === 0
+            )}
+            {button(
+              `pod-group-down-${group.id}`,
+              `${group.name} を下へ`,
+              (color) => (
+                <ArrowDownIcon color={color} />
+              ),
+              () => props.onChange({ kind: 'move', groupId: group.id, delta: 1 }),
+              index === groups.length - 1
+            )}
+            {button(
+              `pod-group-rename-${group.id}`,
+              `${group.name} を編集`,
+              (color) => (
+                <PencilIcon color={color} size={15} />
+              ),
+              () => setEditing({ id: group.id, name: group.name, deleting: false })
+            )}
+          </View>
+        )
+      )}
+      <Text style={styles.heading}>新しいグループ</Text>
+      <PodGroupCreate testID="pod-groups-create" groups={props.groups} onCreate={props.onCreate} />
+    </PodSheet>
+  )
+}
+
+function createStyles(theme: PodTheme) {
+  return StyleSheet.create({
+    intro: { fontSize: 13.5, lineHeight: 20, color: theme.ink2, paddingHorizontal: 10 },
+    heading: { fontSize: 13, color: theme.ink3, paddingHorizontal: 10, paddingTop: 14 },
+    row: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+      minHeight: 54,
+      paddingLeft: 12,
+      paddingRight: 4
+    },
+    rowBody: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+    rowName: { flexShrink: 1, fontSize: 15.5, color: theme.ink },
+    rowCount: { flexShrink: 0, fontSize: 12.5, color: theme.ink3, fontVariant: ['tabular-nums'] },
+    button: {
+      width: BUTTON,
+      height: BUTTON,
+      borderRadius: BUTTON / 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0
+    },
+    buttonPressed: { backgroundColor: theme.surfaceHover },
+    editing: {
+      gap: 8,
+      marginVertical: 4,
+      padding: 8,
+      borderRadius: 18,
+      backgroundColor: theme.surfaceSoft
+    },
+    line: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    field: {
+      flex: 1,
+      minWidth: 0,
+      minHeight: 44,
+      borderRadius: 22,
+      paddingHorizontal: 14,
+      justifyContent: 'center',
+      backgroundColor: theme.surface,
+      borderWidth: 1,
+      borderColor: theme.borderStrong
+    },
+    input: {
+      minHeight: 42,
+      color: theme.ink,
+      fontSize: 15.5,
+      paddingVertical: 0,
+      outlineStyle: 'solid',
+      outlineWidth: 0
+    },
+    problem: { fontSize: 12.5, color: theme.statusAccent, paddingHorizontal: 8 },
+    delete: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      gap: 8,
+      minHeight: 40,
+      paddingHorizontal: 8
+    },
+    deleteText: { fontSize: 14, color: theme.statusAccent },
+    confirmText: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 18, color: theme.ink2 },
+    confirm: {
+      minHeight: 40,
+      borderRadius: 20,
+      paddingHorizontal: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.accent,
+      flexShrink: 0
+    },
+    confirmLabel: { fontSize: 14, fontWeight: '600', color: theme.onAccent }
+  })
+}

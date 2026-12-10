@@ -87,6 +87,10 @@ export type PodChatPaneProps = {
   onBack: () => void
   onOpenThreads: (origin: PodFocusTarget) => void
   onOpenProfile: (origin: PodFocusTarget) => void
+  /** The person pinned this bot. */
+  pinned: boolean
+  onTogglePin: () => void
+  onOpenGroup: (origin: PodFocusTarget) => void
   onNewThread: () => void
   /** Reads the bot list, the chats and the waiting items again. */
   onRefresh: () => void
@@ -409,6 +413,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
             props.onSearchOpen(true)
           }}
           onOpenThreads={() => props.onOpenThreads(props.menu?.origin ?? null)}
+          pinned={props.pinned}
+          onTogglePin={props.onTogglePin}
+          onOpenGroup={() => props.onOpenGroup(props.menu?.origin ?? null)}
           onNewThread={props.onNewThread}
           creatingThread={props.creatingThread}
           onRefresh={props.onRefresh}

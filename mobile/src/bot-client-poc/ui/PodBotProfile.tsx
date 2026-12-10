@@ -1,8 +1,8 @@
 // A bot's profile, opened from the chat's … menu and drawn over the chat in the chat's own pane (so
 // beside the list on an unfolded Fold it stays on the right, and going back shows the chat exactly
 // as it was left). Two floating circles stay at the top (back, and a … menu) while the page scrolls
-// and fades under them: the bot's glyph and name, what it is doing, and the few things that can be
-// set for it from the phone. Every row does something or reports something real; nothing here
+// and fades under them: the bot's avatar and name (a tap dresses it in another Pod Pal or colour),
+// what it is doing, and the few things that can be set for it from the phone. Every row does something or reports something real; nothing here
 // stands in for a feature PodChat doesn't have.
 import { useMemo, useRef, type ComponentRef } from 'react'
 import {
@@ -27,6 +27,8 @@ import { PodDemoTag } from './PodDemoTag'
 import { PodFade, type PodFadeStop } from './PodFade'
 import { BackIcon, CopyIcon, DesktopIcon, MoreIcon } from './PodIcons'
 import { ChatIcon, ComposeIcon, PinIcon, PulseIcon, ThemeIcon } from './PodMenuIcons'
+import { AvatarIcon, GroupsIcon } from './PodOrganizeIcons'
+import { POD_PAL_LABELS, podPalColorLabel } from '../core/pod-pals'
 import { PodToast } from './PodToast'
 import {
   PodOverlayBackground,
@@ -58,6 +60,8 @@ export type PodBotProfileProps = {
   bot: PodBot
   glyph: PodGlyph
   pinned: boolean
+  /** The group the person put the bot in; null for none. */
+  groupName: string | null
   /** How many chats the bot has; null until they are read. */
   chatCount: number | null
   host: PodHostLink
@@ -78,6 +82,9 @@ export type PodBotProfileProps = {
   onOpenThreads: (event: GestureResponderEvent) => void
   onOpenHost: (event: GestureResponderEvent) => void
   onTogglePin: () => void
+  /** Dress the bot: another Pod Pal, another colour. */
+  onOpenAvatar: (event: GestureResponderEvent) => void
+  onOpenGroup: (event: GestureResponderEvent) => void
   onNewThread: () => void
   onTheme: (choice: PodThemeChoice) => void
   onCopyId: () => void
@@ -154,12 +161,20 @@ function Profile(props: PodBotProfileProps) {
           ]}
         >
           <View style={styles.hero}>
-            <PodBotGlyph
-              glyph={props.glyph}
-              size={GLYPH}
-              starred={props.pinned}
-              ringColor={theme.bg}
-            />
+            <Pressable
+              testID="pod-profile-avatar"
+              accessibilityRole="button"
+              accessibilityLabel="アバターを着せ替える"
+              onPress={props.onOpenAvatar}
+              style={({ pressed }) => pressed && styles.pressed}
+            >
+              <PodBotGlyph
+                glyph={props.glyph}
+                size={GLYPH}
+                starred={props.pinned}
+                ringColor={theme.bg}
+              />
+            </Pressable>
             <Text
               testID="pod-profile-name"
               accessibilityRole="header"
@@ -168,6 +183,15 @@ function Profile(props: PodBotProfileProps) {
             >
               {bot.name}
             </Text>
+            <Pressable
+              testID="pod-profile-dress"
+              accessibilityRole="button"
+              accessibilityLabel="アバターを着せ替える"
+              onPress={props.onOpenAvatar}
+              style={({ pressed }) => [styles.dress, pressed && styles.pressed]}
+            >
+              <Text style={styles.dressText}>着せ替え</Text>
+            </Pressable>
           </View>
 
           <PodGroup>
@@ -211,6 +235,24 @@ function Profile(props: PodBotProfileProps) {
               onPress={props.onTogglePin}
             />
             <PodGroupRow
+              testID="pod-profile-group"
+              icon={(color) => <GroupsIcon color={color} />}
+              label="グループ"
+              value={props.groupName ?? 'なし'}
+              chevron
+              onPress={props.onOpenGroup}
+            />
+            <PodGroupRow
+              testID="pod-profile-avatar-row"
+              icon={(color) => <AvatarIcon color={color} />}
+              label="アバター・カラー"
+              value={[POD_PAL_LABELS[props.glyph.motif], podPalColorLabel(props.glyph.color)]
+                .filter((part) => part !== null)
+                .join(' · ')}
+              chevron
+              onPress={props.onOpenAvatar}
+            />
+            <PodGroupRow
               testID="pod-profile-new-thread"
               icon={(color) => <ComposeIcon color={color} />}
               label="新しいチャットを始める"
@@ -233,8 +275,8 @@ function Profile(props: PodBotProfileProps) {
             />
           </PodGroup>
           <PodGroupNote>
-            ピン留めした Bot は一覧の上部に大きく表示されます。外観テーマは PodChat
-            全体に適用されます。
+            ピン留めした Bot だけが一覧の上部に大きく並び、ほかは下の一覧に並びます。外観テーマは
+            PodChat 全体に適用されます。
           </PodGroupNote>
         </ScrollView>
 
@@ -290,7 +332,19 @@ function createStyles(theme: PodTheme) {
     pane: { backgroundColor: theme.bg, zIndex: 20 },
     scroll: { flex: 1 },
     content: { width: '100%', maxWidth: 560, alignSelf: 'center', paddingHorizontal: 14 },
-    hero: { alignItems: 'center', paddingTop: 8, paddingBottom: 28, paddingHorizontal: 12 },
+    hero: { alignItems: 'center', paddingTop: 8, paddingBottom: 24, paddingHorizontal: 12 },
+    pressed: { opacity: 0.7 },
+    dress: {
+      minHeight: 36,
+      borderRadius: 18,
+      paddingHorizontal: 18,
+      paddingVertical: 7,
+      marginTop: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: theme.surfaceHover
+    },
+    dressText: { fontSize: 13.5, fontWeight: '500', color: theme.ink },
     name: {
       color: theme.ink,
       fontSize: 24,

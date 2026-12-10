@@ -33,6 +33,7 @@ import {
 import { PodThemeSegments, usePodStackedControl } from './PodSettingsGroup'
 import { PodSheet, PodSheetRow } from './PodSheet'
 import { PodVisualFrame } from './PodVisualFrame'
+import type { PodOrganizeSheet } from './pod-organize-sheet'
 import { usePodTheme, type PodThemeMode } from './pod-theme'
 
 export type PodChatSheet =
@@ -47,6 +48,7 @@ export type PodChatSheet =
       read: PodVisualRead | null
     }
   | { kind: 'image'; uri: string; name: string }
+  | PodOrganizeSheet
 
 export function PodChatSheets(props: {
   sheet: PodChatSheet

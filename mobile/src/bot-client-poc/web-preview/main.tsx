@@ -5,12 +5,23 @@
 // &answer=reject|unknown (exercise the card's write and recovery states).
 // &threads=many (each bot lists 24 extra chats, to show the chat sheet scrolling).
 // &attach=large|tall|broken (what the ＋ picks: a photo to shrink, a screenshot to cut, no image).
+// &pins=<0-9> (how many bots are pinned; three without it) &groups=1 (four demo groups)
+// &group=<group id> (the group pill picked) &collapsed=<section id,…> (folded sections)
+// &avatars=1 (a few bots dressed by hand) &fontScale=1.35 (the phone's text size setting: text
+// grows, the layout's own reading of the scale stays 1).
+// With any of pins / groups / avatars the three are kept in memory, so a preview never reads or
+// leaves anything in the browser's storage; without them they persist as the app's demo does.
 import { useMemo } from 'react'
 import { AppRegistry, ScrollView, Text, View } from 'react-native'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
-import { POD_GLYPH_PALETTE } from '../core/pod-bot-list'
+import {
+  POD_DEMO_PIN_ORDER,
+  POD_DEMO_PINNED_IDS,
+  podDemoAvatars,
+  podDemoGroups
+} from '../adapters/mock-pod-chat-demo-organize'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodGlyphShape, PodPickedImages } from '../core/pod-chat-model'
+import type { PodPickedImages } from '../core/pod-chat-model'
 import { createPodImageCanvasBridge } from '../core/pod-image-canvas-bridge'
 import { podImageCanvasPage } from '../core/pod-image-canvas-page'
 import {
@@ -19,7 +30,9 @@ import {
   podImageFailureText,
   type PodImageCanvas
 } from '../core/pod-image-fit'
+import { POD_GLYPH_PALETTE, POD_PAL_LABELS, POD_PAL_MOTIFS } from '../core/pod-pals'
 import { POD_SWITCH_INTERRUPTED, PodReadError } from '../core/pod-read-recovery'
+import { createPodMemoryStore } from '../core/pod-stored'
 import { PodBotGlyph } from '../ui/PodBotGlyph'
 import { PodChatApp } from '../ui/PodChatApp'
 import { podTheme, PodThemeContext } from '../ui/pod-theme'
@@ -245,38 +258,50 @@ function previewFacade(): PodChatFacade {
   }
 }
 
-const SHAPES: PodGlyphShape[] = [
-  'circle',
-  'squircle',
-  'hex',
-  'diamond',
-  'clover',
-  'arch',
-  'tri',
-  'drop',
-  'pill'
-]
 // The palette, then a black and a grey a host might pick.
 const COLORS = [...POD_GLYPH_PALETTE, '#141414', '#52525b']
+// A header pill, the "取り組み中" row, a list row, the pinned stage and the profile.
+const SIZES = [24, 28, 30, 44, 48, 72, 92]
 
-/** Every glyph shape in a spread of colours, on the canvas of the chosen theme. */
+/**
+ * Every Pod Pal on the canvas of the chosen theme: each at the sizes PodChat draws it (a different
+ * palette colour per size), then in every colour at &size= (28 px unless given).
+ */
 function GlyphGallery({ dark }: { dark: boolean }) {
   const theme = podTheme(dark ? 'dark' : 'light')
+  const size = Number(params.get('size')) || 28
+  const mode = params.get('gallery') ?? 'sizes'
   return (
     <PodThemeContext.Provider value={theme}>
       <ScrollView
         style={{ flex: 1, backgroundColor: theme.bg }}
         contentContainerStyle={{ padding: 16, gap: 12 }}
       >
-        {SHAPES.map((shape) => (
+        {POD_PAL_MOTIFS.map((motif, row) => (
           <View
-            key={shape}
+            key={motif}
             style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
           >
-            <Text style={{ width: 64, color: theme.ink2, fontSize: 12 }}>{shape}</Text>
-            {COLORS.map((color) => (
-              <PodBotGlyph key={color} glyph={{ shape, color }} size={24} ringColor={theme.bg} />
-            ))}
+            <Text style={{ width: 64, color: theme.ink2, fontSize: 12 }}>
+              {POD_PAL_LABELS[motif]}
+            </Text>
+            {mode === 'colors'
+              ? COLORS.map((color) => (
+                  <PodBotGlyph
+                    key={color}
+                    glyph={{ motif, color }}
+                    size={size}
+                    ringColor={theme.bg}
+                  />
+                ))
+              : SIZES.map((each, index) => (
+                  <PodBotGlyph
+                    key={each}
+                    glyph={{ motif, color: COLORS[(row + index * 5) % COLORS.length] ?? '#7C5CFC' }}
+                    size={each}
+                    ringColor={theme.bg}
+                  />
+                ))}
           </View>
         ))}
       </ScrollView>
@@ -284,8 +309,56 @@ function GlyphGallery({ dark }: { dark: boolean }) {
   )
 }
 
+/**
+ * `&fontScale=1.35`: the phone's text size setting, which a browser doesn't have. react-native-web
+ * keeps every style as a rule of a style sheet, so each rule's font size and line height is scaled
+ * once, as soon as the rule is there (and before the screen that added it is painted).
+ */
+function applyFontScale(scale: number): void {
+  const done = new WeakSet<CSSRule>()
+  const scaled = (value: string) =>
+    value.endsWith('px') ? `${Number.parseFloat(value) * scale}px` : value
+  const pass = () => {
+    for (const sheet of Array.from(document.styleSheets)) {
+      for (const rule of Array.from(sheet.cssRules)) {
+        if (rule instanceof CSSStyleRule && !done.has(rule)) {
+          done.add(rule)
+          rule.style.fontSize = scaled(rule.style.fontSize)
+          rule.style.lineHeight = scaled(rule.style.lineHeight)
+        }
+      }
+    }
+  }
+  pass()
+  new MutationObserver(pass).observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['class']
+  })
+}
+
+/** The pins, groups and avatars a preview asked for, each kept in memory only. */
+function previewOrganize() {
+  if (!['pins', 'groups', 'avatars', 'group', 'collapsed'].some((name) => params.has(name))) {
+    return { initialPinnedIds: POD_DEMO_PINNED_IDS }
+  }
+  const pins = params.has('pins') ? Math.max(0, Number(params.get('pins')) || 0) : 3
+  const collapsed = (params.get('collapsed') ?? '').split(',').filter((id) => id.length > 0)
+  return {
+    initialPinnedIds: POD_DEMO_PIN_ORDER.slice(0, pins),
+    pinnedStore: { load: async () => null, save: async () => {} },
+    initialGroups: params.get('groups') === '1' ? podDemoGroups(collapsed) : undefined,
+    groupStore: createPodMemoryStore<ReturnType<typeof podDemoGroups>>(),
+    initialGroupId: params.get('group') ?? undefined,
+    initialAvatars: params.get('avatars') === '1' ? podDemoAvatars() : undefined,
+    avatarStore: createPodMemoryStore<ReturnType<typeof podDemoAvatars>>()
+  }
+}
+
 function Preview() {
   const facade = useMemo(() => (view === 'welcome' ? null : previewFacade()), [])
+  const organize = useMemo(() => previewOrganize(), [])
   const theme = params.get('theme')
   if (view === 'glyphs') {
     return <GlyphGallery dark={theme === 'dark'} />
@@ -299,7 +372,7 @@ function Preview() {
       initialThemeMode={theme === 'system' ? undefined : theme === 'dark' ? 'dark' : 'light'}
       initialBotId={params.get('bot') ?? undefined}
       initialView={view === 'chat' ? 'chat' : 'list'}
-      initialPinnedIds={['release', 'design', 'research']}
+      {...organize}
     />
   )
 }
@@ -309,3 +382,8 @@ AppRegistry.runApplication('PodChatPreview', {
   // @ts-expect-error -- react-native-web mounts into a DOM node; the native typings want a number.
   rootTag: document.getElementById('root')
 })
+
+const fontScale = Number(params.get('fontScale'))
+if (Number.isFinite(fontScale) && fontScale > 0 && fontScale !== 1) {
+  applyFontScale(fontScale)
+}

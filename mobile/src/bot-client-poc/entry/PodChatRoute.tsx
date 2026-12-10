@@ -13,6 +13,7 @@ import { handOffPastedPairingCode } from '../../pairing/pasted-pairing-code'
 import { useHostClient } from '../../transport/connection/host-client-hooks'
 import { useHostStatusGates } from '../../transport/connection/host-status-gates'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
+import { POD_DEMO_PINNED_IDS } from '../adapters/mock-pod-chat-demo-organize'
 import { createRpcPodChat } from '../adapters/rpc-pod-chat'
 import type { PodImageDraft, PodPickedImages } from '../core/pod-chat-model'
 import { podFitImage, podImageDraft, podImageFailureText } from '../core/pod-image-fit'
@@ -141,6 +142,8 @@ function PodChatScreen({ demo }: { demo: boolean }) {
         onPairPaste={pairPaste}
         pickImages={pickImages}
         insets={{ top: insets.top, bottom: insets.bottom }}
+        // The demo host starts with three bots pinned; a paired desktop starts with none.
+        initialPinnedIds={demo ? POD_DEMO_PINNED_IDS : undefined}
       />
       {canvasHost}
     </>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { POD_GLYPH_PALETTE } from './pod-bot-list'
+import { POD_GLYPH_PALETTE } from './pod-pals'
 import {
   POD_BOT_THEME_MIN_CONTRAST,
   POD_BOT_THEME_NEUTRAL,

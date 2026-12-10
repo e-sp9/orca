@@ -19,6 +19,7 @@ export function Svg({ children, width, height, viewBox }: SvgElementProps) {
 }
 
 export const Circle = element('circle')
+export const Ellipse = element('ellipse')
 export const Path = element('path')
 export const Rect = element('rect')
 export const Defs = element('defs')

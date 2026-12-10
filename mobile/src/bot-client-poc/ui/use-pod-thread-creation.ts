@@ -3,7 +3,7 @@ import type { PodChatFacade } from '../core/pod-chat-facade'
 
 export function usePodThreadCreation({
   facade,
-  targetId,
+  targetId: defaultTargetId,
   selectedBotId,
   screen,
   reloadThreads,
@@ -26,7 +26,9 @@ export function usePodThreadCreation({
     latest.current = { facade, visit, selectedBotId, reloadThreads }
   }, [facade, visit, selectedBotId, reloadThreads])
 
-  const newThread = async () => {
+  /** Starts a chat with `botId`, or with the open (else the default) bot when none is given. */
+  const newThread = async (botId?: string) => {
+    const targetId = botId ?? defaultTargetId
     if (inFlight.current) {
       return
     }

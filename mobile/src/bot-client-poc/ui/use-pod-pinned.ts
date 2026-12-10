@@ -1,6 +1,6 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { togglePodPin } from '../core/pod-bot-list'
+import { movePodPin, setPodPin } from '../core/pod-bot-list'
 import {
   createPodPinnedStore,
   parsePodPinned,
@@ -8,6 +8,7 @@ import {
   podHostPinnedKey,
   type PodPinnedStore
 } from '../core/pod-pinned-store'
+import { usePodStored } from './use-pod-stored'
 
 function asyncPinnedStore(key: string): PodPinnedStore {
   return {
@@ -24,70 +25,42 @@ export function podAsyncPinnedStore(hostId: string): PodPinnedStore {
 export const podDemoPinnedStore = asyncPinnedStore(POD_PINNED_DEMO_STORAGE_KEY)
 const EMPTY_PINS: readonly string[] = []
 
-type PinOperation = { botId: string; pinned: boolean }
-type PinLoad = { status: 'pending'; operations: PinOperation[] } | { status: 'loaded' | 'failed' }
-type Pins = { store: PodPinnedStore; ids: readonly string[] }
+type PinOp =
+  | { kind: 'pin'; botId: string; pinned: boolean }
+  | { kind: 'move'; botId: string; delta: -1 | 1; shown: readonly string[] }
+
+function applyPinOp(ids: readonly string[], op: PinOp): readonly string[] {
+  switch (op.kind) {
+    case 'pin': {
+      const next = setPodPin(ids, op.botId, op.pinned)
+      // A refused or repeated pin keeps the very same list: nothing to show or to save.
+      return next.length === ids.length && next.every((id, index) => id === ids[index]) ? ids : next
+    }
+    case 'move': {
+      const next = movePodPin(ids, op.botId, op.delta, new Set(op.shown))
+      return next.every((id, index) => id === ids[index]) ? ids : next
+    }
+  }
+}
 
 export function usePodPinned(
   store: PodPinnedStore,
   initial: readonly string[] = EMPTY_PINS
-): { pinnedIds: readonly string[]; toggle: (botId: string) => void } {
-  const active = useRef<(Pins & { load: PinLoad }) | null>(null)
-  const initialIds = useRef(initial)
-  const [pins, setPins] = useState<Pins | null>(null)
-
-  useLayoutEffect(() => {
-    initialIds.current = initial
-  }, [initial])
-
-  useLayoutEffect(() => {
-    const defaults = initialIds.current
-    const operations: PinOperation[] = []
-    const scope: Pins & { load: PinLoad } = {
-      store,
-      ids: defaults,
-      load: { status: 'pending', operations }
-    }
-    active.current = scope
-    setPins({ store, ids: defaults })
-    void store.load().then(
-      (saved) => {
-        scope.load = { status: 'loaded' }
-        scope.ids = operations.reduce<readonly string[]>((ids, { botId, pinned }) => {
-          return ids.includes(botId) === pinned ? ids : togglePodPin(ids, botId)
-        }, saved ?? defaults)
-        if (active.current === scope) {
-          setPins({ store, ids: scope.ids })
-        }
-        // Pending edits still belong to this store after a host switch.
-        if (operations.length > 0) {
-          void store.save(scope.ids)
-        }
-      },
-      () => {
-        scope.load = { status: 'failed' }
-      }
-    )
-    return () => {
-      active.current = null
-    }
-  }, [store])
-
+): {
+  pinnedIds: readonly string[]
+  toggle: (botId: string) => void
+  /** Moves a pin one place earlier (-1) or later (1) among the pins on screen (`shown`). */
+  move: (botId: string, delta: -1 | 1, shown: readonly string[]) => void
+} {
+  const { value, change } = usePodStored<readonly string[], PinOp>(store, initial, applyPinOp)
   const toggle = useCallback(
-    (botId: string) => {
-      const scope = active.current
-      if (scope?.store !== store) {
-        return
-      }
-      scope.ids = togglePodPin(scope.ids, botId)
-      setPins({ store, ids: scope.ids })
-      if (scope.load.status === 'pending') {
-        scope.load.operations.push({ botId, pinned: scope.ids.includes(botId) })
-      } else if (scope.load.status === 'loaded') {
-        void store.save(scope.ids)
-      }
-    },
-    [store]
+    (botId: string) => change((ids) => ({ kind: 'pin', botId, pinned: !ids.includes(botId) })),
+    [change]
   )
-  return { pinnedIds: pins?.store === store ? pins.ids : initial, toggle }
+  const move = useCallback(
+    (botId: string, delta: -1 | 1, shown: readonly string[]) =>
+      change({ kind: 'move', botId, delta, shown }),
+    [change]
+  )
+  return useMemo(() => ({ pinnedIds: value, toggle, move }), [value, toggle, move])
 }
