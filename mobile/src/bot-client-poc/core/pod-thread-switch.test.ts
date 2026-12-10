@@ -55,10 +55,9 @@ describe('chat switching', () => {
   })
   it('keeps a newly acknowledged chat until the host lists it and uses the live Home session after a clear', () => {
     const listed = [thread('live', 0, { home: true, itemsChatId: 'original' })]
-    expect(podSwitchableThreads(listed, 'original', 'new').map((row) => row.chatId)).toEqual([
-      'live',
-      'new'
-    ])
-    expect(podSwitchableThreads([], 'home', 'home')).toHaveLength(1)
+    expect(
+      podSwitchableThreads(listed, 'original', null, ['new']).map((row) => row.chatId)
+    ).toEqual(['live', 'new'])
+    expect(podSwitchableThreads([], 'home', null, [])).toHaveLength(1)
   })
 })

@@ -1,19 +1,25 @@
-import type { PodChatFacade } from '../core/pod-chat-facade'
-import { PodThreadHistory } from './PodThreadHistory'
-import { PodImageFrame } from './PodHostImage'
-import type { PodFocusTarget } from './PodOverlay'
 // PodChat's sheets: switch or start a chat, the host this phone talks to (with the theme and a
 // list refresh, which the list's own corner button opens), and the near full-screen viewers for an
 // inline HTML document and a host image. Every row carries a small icon; the chat's own menu is the
 // popover under its … button (PodChatMenu), not a sheet.
 import { StyleSheet, Text } from 'react-native'
-import type { PodBot, PodHostLink, PodVisualMessage, PodVisualRead } from '../core/pod-chat-model'
+import type { PodChatFacade } from '../core/pod-chat-facade'
+import type {
+  PodBot,
+  PodHostLink,
+  PodThread,
+  PodVisualMessage,
+  PodVisualRead
+} from '../core/pod-chat-model'
 import {
   podHostPathLabel,
   podHostStateLabel,
   podThemeChoice,
   type PodThemeChoice
 } from '../core/pod-bot-profile'
+import { PodThreadHistory, type PodThreadHistoryData } from './PodThreadHistory'
+import { PodImageFrame } from './PodHostImage'
+import type { PodFocusTarget } from './PodOverlay'
 import { DesktopIcon, ImageIcon, QrIcon } from './PodIcons'
 import { PulseIcon, RefreshIcon, RouteIcon, ThemeIcon } from './PodMenuIcons'
 import { PodThemeSegments, usePodStackedControl } from './PodSettingsGroup'
@@ -52,7 +58,8 @@ export function PodChatSheets(props: {
   origin: PodFocusTarget
   creatingThread: boolean
   onClose: () => void
-  onPickThread: (chatId: string) => void
+  sharedThreads?: PodThreadHistoryData
+  onPickThread: (thread: PodThread) => void
   onNewThread: () => void
   onTheme: (choice: PodThemeChoice) => void
   onRefresh: () => void
@@ -106,7 +113,10 @@ export function PodChatSheets(props: {
           <PodSheetRow
             icon={(color) => <RefreshIcon color={color} size={18} />}
             label="一覧を更新"
-            onPress={props.onRefresh}
+            onPress={() => {
+              props.onRefresh()
+              props.onClose()
+            }}
             testID="pod-host-refresh"
           />
           <PodSheetRow

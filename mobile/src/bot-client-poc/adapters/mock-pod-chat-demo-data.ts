@@ -1,6 +1,6 @@
-import { demoReleaseThreads } from './mock-pod-chat-demo-threads'
 // The demo host's bots and chats. Generic on purpose: no real people, projects or products.
 import type { PodBot, PodMessage, PodThread } from '../core/pod-chat-model'
+import { demoReleaseThreads } from './mock-pod-chat-demo-threads'
 
 export type MockChat = { thread: PodThread; messages: PodMessage[]; replying: boolean }
 export type MockBot = { bot: PodBot; chats: MockChat[] }

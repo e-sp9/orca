@@ -8,13 +8,14 @@ import {
   podThreadNeeds,
   podThreadIsRun,
   podThreadTitle,
+  type PodThreadCounts,
   type PodThreadFilter
 } from '../core/pod-thread-switch'
 import { CheckIcon, CloseIcon, SearchIcon } from './PodIcons'
 import { ComposeIcon, HomeIcon, ChatIcon, PulseIcon } from './PodMenuIcons'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodSheet, PodSheetRow } from './PodSheet'
-import { usePodTheme } from './pod-theme'
+import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
 import { usePodThreads } from './use-pod-chat-data'
 import { usePodThreadCounts } from './use-pod-needs-you'
 
@@ -36,7 +37,7 @@ function ThreadRow({
   needs: number
   current: boolean
   now: number
-  onPick: (chatId: string) => void
+  onPick: (thread: PodThread) => void
 }) {
   const theme = usePodTheme()
   const Icon = thread.home ? HomeIcon : podThreadIsRun(thread) ? PulseIcon : ChatIcon
@@ -49,7 +50,7 @@ function ThreadRow({
       accessibilityRole="radio"
       aria-checked={current}
       accessibilityState={{ checked: current }}
-      onPress={() => onPick(thread.chatId)}
+      onPress={() => onPick(thread)}
       style={({ pressed }) => [
         styles.row,
         (pressed || current) && { backgroundColor: theme.surfaceSoft }
@@ -97,6 +98,14 @@ function ThreadRow({
   )
 }
 
+export type PodThreadHistoryData = {
+  threads: readonly PodThread[]
+  counts: PodThreadCounts
+  loaded: boolean
+  failed: boolean
+  reload: () => void
+}
+
 export function PodThreadHistory(props: {
   facade: PodChatFacade
   bot: PodBot
@@ -107,19 +116,25 @@ export function PodThreadHistory(props: {
   bottomInset: number
   creatingThread: boolean
   onClose: () => void
-  onPickThread: (id: string) => void
+  sharedThreads?: PodThreadHistoryData
+  onPickThread: (thread: PodThread) => void
   onNewThread: () => void
 }) {
   const theme = usePodTheme()
-  const { threads, loaded, failed, reload } = usePodThreads(props.facade, props.bot.id)
-  const { counts, reload: readCounts } = usePodThreadCounts(
+  const readBotId = props.sharedThreads ? null : props.bot.id
+  const threadRead = usePodThreads(props.facade, readBotId)
+  const { counts: readCounts, reload: reloadCounts } = usePodThreadCounts(
     props.facade,
-    props.bot.id,
+    readBotId,
     props.bot.itemStaleDays ?? null
   )
   useEffect(() => {
-    readCounts()
-  }, [readCounts])
+    reloadCounts()
+  }, [reloadCounts])
+  const { threads, counts, loaded, failed, reload } = props.sharedThreads ?? {
+    ...threadRead,
+    counts: readCounts
+  }
   const [choice, setChoice] = useState<PodThreadFilter>('all')
   const [query, setQuery] = useState('')
   const tabs: PodThreadFilter[] = ['all', 'conversation']
@@ -130,11 +145,15 @@ export function PodThreadHistory(props: {
     tabs.push('needs')
   }
   const filter = tabs.includes(choice) ? choice : 'all'
+  if (filter !== choice) {
+    setChoice(filter)
+  }
+  const showSearch = threads.length >= 4 || query.length > 0
   const matches = podFilteredThreads(threads, counts, filter, query)
   const toolbar =
-    threads.length > 1 ? (
+    threads.length > 1 || showSearch ? (
       <View style={styles.toolbar}>
-        {threads.length >= 4 || query ? (
+        {showSearch ? (
           <View style={[styles.search, { backgroundColor: theme.surfaceSoft }]}>
             <SearchIcon size={15} color={theme.ink3} />
             <TextInput
@@ -151,7 +170,6 @@ export function PodThreadHistory(props: {
                 testID="pod-thread-clear"
                 accessibilityRole="button"
                 accessibilityLabel="検索をクリア"
-                hitSlop={6}
                 onPress={() => setQuery('')}
                 style={styles.clear}
               >
@@ -169,19 +187,23 @@ export function PodThreadHistory(props: {
               aria-selected={tab === filter}
               accessibilityState={{ selected: tab === filter }}
               onPress={() => setChoice(tab)}
-              style={[
-                styles.tab,
-                { backgroundColor: tab === filter ? theme.pillButton : theme.surfaceSoft }
-              ]}
+              style={styles.tabTarget}
             >
-              <Text
+              <View
                 style={[
-                  styles.tabText,
-                  { color: tab === filter ? theme.pillButtonText : theme.ink2 }
+                  styles.tab,
+                  { backgroundColor: tab === filter ? theme.pillButton : theme.surfaceSoft }
                 ]}
               >
-                {FILTERS[tab]}
-              </Text>
+                <Text
+                  style={[
+                    styles.tabText,
+                    { color: tab === filter ? theme.pillButtonText : theme.ink2 }
+                  ]}
+                >
+                  {FILTERS[tab]}
+                </Text>
+              </View>
             </Pressable>
           ))}
         </View>
@@ -196,6 +218,7 @@ export function PodThreadHistory(props: {
       bottomInset={props.bottomInset}
       onClose={props.onClose}
       toolbar={toolbar}
+      fixedHeight={showSearch}
       footer={
         <PodSheetRow
           icon={(color) => <ComposeIcon color={color} size={18} />}
@@ -254,13 +277,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
+    paddingLeft: 10,
     borderRadius: 12,
-    minHeight: 36
+    minHeight: POD_MIN_TAP_TARGET
   },
   input: { flex: 1, minWidth: 0, fontSize: 14, paddingVertical: 5 },
-  clear: { padding: 6 },
+  clear: {
+    width: POD_MIN_TAP_TARGET,
+    height: POD_MIN_TAP_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
   tabs: { flexDirection: 'row', gap: 4, flexWrap: 'wrap' },
+  tabTarget: {
+    minHeight: POD_MIN_TAP_TARGET,
+    minWidth: POD_MIN_TAP_TARGET,
+    justifyContent: 'center'
+  },
   tab: {
     minHeight: 32,
     justifyContent: 'center',

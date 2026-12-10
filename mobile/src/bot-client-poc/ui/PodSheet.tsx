@@ -45,6 +45,7 @@ export function PodSheet({
   full,
   footer,
   toolbar,
+  fixedHeight,
   bottomInset = 0,
   topInset = 0,
   origin,
@@ -56,6 +57,7 @@ export function PodSheet({
   /** Rows kept under the scrolling ones (a sheet's own actions). */
   footer?: ReactNode
   toolbar?: ReactElement | null
+  fixedHeight?: boolean
   /** A near full-screen card, for the HTML document and image viewers. */
   full?: boolean
   /** The home indicator / gesture bar: the sheet's last row stays above it. */
@@ -109,8 +111,8 @@ export function PodSheet({
               : centred
                 ? styles.centred
                 : [styles.bottom, { paddingBottom: 14 + safeBottom }],
-            toolbar && (centred ? styles.historyCentred : styles.historyBottom),
-            toolbar && lift > 0 && styles.historyKeyboard
+            fixedHeight && (centred ? styles.historyCentred : styles.historyBottom),
+            fixedHeight && lift > 0 && styles.historyKeyboard
           ]}
         >
           <View style={styles.titleRow}>
@@ -138,7 +140,7 @@ export function PodSheet({
             <View style={styles.fullBody}>{children}</View>
           ) : (
             <ScrollView
-              style={[styles.scroll, toolbar && styles.historyScroll]}
+              style={[styles.scroll, fixedHeight && styles.historyScroll]}
               testID={testID ? `${testID}-scroll` : undefined}
               keyboardShouldPersistTaps="handled"
             >

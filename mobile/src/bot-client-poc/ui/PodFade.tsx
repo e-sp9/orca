@@ -20,29 +20,12 @@ export function podFadeStops(solid: number, fade: number): PodFadeStop[] {
   const length = Math.max(1, fade)
   return [
     { at: 0, opacity: 1 },
-    { at: base, opacity: 1 },
+    ...(base > 0 ? [{ at: base, opacity: 1 }] : []),
     { at: base + length * 0.2, opacity: 0.86 },
     { at: base + length * 0.42, opacity: 0.58 },
     { at: base + length * 0.64, opacity: 0.3 },
     { at: base + length * 0.84, opacity: 0.1 },
     { at: base + length, opacity: 0 }
-  ]
-}
-
-export function podHeaderFadeStops(
-  topInset: number,
-  chromeBottom: number,
-  row: number
-): PodFadeStop[] {
-  const fade = 34
-  return [
-    { at: 0, opacity: 1 },
-    { at: topInset + 4, opacity: 1 },
-    { at: chromeBottom - row / 2, opacity: 0.94 },
-    { at: chromeBottom, opacity: 0.74 },
-    { at: chromeBottom + fade * 0.36, opacity: 0.36 },
-    { at: chromeBottom + fade * 0.7, opacity: 0.1 },
-    { at: chromeBottom + fade, opacity: 0 }
   ]
 }
 
@@ -57,19 +40,28 @@ export function PodFade({
   color: string
   /** From the edge inward, rising; the last one sets the band's height. */
   stops: readonly PodFadeStop[]
-  edge: 'top' | 'bottom'
+  edge: 'top' | 'bottom' | 'right'
 }) {
-  const height = Math.max(1, Math.ceil(stops[stops.length - 1]?.at ?? 1))
-  const top = edge === 'top'
-  const [width, setWidth] = useState(0)
+  const length = Math.max(1, Math.ceil(stops[stops.length - 1]?.at ?? 1))
+  const horizontal = edge === 'right'
+  const [span, setSpan] = useState(0)
   return (
     <View
       pointerEvents="none"
-      style={[styles.layer, top ? styles.top : styles.bottom, { height }]}
-      onLayout={(event) => setWidth(Math.ceil(event.nativeEvent.layout.width))}
+      style={[styles[edge], horizontal ? { width: length } : { height: length }]}
+      onLayout={({ nativeEvent: { layout } }) =>
+        setSpan(Math.ceil(horizontal ? layout.height : layout.width))
+      }
     >
-      {width > 0 ? (
-        <FadeBand id={id} color={color} stops={stops} top={top} width={width} height={height} />
+      {span > 0 ? (
+        <FadeBand
+          id={id}
+          color={color}
+          stops={stops}
+          edge={edge}
+          width={horizontal ? length : span}
+          height={horizontal ? span : length}
+        />
       ) : null}
     </View>
   )
@@ -79,25 +71,33 @@ function FadeBand({
   id,
   color,
   stops,
-  top,
+  edge,
   width,
   height
 }: {
   id: string
   color: string
   stops: readonly PodFadeStop[]
-  top: boolean
+  edge: 'top' | 'bottom' | 'right'
   width: number
   height: number
 }) {
+  const horizontal = edge === 'right'
+  const length = horizontal ? width : height
   return (
     <Svg width={width} height={height}>
       <Defs>
-        <LinearGradient id={id} x1="0" y1={top ? '0' : '1'} x2="0" y2={top ? '1' : '0'}>
+        <LinearGradient
+          id={id}
+          x1={horizontal ? '1' : '0'}
+          y1={edge === 'bottom' ? '1' : '0'}
+          x2="0"
+          y2={edge === 'top' ? '1' : '0'}
+        >
           {stops.map((stop) => (
             <Stop
               key={stop.at}
-              offset={Math.min(1, Math.max(0, stop.at / height))}
+              offset={Math.min(1, Math.max(0, stop.at / length))}
               stopColor={color}
               stopOpacity={stop.opacity}
             />
@@ -110,7 +110,7 @@ function FadeBand({
 }
 
 const styles = StyleSheet.create({
-  layer: { position: 'absolute', left: 0, right: 0 },
-  top: { top: 0 },
-  bottom: { bottom: 0 }
+  top: { position: 'absolute', left: 0, right: 0, top: 0 },
+  bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  right: { position: 'absolute', top: 0, bottom: 0, right: 0 }
 })

@@ -39,7 +39,7 @@ import { PodQuickThreads, POD_QUICK_HEIGHT } from './PodQuickThreads'
 import type { PodThreadCounts } from '../core/pod-thread-switch'
 import { PodChatMenu } from './PodChatMenu'
 import { POD_CHAT_SEARCH_ROW, PodChatSearchBar } from './PodChatSearchBar'
-import { PodFade, podFadeStops, podHeaderFadeStops } from './PodFade'
+import { PodFade, podFadeStops } from './PodFade'
 import { PodComposer, type PodFailedSend } from './PodComposer'
 import { ChevronDownIcon } from './PodIcons'
 import { PodTimelineView, type PodMessageHandlers } from './PodMessageViews'
@@ -70,8 +70,9 @@ export type PodChatPaneProps = {
   /** What waits on the person outside this chat; the lead pill carries the count. */
   needsElsewhere: number
   threads: readonly PodThread[]
+  chatCount: number
   counts: PodThreadCounts
-  onPickThread: (chatId: string) => void
+  onPickThread: (thread: PodThread) => void
   now: number
   topInset: number
   bottomInset: number
@@ -183,7 +184,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   }
   usePodDismiss(search.open ? closeSearch : null, POD_LAYER.search)
   // What the header (and the search row under it) covers: the solid part of the top fade.
-  const quickShown = props.threads.length > 1 || props.thread?.home === false
+  const quickShown = props.chatCount > 1 || props.thread?.home === false
   const quickBottom = headerBottom + (quickShown ? POD_QUICK_HEIGHT : 0)
   const chromeBottom = quickBottom + (search.open ? SEARCH_BAND : 0)
   // Content under the header and its fade can't be read: a card counts as seen below this line.
@@ -235,10 +236,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
     dockWas.current = dockHeight
   }, [followEnd, dockHeight])
 
-  const topStops = useMemo(
-    () => podHeaderFadeStops(props.topInset, chromeBottom, HEADER_ROW),
-    [props.topInset, chromeBottom]
-  )
+  const topStops = useMemo(() => podFadeStops(chromeBottom, 34), [chromeBottom])
   // The waiting chip has a row of its own in the dock: the canvas stays solid behind it.
   const bottomStops = useMemo(
     () => podFadeStops(chipShown ? dockHeight : dockHeight - 26, DOCK_FADE),
@@ -346,6 +344,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
             compact={compact}
             top={headerBottom}
             threads={props.threads}
+            chatCount={props.chatCount}
             current={props.thread?.chatId ?? null}
             counts={props.counts}
             onPick={props.onPickThread}

@@ -78,22 +78,27 @@ export function podQuickThreads(
     .slice(0, 5)
 }
 
-// The host can acknowledge a new chat before its next chat tree includes it.
 export function podSwitchableThreads(
   threads: readonly PodThread[],
   homeId: string | null,
-  current: string | null
+  picked: PodThread | null,
+  createdIds: readonly string[]
 ): readonly PodThread[] {
-  const home = threads.find((thread) => thread.home)?.chatId ?? homeId
-  const pending = [home, current].filter(
-    (id): id is string => Boolean(id) && !threads.some((thread) => thread.chatId === id)
+  const known =
+    picked && !threads.some((thread) => thread.chatId === picked.chatId)
+      ? [...threads, picked]
+      : threads
+  const home = known.some((thread) => thread.home) ? null : homeId
+  // The host can acknowledge a new chat before its next chat tree includes it.
+  const pending = [...new Set(home ? [home, ...createdIds] : createdIds)].filter(
+    (id) => !known.some((thread) => thread.chatId === id)
   )
   if (!pending.length) {
-    return threads
+    return known
   }
   return [
-    ...threads,
-    ...Array.from(new Set(pending), (chatId) => ({
+    ...known,
+    ...pending.map((chatId) => ({
       chatId,
       itemsChatId: chatId,
       home: chatId === home,

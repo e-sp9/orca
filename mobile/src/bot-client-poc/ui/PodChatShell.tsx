@@ -1,4 +1,3 @@
-import { usePodConversationReload } from './use-pod-conversation-reload'
 // PodChat once a desktop is paired (or the demo host stands in): the talk list, the open chat, the
 // bot's profile over it, the sheets and the toast, all on the facade's reads. Narrow screens show
 // one pane at a time; from POD_TWO_PANE_MIN_WIDTH (an unfolded Fold) the list and the chat sit side
@@ -6,13 +5,13 @@ import { usePodConversationReload } from './use-pod-conversation-reload'
 import { useCallback, useMemo, useState } from 'react'
 import { Keyboard, useWindowDimensions } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
+import type { PodThread } from '../core/pod-chat-model'
 import {
   podDefaultBot,
   podSelectedBot,
   podShowsBotList,
   type PodListFilter
 } from '../core/pod-bot-list'
-import { podSwitchableThreads } from '../core/pod-thread-switch'
 import { podGroupOf } from '../core/pod-bot-groups'
 import type { PodThemeChoice } from '../core/pod-bot-profile'
 import type { PodChatAppProps } from './PodChatApp'
@@ -28,8 +27,10 @@ import { podCopyText } from './pod-clipboard'
 import { isPodOrganizeSheet, type PodOrganizeSheet } from './pod-organize-sheet'
 import { POD_TWO_PANE_MIN_WIDTH, type PodThemeMode } from './pod-theme'
 import { usePodChatActions } from './use-pod-chat-actions'
-import { usePodBots, usePodHost, usePodThreads } from './use-pod-chat-data'
+import { usePodBots, usePodHost } from './use-pod-chat-data'
 import { usePodChatReads } from './use-pod-chat-reads'
+import { usePodChatThreads } from './use-pod-chat-threads'
+import { usePodConversationReload } from './use-pod-conversation-reload'
 import { usePodThreadCreation } from './use-pod-thread-creation'
 import { usePodChatOverlays } from './use-pod-chat-overlays'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
@@ -60,7 +61,6 @@ export function PodChatShell(
   const { pinned, glyphOf } = organize
   const fallbackBot = useMemo(() => podDefaultBot(bots, pinned), [bots, pinned])
   const [requestedBotId, setSelectedBotId] = useState<string | null>(props.initialBotId ?? null)
-  const [chatChoice, setChatChoice] = useState<{ botId: string; chatId: string } | null>(null)
   const [mobileView, setMobileView] = useState<'list' | 'chat'>(props.initialView ?? 'list')
   const [filter, setFilter] = useState<PodListFilter>('all')
   const [query, setQuery] = useState('')
@@ -76,6 +76,18 @@ export function PodChatShell(
 
   const bot = podSelectedBot(bots, requestedBotId, wide ? fallbackBot : null)
   const selectedBotId = bot?.id ?? null
+  const {
+    history,
+    profileChatCount,
+    thread,
+    chatId,
+    itemsChatId,
+    chatCount,
+    resetChoice,
+    pickChoice,
+    addCreated
+  } = usePodChatThreads(facade, bot)
+  const { reload: reloadThreads } = history
   const showSidebar = podShowsBotList(sidebarOpen, bot)
   const showMobileList = mobileView === 'list' || !bot
   const profileShown = bot !== null && profileBotId === bot.id
@@ -84,24 +96,13 @@ export function PodChatShell(
 
   if (!botList.loading && !botList.error && requestedBotId !== selectedBotId) {
     setSelectedBotId(selectedBotId)
-    setChatChoice(null)
+    resetChoice()
     setProfileBotId(null)
     setMenu(null)
     setMobileView('list')
   }
 
-  const { threads, reload: reloadThreads } = usePodThreads(facade, selectedBotId)
-  const homeThread = threads.find((thread) => thread.home) ?? null
-  const chatId =
-    (chatChoice && chatChoice.botId === selectedBotId ? chatChoice.chatId : null) ??
-    homeThread?.chatId ??
-    bot?.homeChatId ??
-    null
-  const switchable = podSwitchableThreads(threads, bot?.homeChatId ?? null, chatId)
-  const thread = switchable.find((each) => each.chatId === chatId) ?? null
-  const itemsChatId = threads.find((each) => each.chatId === chatId)?.itemsChatId ?? null
   const scope = JSON.stringify([selectedBotId, chatId])
-  const chatSearchOpen = chatSearchScope === scope && (wide || !showMobileList)
   const screen = JSON.stringify([
     scope,
     wide,
@@ -110,7 +111,7 @@ export function PodChatShell(
     profileBotId,
     sheet?.kind,
     searchOpen,
-    chatSearchOpen
+    chatSearchScope === scope && (wide || !showMobileList)
   ])
   const reads = usePodChatReads({
     facade,
@@ -165,7 +166,7 @@ export function PodChatShell(
       setChatSearchScope(null)
     }
     setSelectedBotId(botId)
-    setChatChoice(null)
+    resetChoice()
     setMobileView('chat')
   }
 
@@ -179,17 +180,22 @@ export function PodChatShell(
     onCreated: (botId, created) => {
       reloadBots()
       selectBot(botId)
-      setChatChoice({ botId, chatId: created })
+      addCreated(botId, created)
       setSheet(null)
     }
   })
 
-  const openThreads = (origin: PodFocusTarget) => {
-    prepareSheet(origin)
-    if (bot) {
-      setSheet({ kind: 'threads', botId: bot.id })
+  const showThreads = (botId: string, origin?: PodFocusTarget) => {
+    if (origin !== undefined) {
+      prepareSheet(origin)
     }
+    if (botId === selectedBotId) {
+      reloadThreads()
+      reads.reloadNeedsByChat()
+    }
+    setSheet({ kind: 'threads', botId })
   }
+  const openThreads = (origin: PodFocusTarget) => bot && showThreads(bot.id, origin)
   const refresh = () => {
     botList.retry()
     reloadThreads()
@@ -208,6 +214,7 @@ export function PodChatShell(
     setSheet(null)
     openProfile(botId, overlays.sheetOrigin.current)
   }
+
   const setTheme = (choice: PodThemeChoice) => props.onMode(choice === 'system' ? null : choice)
 
   const list = (
@@ -249,9 +256,9 @@ export function PodChatShell(
 
   const sheetBot =
     sheet?.kind === 'threads' ? (bots.find((each) => each.id === sheet.botId) ?? null) : bot
-  const pickThread = (botId: string, picked: string) => {
+  const pickThread = (botId: string, picked: PodThread) => {
     selectBot(botId)
-    setChatChoice({ botId, chatId: picked })
+    pickChoice(botId, picked)
     setSheet(null)
   }
   const paneInsets = {
@@ -270,7 +277,8 @@ export function PodChatShell(
       error={reads.transcriptError}
       sidebar={wide ? { open: showSidebar, onToggle: () => setSidebarOpen((open) => !open) } : null}
       needsElsewhere={reads.needsElsewhere}
-      threads={switchable}
+      threads={history.threads}
+      chatCount={chatCount}
       counts={reads.counts}
       onPickThread={(picked) => bot && pickThread(bot.id, picked)}
       now={now}
@@ -332,7 +340,7 @@ export function PodChatShell(
               glyph: glyphOf(bot),
               pinned: organize.pinnedIds.includes(bot.id),
               groupName: podGroupOf(organize.groups, bot.id)?.name ?? null,
-              chatCount: threads.length > 0 ? threads.length : null,
+              chatCount: profileChatCount,
               host,
               mode: props.mode,
               followingSystem: props.followingSystem,
@@ -386,13 +394,16 @@ export function PodChatShell(
             origin={overlays.sheetOrigin.current}
             onSheet={setSheet}
             onNewThread={(botId) => void newThread(botId)}
-            onOpenThreads={(botId) => setSheet({ kind: 'threads', botId })}
+            onOpenThreads={showThreads}
             onOpenProfile={openBotProfile}
           />
         ) : (
           <PodChatSheets
             {...{ sheet, facade, host, now, creatingThread }}
             bot={sheetBot}
+            sharedThreads={
+              sheetBot?.id === selectedBotId ? { ...history, counts: reads.counts } : undefined
+            }
             chatId={sheetBot?.id === selectedBotId && (wide || !showMobileList) ? chatId : null}
             mode={props.mode}
             followingSystem={props.followingSystem}
@@ -403,10 +414,7 @@ export function PodChatShell(
             onPickThread={(picked) => sheetBot && pickThread(sheetBot.id, picked)}
             onNewThread={() => void newThread(sheetBot?.id)}
             onTheme={setTheme}
-            onRefresh={() => {
-              refresh()
-              setSheet(null)
-            }}
+            onRefresh={refresh}
             onRepair={props.onPairScan}
           />
         )
