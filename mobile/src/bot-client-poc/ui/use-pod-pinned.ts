@@ -3,24 +3,36 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { togglePodPin } from '../core/pod-bot-list'
 import {
   createPodPinnedStore,
+  parsePodPinned,
   POD_PINNED_DEMO_STORAGE_KEY,
   podHostPinnedKey,
   type PodPinnedStore
 } from '../core/pod-pinned-store'
 
-export function podAsyncPinnedStore(hostId: string): PodPinnedStore {
-  return createPodPinnedStore(AsyncStorage, podHostPinnedKey(hostId))
+function asyncPinnedStore(key: string): PodPinnedStore {
+  return {
+    ...createPodPinnedStore(AsyncStorage, key),
+    // A read failure must not look like an empty store that is safe to overwrite.
+    load: async () => parsePodPinned(await AsyncStorage.getItem(key))
+  }
 }
 
-export const podDemoPinnedStore = createPodPinnedStore(AsyncStorage, POD_PINNED_DEMO_STORAGE_KEY)
+export function podAsyncPinnedStore(hostId: string): PodPinnedStore {
+  return asyncPinnedStore(podHostPinnedKey(hostId))
+}
+
+export const podDemoPinnedStore = asyncPinnedStore(POD_PINNED_DEMO_STORAGE_KEY)
 const EMPTY_PINS: readonly string[] = []
+
+type PinOperation = { botId: string; pinned: boolean }
+type PinLoad = { status: 'pending'; operations: PinOperation[] } | { status: 'loaded' | 'failed' }
+type Pins = { store: PodPinnedStore; ids: readonly string[] }
 
 export function usePodPinned(
   store: PodPinnedStore,
   initial: readonly string[] = EMPTY_PINS
 ): { pinnedIds: readonly string[]; toggle: (botId: string) => void } {
-  type Pins = { store: PodPinnedStore; ids: readonly string[]; touched: boolean }
-  const active = useRef<Pins | null>(null)
+  const active = useRef<(Pins & { load: PinLoad }) | null>(null)
   const initialIds = useRef(initial)
   const [pins, setPins] = useState<Pins | null>(null)
 
@@ -29,15 +41,33 @@ export function usePodPinned(
   }, [initial])
 
   useLayoutEffect(() => {
-    const scope: Pins = { store, ids: initialIds.current, touched: false }
+    const defaults = initialIds.current
+    const operations: PinOperation[] = []
+    const scope: Pins & { load: PinLoad } = {
+      store,
+      ids: defaults,
+      load: { status: 'pending', operations }
+    }
     active.current = scope
-    setPins({ ...scope })
-    void store.load().then((saved) => {
-      if (active.current === scope && saved !== null && !scope.touched) {
-        scope.ids = saved
-        setPins({ ...scope })
+    setPins({ store, ids: defaults })
+    void store.load().then(
+      (saved) => {
+        scope.load = { status: 'loaded' }
+        scope.ids = operations.reduce<readonly string[]>((ids, { botId, pinned }) => {
+          return ids.includes(botId) === pinned ? ids : togglePodPin(ids, botId)
+        }, saved ?? defaults)
+        if (active.current === scope) {
+          setPins({ store, ids: scope.ids })
+        }
+        // Pending edits still belong to this store after a host switch.
+        if (operations.length > 0) {
+          void store.save(scope.ids)
+        }
+      },
+      () => {
+        scope.load = { status: 'failed' }
       }
-    })
+    )
     return () => {
       active.current = null
     }
@@ -49,10 +79,13 @@ export function usePodPinned(
       if (scope?.store !== store) {
         return
       }
-      scope.touched = true
       scope.ids = togglePodPin(scope.ids, botId)
-      setPins({ ...scope })
-      void store.save(scope.ids)
+      setPins({ store, ids: scope.ids })
+      if (scope.load.status === 'pending') {
+        scope.load.operations.push({ botId, pinned: scope.ids.includes(botId) })
+      } else if (scope.load.status === 'loaded') {
+        void store.save(scope.ids)
+      }
     },
     [store]
   )
