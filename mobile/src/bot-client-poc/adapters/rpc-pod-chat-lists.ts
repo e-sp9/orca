@@ -36,7 +36,9 @@ export function podBotFromListing(
   }
 }
 
-export function podThreadFromChat(chat: BotChatTreeChat, seenPreview?: string | null): PodThread {
+export type SeenPodPreview = { text: string | null; lastActiveAt: number }
+
+export function podThreadFromChat(chat: BotChatTreeChat, seenPreview?: SeenPodPreview): PodThread {
   return {
     chatId: chat.liveSessionId ?? chat.chatId,
     itemsChatId: chat.chatId,
@@ -46,7 +48,10 @@ export function podThreadFromChat(chat: BotChatTreeChat, seenPreview?: string | 
     lastActiveAt: chat.lastActiveAt,
     // The host's line is the chat's last words as its agent read them: never Orca's own or the
     // bot's quiet marker.
-    preview: seenPreview === undefined ? podShownPreview(chat.preview) : seenPreview,
+    preview:
+      seenPreview && seenPreview.lastActiveAt >= chat.lastActiveAt
+        ? seenPreview.text
+        : podShownPreview(chat.preview),
     closed: chat.closed
   }
 }
@@ -63,7 +68,7 @@ export function createRpcPodChatLists(
   client: RpcClient,
   /** The waits before a read interrupted by a connection switch goes again (tests pass zeros). */
   delaysMs?: readonly number[],
-  seenPreviews?: ReadonlyMap<string, string | null>
+  seenPreviews?: ReadonlyMap<string, SeenPodPreview>
 ): {
   listBots: (signal?: AbortSignal) => Promise<PodBot[]>
   listThreads: (botId: string, signal?: AbortSignal) => Promise<PodThread[]>

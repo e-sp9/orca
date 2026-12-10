@@ -38,7 +38,7 @@ const FENCE_OPEN = /^<{3,}$/
 
 /** The same shapes on a list's one-line preview, where the host has joined the lines. */
 const ORCA_PREVIEW =
-  /^(?:─{4} From: .*? \([a-z_]+\) ─{4}(?: |$)|\[Orca: |\[Orca rules update: |\[Orca event: |\[Orca agent "|\[Your (?:SOUL\.md was updated|MEMORY\.md changed|memory\/ topic files changed)|\[Agent mail\. |You have \d+ (?:new )?orchestration messages? \(|--- Orchestration Messages \(\d+\) ---)/
+  /^(?:─{4} From: .*? \([a-z_]+\) ─{4}(?: |$)|\[Orca: |\[Orca rules update: |\[Orca event: |\[Orca agent "|\[Your (?:SOUL\.md was updated|MEMORY\.md changed|memory\/ topic files changed)|\[Agent mail\. |You have \d+ (?:new )?orchestration messages?(?: \(|\.)|--- Orchestration Messages \(\d+\) ---)/
 const JAPANESE_QUIET_END = /([。！？])[ \t]+(\S+)$/u
 
 /** The line after a fenced run that opens at `open`; the end of the text when it never closes. */
@@ -69,7 +69,12 @@ function nextOrcaBlock(lines: readonly string[], from: number): number {
   let index = skipBlank(lines, from)
   while (index < lines.length) {
     const line = lines[index] ?? ''
-    if (ORCA_LINE.test(line) || MAIL_HEADER.test(line)) {
+    if (
+      ORCA_LINE.test(line) ||
+      MAIL_HEADER.test(line) ||
+      MAIL_WRAPPER.test(line) ||
+      MAIL_POINTER.test(line)
+    ) {
       return index
     }
     index = skipBlank(lines, afterParagraph(lines, index))
@@ -101,7 +106,7 @@ function afterRulesText(lines: readonly string[], from: number): number {
 /**
  * The line after the block Orca wrote at `at` (a mail or one of its notes), or `at` itself when the
  * line is not Orca's. A note reaches to the end of its paragraph, with the rows or fenced data
- * under it; one whose text follows unmarked (a rules update, a changed SOUL.md) reaches to the next
+ * under it; a rules update whose text follows unmarked reaches to the next
  * line Orca wrote, since a person's words are always the last part of what Orca sends.
  */
 function afterOrcaBlock(lines: readonly string[], at: number): number {
@@ -150,6 +155,29 @@ function afterOrcaBlock(lines: readonly string[], at: number): number {
   return afterRulesText(lines, end)
 }
 
+/** Remove legacy SOUL text up to the next known notice, carrying an open update across blocks. */
+function stripSoulUpdates(lines: string[], insideSoul: boolean): boolean {
+  let start = insideSoul ? 0 : lines.findIndex((line) => SOUL_UPDATE.test(line))
+  while (start !== -1) {
+    let end = nextOrcaBlock(lines, insideSoul ? start : afterParagraph(lines, start))
+    if (end === -1) {
+      lines.length = start
+      return true
+    }
+    while (!SOUL_UPDATE.test(lines[end] ?? '')) {
+      const next = afterOrcaBlock(lines, end)
+      if (next === end) {
+        break
+      }
+      end = skipBlank(lines, next)
+    }
+    lines.splice(start, end - start)
+    insideSoul = false
+    start = lines.findIndex((line) => SOUL_UPDATE.test(line))
+  }
+  return false
+}
+
 /**
  * A person's words out of text that may carry what Orca wrote around them: the blocks Orca put
  * ahead (its notes, a mail) and the notes it put after are dropped, and what is left is theirs.
@@ -157,12 +185,13 @@ function afterOrcaBlock(lines: readonly string[], at: number): number {
  * all; '' means nothing in it was a person's.
  */
 export function podPersonWords(text: string): string {
+  return readPersonWords(text, false).text
+}
+
+function readPersonWords(text: string, insideSoul: boolean) {
   const lines = text.split(/\r?\n/)
-  // Legacy SOUL text has no closing delimiter. Everything from the heading may be instructions.
-  const soul = lines.findIndex((line) => SOUL_UPDATE.test(line))
-  if (soul !== -1) {
-    lines.length = soul
-  }
+  const originalLength = lines.length
+  const soulContinues = stripSoulUpdates(lines, insideSoul)
   let start = skipBlank(lines, 0)
   for (;;) {
     const next = afterOrcaBlock(lines, start)
@@ -190,10 +219,10 @@ export function podPersonWords(text: string): string {
     }
     end = open
   }
-  if (soul === -1 && start === 0 && end === lines.length) {
-    return text
+  return {
+    text: start === 0 && end === originalLength ? text : lines.slice(start, end).join('\n'),
+    soulContinues
   }
-  return lines.slice(start, end).join('\n')
 }
 
 function typedByPerson(body: AgentJournalMessageItem): boolean {
@@ -239,18 +268,21 @@ export function podPersonBlocks(
   if (isKnownHarnessInjectedUserTurnText(words)) {
     return NOTHING
   }
-  let afterSoul = false
+  let insideSoul = false
   return body.blocks.map((block) => {
     if (block.type !== 'text') {
       return block
     }
     // A message Orca delivered from Slack, GitHub or Linear shows as its asker's words alone.
     const asked = body.origin === 'connector' ? connectorMessageShownText(block.text) : null
-    if (asked === null && (afterSoul || body.typedBy?.by === 'agent')) {
+    if (asked !== null) {
+      return !asked.trim() ? null : asked === block.text ? block : { ...block, text: asked }
+    }
+    if (body.typedBy?.by === 'agent') {
       return null
     }
-    const text = asked ?? podPersonWords(block.text)
-    afterSoul ||= asked === null && SOUL_UPDATE.test(block.text)
+    const { text, soulContinues } = readPersonWords(block.text, insideSoul)
+    insideSoul = soulContinues
     return !text.trim() ? null : text === block.text ? block : { ...block, text }
   })
 }

@@ -56,8 +56,10 @@ function png(size: number, width = 1080, height = 1920): string {
     height & 255
   )(size)
 }
-const jpeg = bytes(0xff, 0xd8, 0xff, 0xc0, 0, 7, 8, 0x0b, 0xb8, 0x0f, 0xa0)
-const heic = bytes(0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70)
+const jpegHeader = (width: number, height: number) =>
+  bytes(0xff, 0xd8, 0xff, 0xc0, 0, 7, 8, height >> 8, height & 255, width >> 8, width & 255)
+const jpeg = jpegHeader(4000, 3000)
+const tiff = bytes(0x49, 0x49, 0x2a, 0x00)
 
 type Draw = { source: LongImageTile; size: ClipboardImageDimensions; quality: number }
 
@@ -96,7 +98,7 @@ describe('podImageFormat', () => {
     expect(podImageFormat(Buffer.from('RIFF0000WEBPVP8 ').toString('base64'))?.extension).toBe(
       'webp'
     )
-    expect(podImageFormat(heic(64))).toBeNull()
+    expect(podImageFormat(tiff(64))).toBeNull()
     expect(podImageFormat('')).toBeNull()
   })
 })
@@ -184,12 +186,12 @@ describe('podFitImage', () => {
     expect(fake.released()).toBe(1)
   })
 
-  it('rejects unsupported, oversized and huge-pixel input before it reaches the decoder', async () => {
+  it('rejects unsupported input and JPEGs over either limit before decoding', async () => {
     const fake = fakeCanvas(null)
     for (const [base64, words] of [
-      [heic(2000), 'PNG・JPEG・GIF・WebP'],
-      ['A'.repeat(CLIPBOARD_IMAGE_MAX_BASE64_CHARS + 4), '1 枚 18 MB'],
-      [png(2000, 8000, 8000), '画素数']
+      [tiff(2000), 'PNG・JPEG・GIF・WebP'],
+      [jpeg((CLIPBOARD_IMAGE_MAX_BASE64_CHARS / 4) * 3 + 3), '1 枚 18 MB'],
+      [jpegHeader(8000, 8000)(2000), '画素数']
     ] as const) {
       const failure = await podFitImage({ base64 }, fake.canvas).catch((error: unknown) => error)
       expect(podImageFailureText(failure)).toContain(words)

@@ -165,7 +165,7 @@ describe('podPersonWords', () => {
   it('keeps the text before an unbounded SOUL update and hides its body', () => {
     const words = '今日の予定を教えて'
     expect(podPersonWords(`${SOUL_UPDATE}\n\n${words}`)).toBe('')
-    expect(podPersonWords(`${words}\n\n${SOUL_UPDATE}\n\n${LIVE_WORK}`)).toBe(words)
+    expect(podPersonWords(`${words}\n\n${SOUL_UPDATE}`)).toBe(words)
     expect(
       shownText(
         user('', {
@@ -178,6 +178,26 @@ describe('podPersonWords', () => {
       )
     ).toEqual([words])
   })
+
+  it.each([MEMORY_WHOLE, LIVE_WORK, HANDOFF_MAIL])(
+    'keeps the words after a notice that bounds a legacy SOUL update',
+    (notice) => {
+      const words = '今日の予定を教えて'
+      expect(shownText(user(`${SOUL_UPDATE}\n\n${notice}\n\n${words}`))).toEqual([words])
+      expect(
+        shownText(
+          user('', {
+            blocks: [
+              { type: 'text', text: SOUL_UPDATE },
+              { type: 'text', text: 'Additional standing instructions' },
+              { type: 'text', text: notice },
+              { type: 'text', text: words }
+            ]
+          })
+        )
+      ).toEqual([words])
+    }
+  )
 
   it('stays inside legacy mail across body rules and leaves the paragraph after the wrapper', () => {
     const body = mail('worker', 'status', '進捗', 'One', RULE, '---', 'Two')
@@ -371,6 +391,7 @@ describe('podShownPreview', () => {
       '[Your MEMORY.md changed outside this chat since you last saw it.] + メモ',
       '[Agent mail. Answer the sender only if it asks you something.]',
       'You have 1 orchestration message (msg_1). Run `orca orchestration check`.',
+      'You have 2 orchestration messages. Run `orca orchestration check`.',
       '<task-notification>done</task-notification>'
     ]) {
       expect(podShownPreview(line)).toBeNull()

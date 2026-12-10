@@ -61,6 +61,59 @@ describe('host link', () => {
 })
 
 describe('createRpcPodChat', () => {
+  it('uses the host’s newer reply after closing a transcript', async () => {
+    let home = chat('home', { liveSessionId: 'live-home', preview: 'NO_REPLY' })
+    const { client, streams } = fakeClient({
+      'bots.list': () => ({
+        bots: [bot('b1', 'Notes', 'live-home')],
+        botsEnabled: true,
+        hideBotCreatedWorkspaces: false,
+        needsYou: {}
+      }),
+      'bots.chatTree': () => ({ chats: [home], workspaceChats: {} }),
+      'agentSession.hold': () => mutationOk,
+      'agentSession.release': () => mutationOk
+    })
+    const pod = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+    const close = pod.openTranscript(
+      'live-home',
+      () => {},
+      () => {}
+    )
+    await flush()
+    streams[0]?.({
+      type: 'snapshot',
+      sessionId: 'live-home',
+      fence: 5,
+      page: {
+        items: [
+          {
+            itemId: 'reply',
+            sequence: 1,
+            revision: 1,
+            observedAt: 100,
+            body: {
+              kind: 'message',
+              role: 'assistant',
+              blocks: [{ type: 'text', text: '前の返信です' }]
+            }
+          }
+        ],
+        removedItemIds: []
+      }
+    })
+    close()
+    expect(await pod.listThreads('b1')).toMatchObject([{ preview: '前の返信です' }])
+
+    home = chat('home', {
+      liveSessionId: 'live-home',
+      preview: '新しい返信です',
+      lastActiveAt: 101
+    })
+    expect(await pod.listThreads('b1')).toMatchObject([{ preview: '新しい返信です' }])
+    expect(await pod.listBots()).toMatchObject([{ preview: '新しい返信です' }])
+  })
+
   it('lists bots from bots.list with Needs you counts and Home Chat previews from bots.chatTree', async () => {
     const { client, calls } = fakeClient({
       'bots.list': () => ({

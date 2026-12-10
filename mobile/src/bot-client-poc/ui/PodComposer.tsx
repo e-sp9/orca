@@ -16,7 +16,7 @@ import {
   TextInput,
   View
 } from 'react-native'
-import type { PodImageDraft } from '../core/pod-chat-model'
+import type { PodImageDraft, PodPickerState } from '../core/pod-chat-model'
 import type { PodDraft } from '../core/pod-outbox'
 import { ArrowUpIcon, CloseIcon, PlusIcon } from './PodIcons'
 import {
@@ -60,8 +60,7 @@ export function PodComposer(props: {
   draftText: string
   draftImages: readonly PodImageDraft[]
   sending: boolean
-  /** Picked pictures are still being read: the ＋ waits. */
-  attaching?: boolean
+  picker: PodPickerState
   onDraftText: (text: string) => void
   onRemoveImage: (id: string) => void
   onSend: () => void
@@ -74,9 +73,11 @@ export function PodComposer(props: {
   const styles = useMemo(() => createStyles(theme), [theme])
   const [inputHeight, setInputHeight] = useState(INPUT_LINE)
   const [focused, setFocused] = useState(false)
+  const attaching = props.picker === 'attaching'
+  const pickerBusy = props.picker !== 'idle'
   const canSend =
     !props.sending &&
-    !props.attaching &&
+    !attaching &&
     props.failed?.status !== 'unknown' &&
     (props.draftText.trim().length > 0 || props.draftImages.length > 0)
 
@@ -90,12 +91,7 @@ export function PodComposer(props: {
   return (
     <View style={styles.column}>
       {props.failed ? (
-        <FailedBar
-          failed={props.failed}
-          styles={styles}
-          theme={theme}
-          attaching={props.attaching === true}
-        />
+        <FailedBar failed={props.failed} styles={styles} theme={theme} attaching={attaching} />
       ) : null}
       <View style={[styles.pill, podFloatShadow(theme), focused && styles.focused]}>
         {props.draftImages.length > 0 ? (
@@ -130,18 +126,18 @@ export function PodComposer(props: {
           <Pressable
             testID="pod-attach"
             accessibilityRole="button"
-            accessibilityLabel={props.attaching ? '画像を読み込み中' : 'スクショ・写真を添付'}
+            accessibilityLabel={pickerBusy ? '画像を読み込み中' : 'スクショ・写真を添付'}
             accessibilityState={{
-              disabled: props.attaching === true,
-              busy: props.attaching === true
+              disabled: pickerBusy,
+              busy: pickerBusy
             }}
-            disabled={props.attaching === true}
+            disabled={pickerBusy}
             hitSlop={6}
             onPress={props.onAttach}
             style={({ pressed }) => [
               styles.round,
               styles.attach,
-              (pressed || props.attaching === true) && styles.pressed
+              (pressed || pickerBusy) && styles.pressed
             ]}
           >
             <PlusIcon color={theme.ink} size={19} />

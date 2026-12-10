@@ -13,6 +13,7 @@ import {
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type {
   PodPickedImages,
+  PodPickerState,
   PodPromptMessage,
   PodPromptPick,
   PodWriteOutcome
@@ -48,7 +49,7 @@ import {
 } from '../core/pod-outbox'
 
 const EMPTY_ANSWERS: PodLocalAnswers = new Map()
-let pickerBusy = false
+let pickerScope: string | null = null
 const pickerListeners = new Set<() => void>()
 
 function subscribePicker(listener: () => void): () => void {
@@ -56,12 +57,12 @@ function subscribePicker(listener: () => void): () => void {
   return () => pickerListeners.delete(listener)
 }
 
-function setPickerBusy(busy: boolean): void {
-  pickerBusy = busy
+function setPickerScope(scope: string | null): void {
+  pickerScope = scope
   pickerListeners.forEach((listener) => listener())
 }
 
-const readPickerBusy = () => pickerBusy
+const readPickerScope = () => pickerScope
 
 export function usePodChatActions(args: {
   facade: PodChatFacade
@@ -81,7 +82,9 @@ export function usePodChatActions(args: {
   const composes = useRef<Readonly<Record<string, PodCompose>>>({})
   const answersRef = useRef(new Map<string, PodLocalAnswers>())
   const active = useRef<typeof args | null>(null)
-  const attaching = useSyncExternalStore(subscribePicker, readPickerBusy, readPickerBusy)
+  const pickingScope = useSyncExternalStore(subscribePicker, readPickerScope, readPickerScope)
+  const picker: PodPickerState =
+    pickingScope === null ? 'idle' : pickingScope === scope ? 'attaching' : 'other-chat'
   const [, repaint] = useState(0)
   const answers = answersRef.current.get(scope) ?? EMPTY_ANSWERS
 
@@ -117,7 +120,7 @@ export function usePodChatActions(args: {
   }
 
   const send = async (from: 'draft' | 'failed' = 'draft') => {
-    if (!chatId || pickerBusy) {
+    if (!chatId || pickerScope === scope) {
       return
     }
     const current = composes.current[scope] ?? POD_EMPTY_COMPOSE
@@ -236,7 +239,7 @@ export function usePodChatActions(args: {
       args.onNoPicker()
       return
     }
-    if (!chatId || pickerBusy) {
+    if (!chatId || pickerScope !== null) {
       return
     }
     const room = () =>
@@ -245,7 +248,7 @@ export function usePodChatActions(args: {
       showToast(podImageFailureText(new PodImageCountError()))
       return
     }
-    setPickerBusy(true)
+    setPickerScope(scope)
     try {
       const picked = await args.pickImages(room())
       const draft = (composes.current[scope] ?? POD_EMPTY_COMPOSE).draft
@@ -270,7 +273,7 @@ export function usePodChatActions(args: {
     } catch (failure) {
       showToast(podImageFailureText(failure))
     } finally {
-      setPickerBusy(false)
+      setPickerScope(null)
     }
   }
 
@@ -279,7 +282,7 @@ export function usePodChatActions(args: {
     /** The failed message waiting beside a newer draft, if any. */
     failed: compose.outbox?.status === 'sending' ? null : compose.outbox,
     sending: compose.outbox?.status === 'sending',
-    attaching,
+    picker,
     answers,
     send: () => send('draft'),
     retryFailed: () => send('failed'),

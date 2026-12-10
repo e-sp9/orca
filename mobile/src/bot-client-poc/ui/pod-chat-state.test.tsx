@@ -595,7 +595,7 @@ const picture = (id: string): PodImageDraft => ({
   previewUri: null
 })
 
-it('adds picked pictures to the draft, shows that it is reading them, and sends them', async () => {
+it('blocks sending only in the chat picking images and returns the images to that chat', async () => {
   const picking = deferred<PodPickedImages>()
   const rooms: number[] = []
   const uploaded: string[] = []
@@ -624,19 +624,22 @@ it('adds picked pictures to the draft, shows that it is reading them, and sends 
   act(() => {
     attached = mounted.current.actions.attach()
   })
-  expect(mounted.current.actions.attaching).toBe(true)
+  expect(mounted.current.actions.picker).toBe('attaching')
   act(() => mounted.current.actions.setDraftText('写真を確認して'))
   await act(async () => mounted.current.actions.send())
   expect(sent).toEqual([])
   await mounted.select('budget', 'budget:home')
-  expect(mounted.current.actions.attaching).toBe(true)
+  expect(mounted.current.actions.picker).toBe('other-chat')
   await act(async () => mounted.current.actions.attach())
   expect(rooms).toEqual([POD_IMAGE_MAX_COUNT])
+  act(() => mounted.current.actions.setDraftText('予算を確認して'))
+  await act(async () => mounted.current.actions.send())
+  expect(sent).toEqual([{ text: '予算を確認して', imagePaths: [] }])
   await act(async () => {
     picking.resolve({ images: [picture('p1'), picture('p2')] })
     await attached
   })
-  expect(mounted.current.actions.attaching).toBe(false)
+  expect(mounted.current.actions.picker).toBe('idle')
   expect(mounted.current.actions.draft.images).toEqual([])
   await mounted.select('notes', 'notes:home')
   expect(mounted.current.actions.draft.images.map((image) => image.id)).toEqual(['p1', 'p2'])
@@ -644,6 +647,7 @@ it('adds picked pictures to the draft, shows that it is reading them, and sends 
   await act(async () => mounted.current.actions.send())
   expect(uploaded).toEqual(['image.png', 'image.png'])
   expect(sent).toEqual([
+    { text: '予算を確認して', imagePaths: [] },
     { text: '写真を確認して', imagePaths: ['/host/image.png', '/host/image.png'] }
   ])
   expect(mounted.current.actions.draft.images).toEqual([])
@@ -675,7 +679,7 @@ it('says why in words when the picker itself fails, and stops reading', async ()
   await mounted.select('notes', 'notes:home')
   await act(async () => mounted.current.actions.attach())
   expect(toasts).toEqual(["画像を読み込めませんでした（Property 'Image' doesn't exist）"])
-  expect(mounted.current.actions.attaching).toBe(false)
+  expect(mounted.current.actions.picker).toBe('idle')
   expect(mounted.current.actions.draft.images).toEqual([])
 })
 

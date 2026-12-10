@@ -181,9 +181,8 @@ function textAndVisuals(
 ): PodMessage[] {
   const out: PodMessage[] = []
   const kept: string[] = []
-  const lines = text.split('\n')
   let visualIndex = 0
-  for (const line of lines) {
+  for (const line of text.split('\n')) {
     const visual = role === 'assistant' ? parseNativeChatVisualDirectiveLine(line) : null
     if (visual) {
       out.push({
@@ -260,12 +259,11 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
             const drawn = textAndVisuals(item, role, blockIndex, block.text)
             if (runningTurn && role === 'assistant' && drawn[0]?.kind === 'text') {
               const scope = item.turnScope
+              const legacy = !scope || scope.kind === 'unknown'
               if (scope?.kind === 'turn' && scope.turnItemId === runningTurn.itemId) {
                 writing = rows.length
-              } else if (!scope || scope.kind === 'unknown') {
-                if (item.sequence >= runningTurn.sequence) {
-                  legacyWriting = rows.length
-                }
+              } else if (legacy && item.sequence >= runningTurn.sequence) {
+                legacyWriting = rows.length
               }
             }
             rows.push(...drawn)
@@ -299,7 +297,12 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
     }
     const streaming = index === streamingAt
     const words = podBotWords(row.text, streaming)
-    return words === null ? [] : [{ ...row, text: words, streaming }]
+    if (words === null) {
+      return []
+    }
+    return [
+      words === row.text && row.streaming === streaming ? row : { ...row, text: words, streaming }
+    ]
   })
   return { messages, replying: runningTurn !== null }
 }

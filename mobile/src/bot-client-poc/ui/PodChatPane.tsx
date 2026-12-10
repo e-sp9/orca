@@ -21,6 +21,7 @@ import type {
   PodBot,
   PodGlyph,
   PodImageDraft,
+  PodPickerState,
   PodThread,
   PodTranscript
 } from '../core/pod-chat-model'
@@ -74,7 +75,7 @@ export type PodChatPaneProps = {
   draftImages: readonly PodImageDraft[]
   sending: boolean
   /** Picked pictures are still being read for the draft. */
-  attaching: boolean
+  picker: PodPickerState
   /** A message that failed while a newer draft was being written. */
   failed: PodFailedSend | null
   /** Running on the in-memory host: the header carries the DEMO tag. */
@@ -372,7 +373,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               draftText={props.draftText}
               draftImages={props.draftImages}
               sending={props.sending}
-              attaching={props.attaching}
+              picker={props.picker}
               failed={props.failed}
               onFocus={() => {
                 composerFocused.current = true

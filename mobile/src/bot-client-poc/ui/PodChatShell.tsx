@@ -299,7 +299,7 @@ export function PodChatShell(
       draftText={actions.draft.text}
       draftImages={actions.draft.images}
       sending={actions.sending}
-      attaching={actions.attaching}
+      picker={actions.picker}
       failed={
         actions.failed && {
           status: actions.failed.status,

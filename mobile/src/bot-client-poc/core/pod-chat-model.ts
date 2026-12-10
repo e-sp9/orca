@@ -209,6 +209,7 @@ export type PodImageDraft = {
 
 /** What a visit to the photo picker brought back: the pictures read, and why the rest failed. */
 export type PodPickedImages = { images: PodImageDraft[]; failure?: string }
+export type PodPickerState = 'idle' | 'attaching' | 'other-chat'
 
 /** What the person picked on a prompt card. */
 export type PodPromptPick = {

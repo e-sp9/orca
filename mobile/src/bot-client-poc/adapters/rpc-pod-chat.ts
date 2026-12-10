@@ -33,7 +33,7 @@ import {
   readPodItemAsks,
   readPodNeedsYouByChat
 } from './rpc-pod-chat-items'
-import { createRpcPodChatLists } from './rpc-pod-chat-lists'
+import { createRpcPodChatLists, type SeenPodPreview } from './rpc-pod-chat-lists'
 import {
   emptyPodTranscriptState,
   isPodTranscriptSnapshot,
@@ -93,7 +93,7 @@ export function createRpcPodChat(deps: {
   // The latest state of each open chat: writes need its runtime fence.
   const open = new Map<string, PodTranscriptState>()
   const delaysMs = deps.retryDelaysMs
-  const seenPreviews = new Map<string, string | null>()
+  const seenPreviews = new Map<string, SeenPodPreview>()
   const lists = createRpcPodChatLists(client, delaysMs, seenPreviews)
 
   return {
@@ -143,11 +143,19 @@ export function createRpcPodChat(deps: {
             transcript.messages.findLast(
               (row) => row.kind === 'text' && row.role === 'assistant'
             ) ?? transcript.messages.findLast((row) => row.kind === 'text')
+          let lastActiveAt = 0
+          // Compare host timestamps from the same transcript as the preview, including turn settlement.
+          for (const item of state.items.values()) {
+            lastActiveAt = Math.max(lastActiveAt, item.observedAt)
+            if (item.body.kind === 'turn') {
+              lastActiveAt = Math.max(lastActiveAt, item.body.completedAt ?? 0)
+            }
+          }
           seenPreviews.delete(chatId)
-          seenPreviews.set(
-            chatId,
-            lastWords?.kind === 'text' ? botChatPreviewText(lastWords.text) || null : null
-          )
+          seenPreviews.set(chatId, {
+            text: lastWords?.kind === 'text' ? botChatPreviewText(lastWords.text) || null : null,
+            lastActiveAt
+          })
           if (seenPreviews.size > 64) {
             const oldest = seenPreviews.keys().next()
             if (!oldest.done) {
