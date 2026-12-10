@@ -60,6 +60,8 @@ export function PodComposer(props: {
   draftText: string
   draftImages: readonly PodImageDraft[]
   sending: boolean
+  /** Picked pictures are still being read: the ＋ waits. */
+  attaching?: boolean
   onDraftText: (text: string) => void
   onRemoveImage: (id: string) => void
   onSend: () => void
@@ -120,10 +122,19 @@ export function PodComposer(props: {
           <Pressable
             testID="pod-attach"
             accessibilityRole="button"
-            accessibilityLabel="スクショ・写真を添付"
+            accessibilityLabel={props.attaching ? '画像を読み込み中' : 'スクショ・写真を添付'}
+            accessibilityState={{
+              disabled: props.attaching === true,
+              busy: props.attaching === true
+            }}
+            disabled={props.attaching === true}
             hitSlop={6}
             onPress={props.onAttach}
-            style={({ pressed }) => [styles.round, styles.attach, pressed && styles.pressed]}
+            style={({ pressed }) => [
+              styles.round,
+              styles.attach,
+              (pressed || props.attaching === true) && styles.pressed
+            ]}
           >
             <PlusIcon color={theme.ink} size={19} />
           </Pressable>

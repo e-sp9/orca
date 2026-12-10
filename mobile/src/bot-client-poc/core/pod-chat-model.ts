@@ -206,6 +206,9 @@ export type PodImageDraft = {
   previewUri: string | null
 }
 
+/** What a visit to the photo picker brought back: the pictures read, and why the rest failed. */
+export type PodPickedImages = { images: PodImageDraft[]; failure?: string }
+
 /** What the person picked on a prompt card. */
 export type PodPromptPick = {
   /** Option ids per question id for an ask; the single decision for an approval under `decision`. */

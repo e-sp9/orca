@@ -13,6 +13,7 @@ import {
   legacyAgentSessionQuestionAnswers
 } from '../../../../src/shared/agent-session/requests/prompts/agent-session-question-answer'
 import { parseNativeChatVisualDirectiveLine } from '../../../../src/shared/native-chat/visuals/native-chat-visual-directive'
+import { podBotWords, podPersonBlocks } from './pod-transcript-noise'
 import type {
   PodApprovalMessage,
   PodAskMessage,
@@ -240,8 +241,10 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
   messages: PodMessage[]
   replying: boolean
 } {
-  const messages: PodMessage[] = []
+  const rows: PodMessage[] = []
   let replying = false
+  // The bot's newest words since anyone last spoke to it: the row a running turn is writing.
+  let writing = -1
   for (const item of orderedItems(items)) {
     // Subagent rows belong to their own panes; the chat shows the bot's own voice.
     if (item.agentId !== undefined) {
@@ -254,11 +257,24 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
           break
         }
         const role = body.role
-        body.blocks.forEach((block, blockIndex) => {
+        // A turn opened by mail or by Orca draws no row, yet the bot's next words answer it.
+        if (role === 'user') {
+          writing = -1
+        }
+        // Of a user-role row, only what a person sent.
+        const shown = role === 'user' ? podPersonBlocks(body) : body.blocks
+        shown.forEach((block, blockIndex) => {
+          if (block === null) {
+            return
+          }
           if (block.type === 'text') {
-            messages.push(...textAndVisuals(item, role, blockIndex, block.text))
+            const drawn = textAndVisuals(item, role, blockIndex, block.text)
+            if (role === 'assistant' && drawn[0]?.kind === 'text') {
+              writing = rows.length
+            }
+            rows.push(...drawn)
           } else if (block.type === 'image-ref') {
-            messages.push({
+            rows.push({
               kind: 'image',
               id: `${item.itemId}:${blockIndex}`,
               role,
@@ -271,10 +287,10 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
         break
       }
       case 'question':
-        messages.push(askMessage(item, body))
+        rows.push(askMessage(item, body))
         break
       case 'approval':
-        messages.push(approvalMessage(item, body))
+        rows.push(approvalMessage(item, body))
         break
       case 'turn':
         replying = body.state === 'running'
@@ -283,18 +299,20 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
         break
     }
   }
-  if (replying) {
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const message = messages[index]
-      if (message?.kind === 'text' && message.role === 'assistant') {
-        messages[index] = { ...message, streaming: true }
-        break
-      }
-      if (message?.kind === 'text' && message.role === 'user') {
-        break
-      }
+  const streamingAt = replying ? writing : -1
+  const messages: PodMessage[] = []
+  rows.forEach((row, index) => {
+    if (row.kind !== 'text' || row.role !== 'assistant') {
+      messages.push(row)
+      return
     }
-  }
+    // The bot's quiet marker is never drawn, alone or left at the end of a reply.
+    const streaming = index === streamingAt
+    const words = podBotWords(row.text, streaming)
+    if (words !== null) {
+      messages.push(words === row.text && !streaming ? row : { ...row, text: words, streaming })
+    }
+  })
   return { messages, replying }
 }
 

@@ -4,6 +4,7 @@ import type { PodItemAskMessage } from '../core/pod-chat-model'
 import { podItemAskMessage } from '../core/pod-item-ask'
 import { demoCardsBot } from './mock-pod-chat-demo-cards'
 import { demoBots, type MockBot } from './mock-pod-chat-demo-data'
+import { demoNoiseBot } from './mock-pod-chat-demo-noise'
 import { demoReportBot } from './mock-pod-chat-demo-report'
 
 /** Each demo bot's items waiting on the owner, by bot id. */
@@ -115,7 +116,13 @@ export function demoLongNameBot(now: number): MockBot {
 
 /** Every bot of the demo host. */
 export function demoHostBots(now: number): MockBot[] {
-  return [...demoBots(now), demoCardsBot(now), demoReportBot(now), demoLongNameBot(now)]
+  return [
+    ...demoBots(now),
+    demoCardsBot(now),
+    demoReportBot(now),
+    demoNoiseBot(now),
+    demoLongNameBot(now)
+  ]
 }
 
 export function demoNeedsYouByChat(

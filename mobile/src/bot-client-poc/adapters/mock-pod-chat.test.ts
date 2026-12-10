@@ -102,4 +102,41 @@ describe('createMockPodChat', () => {
     const [card] = await pod.listItemAsks('release', 'release:home')
     expect(card?.at).toBe(10_000_000 - 3 * 60_000)
   })
+
+  it('shows a host-shaped chat as only what the person and the bot said, and no quiet preview', async () => {
+    const pod = createMockPodChat({ streamDelayMs: 0 })
+    let view: PodTranscript | undefined
+    pod.openTranscript(
+      'triage:home',
+      (next) => {
+        view = next
+      },
+      () => {}
+    )
+    const said = (view?.messages ?? []).map((message) =>
+      message.kind === 'text' ? message.text : message.kind
+    )
+    expect(said).toEqual([
+      '今週の未処理タスクをまとめて',
+      expect.stringContaining('未処理は **3 件** です。'),
+      expect.stringContaining('沈黙するときは NO_REPLY とだけ返す決まりですが'),
+      '[メモ] 明日の朝までに確認お願いします',
+      '承知しました。明日の朝までに確認して、ここで報告します。',
+      'image',
+      'グラフを受け取りました。数字を表に起こしておきます。'
+    ])
+    const everything = JSON.stringify(view?.messages)
+    for (const hidden of ['From:', 'Payload', '[Orca', 'Agent mail', 'Subject:']) {
+      expect(everything).not.toContain(hidden)
+    }
+    expect((await pod.listBots()).find((bot) => bot.id === 'triage')?.preview).toBeNull()
+    expect((await pod.listThreads('triage')).map((thread) => thread.preview)).toEqual([null, null])
+  })
+
+  it('keeps an uploaded picture under the type its bytes are', async () => {
+    const pod = createMockPodChat({ streamDelayMs: 0 })
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]).toString('base64')
+    const path = await pod.uploadImage('notes:home', { name: 'image.jpg', base64: jpeg })
+    expect(await pod.readImage(path, null)).toBe(`data:image/jpeg;base64,${jpeg}`)
+  })
 })

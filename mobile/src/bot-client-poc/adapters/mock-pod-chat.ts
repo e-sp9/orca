@@ -9,6 +9,8 @@ import {
 } from '../core/pod-ask-answer'
 import type { PodHostLink, PodTranscript } from '../core/pod-chat-model'
 import type { MockBot, MockChat } from './mock-pod-chat-demo-data'
+import { podImageFormat } from '../core/pod-image-fit'
+import { podShownPreview } from '../core/pod-transcript-noise'
 import { DEMO_HOST_IMAGES } from './mock-pod-chat-demo-images'
 import {
   DEMO_ITEM_CHATS,
@@ -26,7 +28,7 @@ export type MockPodChatOptions = {
 }
 
 function mockPreview(text: string | null): string | null {
-  return text ? botChatPreviewText(text) || null : null
+  return podShownPreview(text ? botChatPreviewText(text) : null)
 }
 
 export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFacade {
@@ -198,7 +200,8 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     },
     async uploadImage(chatId, image) {
       const path = `/mock/${chatId}/attachments/${nextId++}-${image.name}`
-      uploads.set(path, `data:image/png;base64,${image.base64}`)
+      const mimeType = podImageFormat(image.base64)?.mimeType ?? 'image/png'
+      uploads.set(path, `data:${mimeType};base64,${image.base64}`)
       return path
     },
     async send(chatId, message) {

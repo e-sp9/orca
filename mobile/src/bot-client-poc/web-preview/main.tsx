@@ -4,12 +4,20 @@
 // answers, later ones fail), both until `window.podPreview.botsFailing` is set false
 // &answer=reject|unknown (exercise the card's write and recovery states).
 // &threads=many (each bot lists 24 extra chats, to show the chat sheet scrolling).
+// &attach=large|tall|broken (what the ＋ picks: a photo to shrink, a screenshot to cut, no image).
 import { useMemo } from 'react'
 import { AppRegistry, ScrollView, Text, View } from 'react-native'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { POD_GLYPH_PALETTE } from '../core/pod-bot-list'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodGlyphShape, PodImageDraft } from '../core/pod-chat-model'
+import type { PodGlyphShape, PodPickedImages } from '../core/pod-chat-model'
+import { createPodImageCanvasBridge, POD_IMAGE_CANVAS_PAGE } from '../core/pod-image-canvas-bridge'
+import {
+  podFitImage,
+  podImageDraft,
+  podImageFailureText,
+  type PodImageCanvas
+} from '../core/pod-image-fit'
 import { POD_SWITCH_INTERRUPTED, PodReadError } from '../core/pod-read-recovery'
 import { PodBotGlyph } from '../ui/PodBotGlyph'
 import { PodChatApp } from '../ui/PodChatApp'
@@ -20,33 +28,81 @@ const view = params.get('view')
 
 let shots = 0
 
-/** Stands in for the photo picker: draws a small fake screenshot. */
-async function pickDemoScreenshot(): Promise<PodImageDraft[]> {
-  const canvas = document.createElement('canvas')
-  canvas.width = 320
-  canvas.height = 200
-  const context = canvas.getContext('2d')
+/** The same canvas page the phone's hidden WebView holds, in an iframe. */
+function previewCanvas(): PodImageCanvas {
+  let frame: HTMLIFrameElement | null = null
+  const bridge = createPodImageCanvasBridge({
+    wake: () => {
+      if (frame) {
+        return
+      }
+      frame = document.createElement('iframe')
+      frame.style.display = 'none'
+      frame.srcdoc = POD_IMAGE_CANVAS_PAGE
+      document.body.append(frame)
+    },
+    send: (command) => {
+      const page = frame?.contentWindow
+      if (!page || !('podImageCanvas' in page) || typeof page.podImageCanvas !== 'function') {
+        throw new Error('The image canvas is not mounted')
+      }
+      page.podImageCanvas(command)
+    }
+  })
+  window.addEventListener('message', (event) => {
+    if (frame && event.source === frame.contentWindow && typeof event.data === 'string') {
+      bridge.receive(event.data)
+    }
+  })
+  return bridge.canvas
+}
+
+const canvas = previewCanvas()
+
+/** A made-up picture as PNG base64: a small screenshot, or with &attach= a photo too large to send
+ *  as it is (`large`), a screenshot too tall for one image (`tall`), or bytes that are no image
+ *  (`broken`). */
+function demoPicture(): string {
+  const kind = params.get('attach')
+  if (kind === 'broken') {
+    return btoa('this is not an image')
+  }
+  const [width, height] =
+    kind === 'large' ? [4000, 3000] : kind === 'tall' ? [1080, 7000] : [320, 200]
+  const drawing = document.createElement('canvas')
+  drawing.width = width
+  drawing.height = height
+  const context = drawing.getContext('2d')
   if (context) {
     context.fillStyle = '#18181b'
-    context.fillRect(0, 0, 320, 200)
-    context.fillStyle = '#27272a'
-    context.fillRect(16, 16, 288, 28)
-    context.fillStyle = '#ef4444'
-    context.fillRect(16, 84, 288, 48)
-    context.fillStyle = '#fca5a5'
-    context.font = '12px monospace'
-    context.fillText('403 validation_error', 28, 112)
-  }
-  const dataUri = canvas.toDataURL('image/png')
-  shots += 1
-  return [
-    {
-      id: `demo-shot-${shots}`,
-      name: `screenshot-${shots}.png`,
-      base64: dataUri.slice(dataUri.indexOf(',') + 1),
-      previewUri: dataUri
+    context.fillRect(0, 0, width, height)
+    for (let y = 16; y < height; y += 180) {
+      context.fillStyle = '#27272a'
+      context.fillRect(16, y, width - 32, 28)
+      context.fillStyle = '#ef4444'
+      context.fillRect(16, y + 68, width - 32, 48)
+      context.fillStyle = '#fca5a5'
+      context.font = '12px monospace'
+      context.fillText(`403 validation_error @${y}`, 28, y + 96)
     }
-  ]
+  }
+  const dataUri = drawing.toDataURL('image/png')
+  return dataUri.slice(dataUri.indexOf(',') + 1)
+}
+
+/** Stands in for the photo picker; the picture then takes the phone's own path to the draft. */
+async function pickDemoScreenshot(room: number): Promise<PodPickedImages> {
+  try {
+    const fitted = await podFitImage({ base64: demoPicture() }, canvas, room)
+    return {
+      images: fitted.map((each) => {
+        shots += 1
+        return podImageDraft(each, `demo-shot-${shots}`)
+      })
+    }
+  } catch (failure) {
+    return { images: [], failure: podImageFailureText(failure) }
+  }
 }
 
 /** The demo host, with sends refused after a short wait when the preview asks for it. */

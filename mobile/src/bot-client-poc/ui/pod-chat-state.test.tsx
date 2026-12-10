@@ -7,12 +7,15 @@ import type {
   PodAskMessage,
   PodBot,
   PodHostLink,
+  PodImageDraft,
+  PodPickedImages,
   PodThread,
   PodTranscript,
   PodVisualMessage,
   PodVisualRead,
   PodWriteOutcome
 } from '../core/pod-chat-model'
+import { POD_IMAGE_MAX_COUNT } from '../core/pod-image-fit'
 import { createPodPinnedStore, podHostPinnedKey } from '../core/pod-pinned-store'
 import { POD_SWITCH_INTERRUPTED, PodReadError, podRetryRead } from '../core/pod-read-recovery'
 import { usePodToast } from './PodToast'
@@ -91,7 +94,13 @@ const prompt: PodAskMessage = {
 const pick = podTapPick(prompt, 'yes')
 const ignore = () => {}
 
-function mountChat(facade: PodChatFacade) {
+function mountChat(
+  facade: PodChatFacade,
+  attach: {
+    pickImages?: (room: number) => Promise<PodPickedImages>
+    showToast?: (message: string) => void
+  } = {}
+) {
   let current!: {
     actions: ReturnType<typeof usePodChatActions>
     transcript: ReturnType<typeof usePodTranscript>
@@ -106,8 +115,8 @@ function mountChat(facade: PodChatFacade) {
       facade,
       chatId,
       scope: JSON.stringify([botId, chatId]),
-      pickImages: undefined,
-      showToast: ignore,
+      pickImages: attach.pickImages,
+      showToast: attach.showToast ?? ignore,
       onNoPicker: ignore,
       onAnswered: (_, unknown) => {
         threads.reload()
@@ -577,4 +586,133 @@ it('reopens only a chat whose stream failed when the link comes back', async () 
   expect(mounted.current.transcript.error).toBe('会話を読めませんでした')
   act(() => link.move({ epoch: 3 }))
   expect(opened.map((each) => each.chat)).toEqual(['chat-a', 'chat-a'])
+})
+
+const picture = (id: string): PodImageDraft => ({
+  id,
+  name: 'image.png',
+  base64: 'iVBORw0KGgo=',
+  previewUri: null
+})
+
+it('adds picked pictures to the draft, shows that it is reading them, and sends them', async () => {
+  const picking = deferred<PodPickedImages>()
+  const rooms: number[] = []
+  const uploaded: string[] = []
+  const sent: { text: string; imagePaths: readonly string[] }[] = []
+  const mounted = mountChat(
+    {
+      ...createMockPodChat({ streamDelayMs: 0 }),
+      uploadImage: async (_, image) => {
+        uploaded.push(image.name)
+        return `/host/${image.name}`
+      },
+      send: async (_, message) => {
+        sent.push(message)
+        return { status: 'accepted' }
+      }
+    },
+    {
+      pickImages: (room) => {
+        rooms.push(room)
+        return picking.promise
+      }
+    }
+  )
+  await mounted.select('notes', 'notes:home')
+  let attached!: Promise<void>
+  act(() => {
+    attached = mounted.current.actions.attach()
+  })
+  expect(mounted.current.actions.attaching).toBe(true)
+  // A second press while the first is still reading opens no second picker.
+  await act(async () => mounted.current.actions.attach())
+  expect(rooms).toEqual([POD_IMAGE_MAX_COUNT])
+  await act(async () => {
+    picking.resolve({ images: [picture('p1'), picture('p2')] })
+    await attached
+  })
+  expect(mounted.current.actions.attaching).toBe(false)
+  expect(mounted.current.actions.draft.images.map((image) => image.id)).toEqual(['p1', 'p2'])
+
+  // A picture alone is enough to send.
+  await act(async () => mounted.current.actions.send())
+  expect(uploaded).toEqual(['image.png', 'image.png'])
+  expect(sent).toEqual([{ text: '', imagePaths: ['/host/image.png', '/host/image.png'] }])
+  expect(mounted.current.actions.draft.images).toEqual([])
+})
+
+it('keeps the pictures read before a failure and says what stopped the rest', async () => {
+  const toasts: string[] = []
+  const mounted = mountChat(createMockPodChat({ streamDelayMs: 0 }), {
+    pickImages: async () => ({
+      images: [picture('p1')],
+      failure: '画像が大きすぎて添付できません（1 枚 18 MB まで）'
+    }),
+    showToast: (message) => toasts.push(message)
+  })
+  await mounted.select('notes', 'notes:home')
+  await act(async () => mounted.current.actions.attach())
+  expect(mounted.current.actions.draft.images.map((image) => image.id)).toEqual(['p1'])
+  expect(toasts).toEqual(['画像が大きすぎて添付できません（1 枚 18 MB まで）'])
+})
+
+it('says why in words when the picker itself fails, and stops reading', async () => {
+  const toasts: string[] = []
+  const mounted = mountChat(createMockPodChat({ streamDelayMs: 0 }), {
+    pickImages: async () => {
+      throw new Error("Property 'Image' doesn't exist")
+    },
+    showToast: (message) => toasts.push(message)
+  })
+  await mounted.select('notes', 'notes:home')
+  await act(async () => mounted.current.actions.attach())
+  expect(toasts).toEqual(["画像を読み込めませんでした（Property 'Image' doesn't exist）"])
+  expect(mounted.current.actions.attaching).toBe(false)
+  expect(mounted.current.actions.draft.images).toEqual([])
+})
+
+it('takes no more pictures than one message holds', async () => {
+  const toasts: string[] = []
+  const rooms: number[] = []
+  const many = Array.from({ length: POD_IMAGE_MAX_COUNT + 2 }, (_, index) => picture(`p${index}`))
+  const mounted = mountChat(createMockPodChat({ streamDelayMs: 0 }), {
+    pickImages: async (room) => {
+      rooms.push(room)
+      return { images: many }
+    },
+    showToast: (message) => toasts.push(message)
+  })
+  await mounted.select('notes', 'notes:home')
+  await act(async () => mounted.current.actions.attach())
+  expect(mounted.current.actions.draft.images).toHaveLength(POD_IMAGE_MAX_COUNT)
+  expect(toasts).toEqual([`1 通に添付できる画像は ${POD_IMAGE_MAX_COUNT} 枚までです`])
+  // A full draft opens no picker at all.
+  await act(async () => mounted.current.actions.attach())
+  expect(rooms).toEqual([POD_IMAGE_MAX_COUNT])
+  expect(toasts).toHaveLength(2)
+})
+
+it('says a failed upload in words and keeps the message to send again', async () => {
+  const toasts: string[] = []
+  const mounted = mountChat(
+    {
+      ...createMockPodChat({ streamDelayMs: 0 }),
+      uploadImage: async () => {
+        throw new Error('Chat attachments are not available on this host')
+      }
+    },
+    {
+      pickImages: async () => ({ images: [picture('p1')] }),
+      showToast: (message) => toasts.push(message)
+    }
+  )
+  await mounted.select('notes', 'notes:home')
+  await act(async () => mounted.current.actions.attach())
+  await act(async () => mounted.current.actions.send())
+  expect(toasts).toEqual([
+    '画像を送信できませんでした（Chat attachments are not available on this host）'
+  ])
+  // Nothing was lost: the picture is back in the draft.
+  expect(mounted.current.actions.draft.images.map((image) => image.id)).toEqual(['p1'])
 })

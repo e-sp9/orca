@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type {
-  PodImageDraft,
+  PodPickedImages,
   PodPromptMessage,
   PodPromptPick,
   PodWriteOutcome
@@ -19,6 +19,12 @@ import {
   type PodHostCardRead,
   type PodLocalAnswers
 } from '../core/pod-answer-state'
+import {
+  POD_IMAGE_MAX_COUNT,
+  PodImageCountError,
+  podImageFailureText,
+  podImageUploadFailureText
+} from '../core/pod-image-fit'
 import {
   POD_EMPTY_COMPOSE,
   podComposeDiscard,
@@ -39,7 +45,7 @@ export function usePodChatActions(args: {
   chatId: string | null
   scope: string
   showToast: (message: string) => void
-  pickImages: (() => Promise<PodImageDraft[]>) | undefined
+  pickImages: ((room: number) => Promise<PodPickedImages>) | undefined
   /** No picker on this platform: say so instead. */
   onNoPicker: () => void
   /** After a card's answer lands (or may have): counts and cards refresh. */
@@ -52,6 +58,8 @@ export function usePodChatActions(args: {
   const composes = useRef<Readonly<Record<string, PodCompose>>>({})
   const answersRef = useRef(new Map<string, PodLocalAnswers>())
   const active = useRef<typeof args | null>(null)
+  /** The chats a visit to the photo picker is still reading pictures for. */
+  const attaching = useRef(new Set<string>())
   const [, repaint] = useState(0)
   const answers = answersRef.current.get(scope) ?? EMPTY_ANSWERS
 
@@ -109,7 +117,7 @@ export function usePodChatActions(args: {
         imagePaths.push(await facade.uploadImage(chatId, image))
       }
     } catch (failure) {
-      fail(failure instanceof Error ? failure.message : '画像を送信できませんでした')
+      fail(podImageUploadFailureText(failure))
       return
     }
 
@@ -172,15 +180,39 @@ export function usePodChatActions(args: {
       args.onNoPicker()
       return
     }
+    if (!chatId || attaching.current.has(scope)) {
+      return
+    }
+    const room = () =>
+      POD_IMAGE_MAX_COUNT - (composes.current[scope] ?? POD_EMPTY_COMPOSE).draft.images.length
+    if (room() < 1) {
+      showToast(podImageFailureText(new PodImageCountError()))
+      return
+    }
+    attaching.current.add(scope)
+    repaint((count) => count + 1)
     try {
-      const picked = await args.pickImages()
-      if (chatId && picked.length > 0) {
+      const picked = await args.pickImages(room())
+      // The draft may have filled while the pictures were read: only what still fits is added.
+      const fitting = picked.images.slice(0, Math.max(0, room()))
+      if (fitting.length > 0) {
         update(scope, (current) =>
-          podComposeEdit(current, (draft) => ({ ...draft, images: [...draft.images, ...picked] }))
+          podComposeEdit(current, (draft) => ({ ...draft, images: [...draft.images, ...fitting] }))
         )
       }
+      const failure =
+        picked.failure ??
+        (fitting.length < picked.images.length
+          ? podImageFailureText(new PodImageCountError())
+          : null)
+      if (failure) {
+        showToast(failure)
+      }
     } catch (failure) {
-      showToast(failure instanceof Error ? failure.message : '画像を読み込めませんでした')
+      showToast(podImageFailureText(failure))
+    } finally {
+      attaching.current.delete(scope)
+      repaint((count) => count + 1)
     }
   }
 
@@ -189,6 +221,8 @@ export function usePodChatActions(args: {
     /** The failed message waiting beside a newer draft, if any. */
     failed: compose.outbox?.status === 'sending' ? null : compose.outbox,
     sending: compose.outbox?.status === 'sending',
+    /** Pictures are being read for this chat's draft. */
+    attaching: attaching.current.has(scope),
     answers,
     send: () => send('draft'),
     retryFailed: () => send('failed'),

@@ -73,6 +73,8 @@ export type PodChatPaneProps = {
   draftText: string
   draftImages: readonly PodImageDraft[]
   sending: boolean
+  /** Picked pictures are still being read for the draft. */
+  attaching: boolean
   /** A message that failed while a newer draft was being written. */
   failed: PodFailedSend | null
   /** Running on the in-memory host: the header carries the DEMO tag. */
@@ -369,6 +371,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               draftText={props.draftText}
               draftImages={props.draftImages}
               sending={props.sending}
+              attaching={props.attaching}
               failed={props.failed}
               onFocus={() => {
                 composerFocused.current = true

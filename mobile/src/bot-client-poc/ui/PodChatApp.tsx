@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { StyleSheet, useColorScheme, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodImageDraft } from '../core/pod-chat-model'
+import type { PodPickedImages } from '../core/pod-chat-model'
 import type { PodPinnedStore } from '../core/pod-pinned-store'
 import { PodChatShell } from './PodChatShell'
 import { PodPairingWelcome } from './PodPairingWelcome'
@@ -17,8 +17,9 @@ export type PodChatAppProps = {
   facade: PodChatFacade | null
   onPairScan: () => void
   onPairPaste: () => void
-  /** Picks screenshots or photos; absent where the platform has no picker wired. */
-  pickImages?: () => Promise<PodImageDraft[]>
+  /** Picks screenshots or photos, at most `room` of them; absent where the platform has no
+   *  picker wired. */
+  pickImages?: (room: number) => Promise<PodPickedImages>
   /** A fixed starting theme (previews); without it PodChat follows the system's Light / Dark. */
   initialThemeMode?: PodThemeMode
   initialBotId?: string

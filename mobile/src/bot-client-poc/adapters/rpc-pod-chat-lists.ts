@@ -10,6 +10,7 @@ import { isLogicalClientCutoverError } from '../../transport/connection/logical-
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { PodBot, PodThread } from '../core/pod-chat-model'
 import { POD_SWITCH_INTERRUPTED, PodReadError, podRetryRead } from '../core/pod-read-recovery'
+import { podShownPreview } from '../core/pod-transcript-noise'
 
 /** Bots whose Home Chat is read for the list's preview line; the rest list without one. */
 const RPC_POD_CHAT_PREVIEW_READS = 12
@@ -43,7 +44,9 @@ export function podThreadFromChat(chat: BotChatTreeChat): PodThread {
     home: chat.origin === 'home',
     live: chat.live,
     lastActiveAt: chat.lastActiveAt,
-    preview: chat.preview ?? null,
+    // The host's line is the chat's last words as its agent read them: never Orca's own or the
+    // bot's quiet marker.
+    preview: podShownPreview(chat.preview),
     closed: chat.closed
   }
 }
