@@ -4,7 +4,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import {
-  POD_GROUP_NAME_MAX,
+  podGroupInputName,
   podGroupNameProblem,
   podGroupNameProblemText,
   type PodBotGroup,
@@ -29,7 +29,7 @@ export function PodGroupManageSheet(props: {
   origin: PodFocusTarget
   onClose: () => void
   onChange: (op: PodGroupOp) => void
-  onCreate: (name: string) => void
+  onCreate: (name: string) => boolean
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
@@ -91,9 +91,8 @@ export function PodGroupManageSheet(props: {
                   accessibilityLabel="グループ名"
                   autoFocus
                   value={editing.name}
-                  onChangeText={(name) => setEditing({ ...editing, name })}
+                  onChangeText={(name) => setEditing({ ...editing, name: podGroupInputName(name) })}
                   onSubmitEditing={save}
-                  maxLength={POD_GROUP_NAME_MAX}
                   returnKeyType="done"
                   style={styles.input}
                 />

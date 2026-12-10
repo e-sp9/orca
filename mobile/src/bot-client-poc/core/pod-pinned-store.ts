@@ -1,7 +1,7 @@
 // The pinned row survives restarts. Storage is injected (AsyncStorage in the app, a fake in tests),
 // and whatever it hands back is sanitized: a bad or foreign value reads as "never pinned".
 import { POD_PINNED_MAX } from './pod-bot-list'
-import type { PodKeyValueStorage } from './pod-stored'
+import { createPodJsonStore, type PodKeyValueStorage } from './pod-stored'
 
 export type { PodKeyValueStorage }
 
@@ -34,22 +34,11 @@ export function createPodPinnedStore(
   storage: PodKeyValueStorage,
   key: string = POD_PINNED_STORAGE_KEY
 ) {
-  return {
-    async load(): Promise<string[] | null> {
-      try {
-        return parsePodPinned(await storage.getItem(key))
-      } catch {
-        return null
-      }
-    },
-    async save(ids: readonly string[]): Promise<void> {
-      try {
-        await storage.setItem(key, JSON.stringify([...new Set(ids)].slice(-POD_PINNED_MAX)))
-      } catch {
-        // A pin that fails to save stays for this session only.
-      }
-    }
-  }
+  const store = createPodJsonStore<readonly string[]>(storage, key, {
+    parse: parsePodPinned,
+    serialize: (ids) => JSON.stringify([...new Set(ids)].slice(-POD_PINNED_MAX))
+  })
+  return { ...store, load: () => store.load().catch(() => null) }
 }
 
 export type PodPinnedStore = ReturnType<typeof createPodPinnedStore>

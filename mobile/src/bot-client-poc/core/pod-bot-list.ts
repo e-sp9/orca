@@ -58,7 +58,7 @@ export function comparePodBots(a: PodBot, b: PodBot): number {
 
 /**
  * The pinned stage: the bots the person pinned, in their order, and no others. A pin of a bot the
- * host no longer lists is skipped (it stays saved, in case the bot comes back).
+ * host no longer lists is skipped.
  */
 export function podPinnedBots(bots: readonly PodBot[], pinnedIds: readonly string[]): PodBot[] {
   const byId = new Map(bots.map((bot) => [bot.id, bot]))
@@ -78,15 +78,21 @@ export function podDefaultBot(bots: readonly PodBot[], pinned: readonly PodBot[]
 }
 
 /** Pins or unpins a bot. A pin past POD_PINNED_MAX is refused: the pins stay as they were. */
-export function setPodPin(pinnedIds: readonly string[], botId: string, pinned: boolean): string[] {
+export function setPodPin(
+  pinnedIds: readonly string[],
+  botId: string,
+  pinned: boolean,
+  known?: ReadonlySet<string>
+): string[] {
   const without = pinnedIds.filter((id) => id !== botId)
   if (!pinned) {
     return without
   }
-  if (pinnedIds.includes(botId) || pinnedIds.length >= POD_PINNED_MAX) {
+  if (pinnedIds.includes(botId) || (known && !known.has(botId))) {
     return [...pinnedIds]
   }
-  return [...without, botId]
+  const available = known ? without.filter((id) => known.has(id)) : without
+  return available.length >= POD_PINNED_MAX ? [...pinnedIds] : [...available, botId]
 }
 
 export function togglePodPin(pinnedIds: readonly string[], botId: string): string[] {

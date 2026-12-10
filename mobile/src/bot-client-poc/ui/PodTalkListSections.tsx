@@ -10,7 +10,7 @@ import type { PodListSection } from '../core/pod-group-view'
 import { PodBotGlyph } from './PodBotGlyph'
 import { ChevronDownIcon } from './PodIcons'
 import { ChevronRightIcon } from './PodMenuIcons'
-import { usePodTheme, type PodTheme } from './pod-theme'
+import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
 
 export function PodTalkListSections(props: {
   sections: readonly PodListSection[]
@@ -115,7 +115,7 @@ function createStyles(theme: PodTheme) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 7,
-      minHeight: 40,
+      minHeight: POD_MIN_TAP_TARGET,
       marginHorizontal: 6,
       marginTop: 4,
       paddingHorizontal: 14,

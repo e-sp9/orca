@@ -142,9 +142,14 @@ describe('sections of the list', () => {
     expect(result.sections.map((section) => section.id)).toEqual(['work', 'dev'])
   })
 
-  it('stays a plain list when no group has an unpinned bot', () => {
-    const result = view({ pins: ['release', 'ops', 'planner', 'design'], groups })
-    expect(result.sections.map((section) => section.name)).toEqual([null])
+  it('retains the folded その他 heading when all grouped bots are pinned', () => {
+    const result = view({
+      pins: ['release', 'ops', 'planner', 'design'],
+      groups: { ...groups, collapsed: [POD_GROUP_OTHER] }
+    })
+    expect(result.sections.map(({ name, collapsed }) => [name, collapsed])).toEqual([
+      ['その他', true]
+    ])
     expect(listed(result)).toEqual(['notes', 'writer'])
   })
 
@@ -193,7 +198,10 @@ describe('a picked group', () => {
   it('narrows 要確認 to the group too', () => {
     const result = view({ groups, groupId: 'work', filter: 'needs-you' })
     expect(listed(result)).toEqual(['release', 'planner'])
-    expect(listed(view({ groups, groupId: 'dev', filter: 'needs-you' }))).toEqual([])
+    const dev = view({ groups, groupId: 'dev', filter: 'needs-you' })
+    expect(listed(dev)).toEqual([])
+    expect(dev.needsTotal).toBe(0)
+    expect(view({ groups, filter: 'needs-you' }).needsTotal).toBe(3)
   })
 
   it('falls back to すべて when the picked group is gone, and on the search screen', () => {

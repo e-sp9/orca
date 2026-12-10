@@ -59,7 +59,7 @@ export function PodChatShell(
   const { bots, reload: reloadBots } = botList
   const { toast, showToast } = usePodToast()
   // Pins, avatars and groups: what the person arranged, kept per host.
-  const organize = usePodOrganize({ demo, hostId: host.hostId, bots, options: props, showToast })
+  const organize = usePodOrganize({ demo, hostId: host.hostId, botList, options: props, showToast })
   const { pinned, glyphOf } = organize
   const fallbackBot = useMemo(() => podDefaultBot(bots, pinned), [bots, pinned])
   const [requestedBotId, setSelectedBotId] = useState<string | null>(props.initialBotId ?? null)
@@ -372,7 +372,7 @@ export function PodChatShell(
       sheet={
         sheet === null ? null : isPodOrganizeSheet(sheet) ? (
           <PodOrganizeSheets
-            {...{ sheet, organize, bots, creatingThread }}
+            {...{ sheet, organize, bots, creatingThread, filter, searchOpen }}
             topInset={props.insets.top}
             bottomInset={props.insets.bottom}
             origin={overlays.sheetOrigin.current}

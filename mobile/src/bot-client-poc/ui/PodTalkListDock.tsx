@@ -1,7 +1,7 @@
 // The bottom of the talk list, in the thumb's reach: a quick switch to what waits on you and the
 // groups button beside a wide search pill. On the search screen it becomes the search field with a ✕ to leave, and rides
 // on the soft keyboard. The list scrolls and fades out under it.
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type Ref } from 'react'
 import {
   type GestureResponderEvent,
   Platform,
@@ -12,12 +12,14 @@ import {
   View
 } from 'react-native'
 import { CloseIcon, FilterIcon, SearchIcon } from './PodIcons'
+import type { PodView } from './PodOverlay'
 import { GroupsIcon } from './PodOrganizeIcons'
 import { POD_TOUCH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
 import { usePodKeyboardHeight } from './use-pod-keyboard'
 
 export function PodTalkListDock(props: {
   bottomInset: number
+  fallbackRef: Ref<PodView>
   searchOpen: boolean
   query: string
   needsTotal: number
@@ -67,6 +69,7 @@ export function PodTalkListDock(props: {
             />
           </View>
           <Pressable
+            ref={props.fallbackRef}
             testID="pod-search-close"
             accessibilityRole="button"
             accessibilityLabel="検索を閉じる"
@@ -90,6 +93,7 @@ export function PodTalkListDock(props: {
             {props.needsTotal > 0 && !props.needsActive ? <View style={styles.circleDot} /> : null}
           </Pressable>
           <Pressable
+            ref={props.fallbackRef}
             testID="pod-groups-open"
             accessibilityRole="button"
             accessibilityLabel="グループを管理"

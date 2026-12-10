@@ -53,6 +53,7 @@ export function usePodLinkRenewal(facade: PodChatFacade, onRenew: () => void): v
 
 export type PodBotsRead = {
   bots: PodBot[]
+  loaded: boolean
   /** A read is out: the first, one after a reconnect, or a retry. */
   loading: boolean
   /** A pull to refresh is out. */
@@ -67,15 +68,15 @@ export type PodBotsRead = {
   refresh: () => void
 }
 
-type PodBotsState = Pick<PodBotsRead, 'bots' | 'loading' | 'refreshing' | 'error'>
+type PodBotsState = Omit<PodBotsRead, 'reload' | 'retry' | 'refresh'> & { facade: PodChatFacade }
+
+function initialBots(facade: PodChatFacade): PodBotsState {
+  return { facade, bots: [], loaded: false, loading: true, refreshing: false, error: null }
+}
 
 export function usePodBots(facade: PodChatFacade): PodBotsRead {
-  const [state, setState] = useState<PodBotsState>({
-    bots: [],
-    loading: true,
-    refreshing: false,
-    error: null
-  })
+  const [stored, setState] = useState(() => initialBots(facade))
+  const state = stored.facade === facade ? stored : initialBots(facade)
   const target = usePodReadTarget(facade, null)
   const readBots = useCallback(
     function read(how: 'quiet' | 'retry' | 'pull' | 'renew') {
@@ -83,19 +84,29 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
         return
       }
       const { mine, signal } = beginPodRead(target)
-      setState((previous) => ({
-        ...previous,
-        loading: true,
-        refreshing: how === 'pull' || (how === 'renew' && previous.refreshing),
-        error:
-          how === 'quiet' || (how === 'renew' && previous.bots.length > 0) ? previous.error : null
-      }))
+      setState((stored) => {
+        const previous = stored.facade === facade ? stored : initialBots(facade)
+        return {
+          ...previous,
+          loading: true,
+          refreshing: how === 'pull' || (how === 'renew' && previous.refreshing),
+          error:
+            how === 'quiet' || (how === 'renew' && previous.bots.length > 0) ? previous.error : null
+        }
+      })
       void facade
         .listBots(signal)
         .then(
           (bots) => {
             if (target.request === mine) {
-              setState({ bots, loading: false, refreshing: false, error: null })
+              setState({
+                facade,
+                bots,
+                loaded: true,
+                loading: false,
+                refreshing: false,
+                error: null
+              })
             }
           },
           (error: unknown) => {
@@ -135,12 +146,13 @@ export function usePodConversationReload(
 ): void {
   const reloadLists = useEffectEvent(reload)
   const previous = useRef<{ scope: string; hadActivity: boolean } | null>(null)
+  const messages = transcript?.messages
   const pending =
-    transcript?.messages.filter(
+    messages?.filter(
       (message) =>
         (message.kind === 'ask' || message.kind === 'approval') && message.state === 'pending'
     ).length ?? 0
-  const lastId = transcript?.messages.at(-1)?.id
+  const lastId = messages?.[messages.length - 1]?.id
   const replying = transcript?.replying ?? false
   const hasTranscript = transcript !== null
   useEffect(() => {

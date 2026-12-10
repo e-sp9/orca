@@ -1,7 +1,7 @@
 // What the talk list shows once pins and groups are applied, kept pure so it is tested without a
 // renderer: the pinned stage (only pinned bots), the list under it (only unpinned ones, so no bot
 // is in both), the group pills across the top and the list's sections with their folds.
-import { podListedBots, type PodListFilter } from './pod-bot-list'
+import { podListedBots, podNeedsYouTotal, type PodListFilter } from './pod-bot-list'
 import { POD_GROUP_OTHER, POD_GROUP_OTHER_NAME, type PodBotGroups } from './pod-bot-groups'
 import type { PodBot } from './pod-chat-model'
 
@@ -26,6 +26,7 @@ export type PodTalkListView = {
   sections: PodListSection[]
   /** How many bots the list holds, folded ones included. */
   listed: number
+  needsTotal: number
   /** The group picked in the pills, or null for "すべて" (also when the picked group is gone). */
   groupId: string | null
   /** The picked group has no bot at all: the list offers to add some. */
@@ -49,12 +50,15 @@ export function podGroupPills(bots: readonly PodBot[], groups: PodBotGroups): Po
 
 /**
  * The list under the stage as sections: one per group that has an unpinned bot, in the person's
- * order, then "その他" for the bots in no group. With no group section to show, the list is plain.
+ * order, then "その他" for the bots in no group. With no groups, the list is plain.
  */
 export function podGroupSections(
   listed: readonly PodBot[],
   groups: PodBotGroups
 ): PodListSection[] {
+  if (groups.groups.length === 0) {
+    return [plain(listed)]
+  }
   const sections: PodListSection[] = []
   const grouped = new Set<string>()
   for (const group of groups.groups) {
@@ -72,9 +76,6 @@ export function podGroupSections(
       collapsed: groups.collapsed.includes(group.id),
       mark: markOf(bots)
     })
-  }
-  if (sections.length === 0) {
-    return [plain(listed)]
   }
   const others = listed.filter((bot) => !grouped.has(bot.id))
   if (others.length > 0) {
@@ -126,6 +127,7 @@ export function podTalkListView(input: {
     stage,
     sections,
     listed: listed.length,
+    needsTotal: podNeedsYouTotal(scoped),
     groupId,
     emptyGroup: groupId !== null && scoped.length === 0
   }

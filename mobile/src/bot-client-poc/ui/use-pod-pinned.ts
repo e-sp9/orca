@@ -13,7 +13,6 @@ import { usePodStored } from './use-pod-stored'
 function asyncPinnedStore(key: string): PodPinnedStore {
   return {
     ...createPodPinnedStore(AsyncStorage, key),
-    // A read failure must not look like an empty store that is safe to overwrite.
     load: async () => parsePodPinned(await AsyncStorage.getItem(key))
   }
 }
@@ -26,13 +25,13 @@ export const podDemoPinnedStore = asyncPinnedStore(POD_PINNED_DEMO_STORAGE_KEY)
 const EMPTY_PINS: readonly string[] = []
 
 type PinOp =
-  | { kind: 'pin'; botId: string; pinned: boolean }
+  | { kind: 'pin'; botId: string; pinned: boolean; known?: ReadonlySet<string> }
   | { kind: 'move'; botId: string; delta: -1 | 1; shown: readonly string[] }
 
 function applyPinOp(ids: readonly string[], op: PinOp): readonly string[] {
   switch (op.kind) {
     case 'pin': {
-      const next = setPodPin(ids, op.botId, op.pinned)
+      const next = setPodPin(ids, op.botId, op.pinned, op.known)
       // A refused or repeated pin keeps the very same list: nothing to show or to save.
       return next.length === ids.length && next.every((id, index) => id === ids[index]) ? ids : next
     }
@@ -48,13 +47,23 @@ export function usePodPinned(
   initial: readonly string[] = EMPTY_PINS
 ): {
   pinnedIds: readonly string[]
-  toggle: (botId: string) => void
+  ready: boolean
+  toggle: (
+    botId: string,
+    known?: ReadonlySet<string>,
+    readyOnly?: boolean
+  ) => readonly string[] | null
   /** Moves a pin one place earlier (-1) or later (1) among the pins on screen (`shown`). */
   move: (botId: string, delta: -1 | 1, shown: readonly string[]) => void
 } {
-  const { value, change } = usePodStored<readonly string[], PinOp>(store, initial, applyPinOp)
+  const { value, ready, change } = usePodStored<readonly string[], PinOp>(
+    store,
+    initial,
+    applyPinOp
+  )
   const toggle = useCallback(
-    (botId: string) => change((ids) => ({ kind: 'pin', botId, pinned: !ids.includes(botId) })),
+    (botId: string, known?: ReadonlySet<string>, readyOnly?: boolean) =>
+      change((ids) => ({ kind: 'pin', botId, pinned: !ids.includes(botId), known }), readyOnly),
     [change]
   )
   const move = useCallback(
@@ -62,5 +71,5 @@ export function usePodPinned(
       change({ kind: 'move', botId, delta, shown }),
     [change]
   )
-  return useMemo(() => ({ pinnedIds: value, toggle, move }), [value, toggle, move])
+  return useMemo(() => ({ pinnedIds: value, ready, toggle, move }), [value, ready, toggle, move])
 }

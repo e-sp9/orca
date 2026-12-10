@@ -1,7 +1,7 @@
 // The group pills under the list's top buttons, once the person has made a group: "すべて", one
 // pill per group (a small dot when a bot inside waits on the person, or is working), and a quiet
 // chip at the end that opens the groups for editing. One row that scrolls sideways.
-import { useMemo } from 'react'
+import { useMemo, type Ref } from 'react'
 import {
   type GestureResponderEvent,
   Pressable,
@@ -11,6 +11,7 @@ import {
   View
 } from 'react-native'
 import type { PodGroupPill } from '../core/pod-group-view'
+import type { PodView } from './PodOverlay'
 import { PencilIcon } from './PodIcons'
 import { usePodTheme, type PodTheme } from './pod-theme'
 
@@ -20,6 +21,7 @@ export function PodGroupPills(props: {
   pills: readonly PodGroupPill[]
   /** The pill picked, or null for "すべて". */
   groupId: string | null
+  activeRef: Ref<PodView>
   onGroup: (groupId: string | null) => void
   onManage: (event: GestureResponderEvent) => void
 }) {
@@ -41,6 +43,7 @@ export function PodGroupPills(props: {
           pill.mark === 'needs-you' ? '、要確認あり' : pill.mark === 'working' ? '、実行中あり' : ''
         return (
           <Pressable
+            ref={active ? props.activeRef : undefined}
             key={pill.id ?? 'all'}
             testID={`pod-group-pill-${pill.id ?? 'all'}`}
             accessibilityRole="button"

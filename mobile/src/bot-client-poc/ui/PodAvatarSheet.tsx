@@ -1,7 +1,7 @@
 // Dressing a bot: its avatar large at the top, the twelve Pod Pals and the twelve colours under
 // it. A tap dresses the bot at once (the list, the chat and its theme colour follow), and "初期値
 // に戻す" puts it back in the avatar PodChat gave it.
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
 import {
@@ -16,7 +16,7 @@ import { CheckIcon } from './PodIcons'
 import { RefreshIcon } from './PodMenuIcons'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodSheet, PodSheetRow } from './PodSheet'
-import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
+import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
 
 export function PodAvatarSheet(props: {
   bot: PodBot
@@ -32,11 +32,13 @@ export function PodAvatarSheet(props: {
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
+  const [gridWidth, setGridWidth] = useState(0)
+  const cell = gridWidth >= 6 * (POD_MIN_TAP_TARGET + 4) ? styles.sixColumns : styles.fourColumns
   const { glyph } = props
   const colorLabel = podPalColorLabel(glyph.color)
   return (
     <PodSheet
-      title={`${props.bot.name} のアバター`}
+      title="アバターとカラー"
       onClose={props.onClose}
       bottomInset={props.bottomInset}
       topInset={props.topInset}
@@ -54,6 +56,7 @@ export function PodAvatarSheet(props: {
     >
       <View style={styles.hero}>
         <PodBotGlyph glyph={glyph} size={88} ringColor={theme.surface} />
+        <Text style={styles.botName}>{props.bot.name}</Text>
         <Text testID="pod-avatar-caption" style={styles.caption}>
           {colorLabel
             ? `${POD_PAL_LABELS[glyph.motif]} · ${colorLabel}`
@@ -64,11 +67,15 @@ export function PodAvatarSheet(props: {
       <Text accessibilityRole="header" style={styles.heading}>
         モチーフ
       </Text>
-      <View accessibilityRole="radiogroup" style={styles.grid}>
+      <View
+        accessibilityRole="radiogroup"
+        style={styles.grid}
+        onLayout={(event) => setGridWidth(event.nativeEvent.layout.width)}
+      >
         {POD_PAL_MOTIFS.map((motif) => {
           const selected = motif === glyph.motif
           return (
-            <View key={motif} style={styles.cell}>
+            <View key={motif} style={[styles.cell, cell]}>
               <Pressable
                 testID={`pod-avatar-motif-${motif}`}
                 accessibilityRole="radio"
@@ -96,7 +103,7 @@ export function PodAvatarSheet(props: {
         {POD_PAL_COLORS.map(({ color, label }) => {
           const selected = color === glyph.color.toUpperCase()
           return (
-            <View key={color} style={styles.cell}>
+            <View key={color} style={[styles.cell, cell]}>
               <Pressable
                 testID={`pod-avatar-color-${color.slice(1)}`}
                 accessibilityRole="radio"
@@ -121,6 +128,7 @@ export function PodAvatarSheet(props: {
 function createStyles(theme: PodTheme) {
   return StyleSheet.create({
     hero: { alignItems: 'center', gap: 10, paddingTop: 4, paddingBottom: 6 },
+    botName: { fontSize: 14.5, color: theme.ink, textAlign: 'center' },
     caption: { fontSize: 13.5, color: theme.ink2 },
     heading: {
       fontSize: 13,
@@ -129,12 +137,13 @@ function createStyles(theme: PodTheme) {
       paddingTop: 12,
       paddingBottom: 4
     },
-    grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 2 },
-    cell: { width: '16.666%', alignItems: 'center', paddingVertical: 3 },
+    grid: { flexDirection: 'row', flexWrap: 'wrap' },
+    cell: { alignItems: 'center', paddingVertical: 3 },
+    fourColumns: { width: '25%' },
+    sixColumns: { width: '16.666%' },
     tile: {
-      width: POD_TOUCH + 2,
-      height: POD_TOUCH + 2,
-      maxWidth: '100%',
+      width: POD_MIN_TAP_TARGET,
+      height: POD_MIN_TAP_TARGET,
       borderRadius: 15,
       borderWidth: 2,
       borderColor: 'transparent',

@@ -25,7 +25,7 @@ export function PodGroupPickSheet(
     groups: PodBotGroups
     onAssign: (groupId: string | null) => void
     /** Makes the group and puts the bot in it. */
-    onCreate: (name: string) => void
+    onCreate: (name: string) => boolean
     onManage: () => void
   }
 ) {

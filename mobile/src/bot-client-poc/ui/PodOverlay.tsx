@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, type ComponentProps, type ComponentRef } from 'react'
 import { AccessibilityInfo, Platform, View, type GestureResponderEvent } from 'react-native'
 
-type PodView = ComponentRef<typeof View>
-export type PodFocusTarget = PodView | HTMLElement | number | null
+export type PodView = ComponentRef<typeof View>
+type FocusNode = PodView | HTMLElement | number | null
+export type PodFocusTarget = FocusNode | (() => FocusNode)
 
 export function podPressOrigin(event: GestureResponderEvent): PodFocusTarget {
   return event.currentTarget
@@ -12,7 +13,8 @@ export function podWebElement(target: unknown): HTMLElement | null {
   return typeof HTMLElement !== 'undefined' && target instanceof HTMLElement ? target : null
 }
 
-function focus(target: PodFocusTarget): void {
+function focus(origin: PodFocusTarget): void {
+  const target = typeof origin === 'function' ? origin() : origin
   if (!target) {
     return
   }

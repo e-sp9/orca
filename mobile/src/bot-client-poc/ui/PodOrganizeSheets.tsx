@@ -3,6 +3,7 @@
 // to the next (the quick menu to the group picker, the picker to the groups) and focus still goes
 // back to where the first was opened from.
 import { Text } from 'react-native'
+import { podListedBots, type PodListFilter } from '../core/pod-bot-list'
 import { podGroupOf } from '../core/pod-bot-groups'
 import type { PodBot } from '../core/pod-chat-model'
 import { PodAvatarSheet } from './PodAvatarSheet'
@@ -20,6 +21,8 @@ export function PodOrganizeSheets(props: {
   organize: PodOrganize
   bots: readonly PodBot[]
   creatingThread: boolean
+  filter: PodListFilter
+  searchOpen: boolean
   bottomInset: number
   topInset: number
   origin: PodFocusTarget
@@ -44,25 +47,48 @@ export function PodOrganizeSheets(props: {
       </Text>
     </PodSheet>
   )
+  if (
+    !organize.groupsReady &&
+    (sheet.kind === 'group-pick' || sheet.kind === 'groups' || sheet.kind === 'group-add')
+  ) {
+    return (
+      <PodSheet title="グループを読み込み中…" {...frame}>
+        {null}
+      </PodSheet>
+    )
+  }
   switch (sheet.kind) {
     case 'bot-actions': {
       if (!bot) {
         return gone
       }
-      const index = organize.pinned.findIndex((each) => each.id === bot.id)
+      const pins = props.searchOpen ? organize.pinned : organize.scopedPins
+      const matches =
+        !props.searchOpen && organize.groupId !== null && props.filter !== 'all'
+          ? new Set(
+              podListedBots(pins, { filter: props.filter, query: '', pinned: [] }).map(
+                (each) => each.id
+              )
+            )
+          : null
+      const shownPins = matches ? pins.filter((each) => matches.has(each.id)) : pins
+      const index = shownPins.findIndex((each) => each.id === bot.id)
       return (
         <PodBotActionsSheet
           {...frame}
           bot={bot}
           glyph={organize.glyphOf(bot)}
-          pin={index === -1 ? null : { index, count: organize.pinned.length }}
+          pin={index === -1 ? null : { index, count: shownPins.length }}
+          pinned={organize.pinnedIds.includes(bot.id)}
+          pinsReady={organize.pinsReady}
           groupName={podGroupOf(organize.groups, bot.id)?.name ?? null}
           creatingThread={props.creatingThread}
           onTogglePin={() => {
-            organize.togglePin(bot.id)
-            close()
+            if (organize.togglePin(bot.id)) {
+              close()
+            }
           }}
-          onMovePin={(delta) => organize.movePin(bot.id, delta)}
+          onMovePin={(delta) => organize.movePin(bot.id, delta, shownPins)}
           onOpenGroup={() => props.onSheet({ kind: 'group-pick', botId: bot.id })}
           onNewThread={() => props.onNewThread(bot.id)}
           onOpenProfile={() => props.onOpenProfile(bot.id)}
@@ -89,12 +115,16 @@ export function PodOrganizeSheets(props: {
           bot={bot}
           groups={organize.groups}
           onAssign={(groupId) => {
-            organize.assignGroup(bot.id, groupId)
-            close()
+            if (organize.assignGroup(bot.id, groupId)) {
+              close()
+            }
           }}
           onCreate={(name) => {
-            organize.createGroup(name, bot.id)
-            close()
+            const created = organize.createGroup(name, bot.id)
+            if (created) {
+              close()
+            }
+            return created
           }}
           onManage={() => props.onSheet({ kind: 'groups' })}
         />

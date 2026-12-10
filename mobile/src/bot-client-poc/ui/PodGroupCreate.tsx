@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import {
-  POD_GROUP_NAME_MAX,
+  podGroupInputName,
   podGroupNameProblem,
   podGroupNameProblemText,
   podGroupPresetsLeft,
@@ -14,7 +14,7 @@ import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
 
 export function PodGroupCreate(props: {
   groups: PodBotGroups
-  onCreate: (name: string) => void
+  onCreate: (name: string) => boolean
   testID: string
 }) {
   const theme = usePodTheme()
@@ -26,8 +26,7 @@ export function PodGroupCreate(props: {
   const full = podGroupNameProblem(props.groups, '?') === 'full'
   const presets = podGroupPresetsLeft(props.groups)
   const create = () => {
-    if (problem === null) {
-      props.onCreate(name)
+    if (problem === null && props.onCreate(name)) {
       setName('')
     }
   }
@@ -39,13 +38,12 @@ export function PodGroupCreate(props: {
             testID={`${props.testID}-input`}
             accessibilityLabel="新しいグループ名"
             value={name}
-            onChangeText={setName}
+            onChangeText={(text) => setName(podGroupInputName(text))}
             onSubmitEditing={create}
             onFocus={() => setFocused(Platform.OS === 'web')}
             onBlur={() => setFocused(false)}
             placeholder="新しいグループ名"
             placeholderTextColor={theme.ink3}
-            maxLength={POD_GROUP_NAME_MAX}
             returnKeyType="done"
             editable={!full}
             style={styles.input}

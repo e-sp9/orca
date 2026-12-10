@@ -67,14 +67,18 @@ it('isolates pinned ids and ignores delayed loads from a previous storage genera
   act(() => {
     tree = create(<Screen store={a} />)
   })
-  act(() => pins.toggle('pin-a'))
+  act(() => {
+    pins.toggle('pin-a')
+  })
   act(() => tree?.update(<Screen store={b} />))
   expect(pins.pinnedIds).toEqual([])
   await act(async () => old.resolve('["late-a"]'))
   expect(pins.pinnedIds).toEqual([])
   await act(async () => next.resolve('["pin-b"]'))
   expect(pins.pinnedIds).toEqual(['pin-b'])
-  act(() => pins.toggle('new-b'))
+  act(() => {
+    pins.toggle('new-b')
+  })
   expect([...saved]).toEqual([
     ['podchat.pinnedBotIds.v1.a', '["late-a","pin-a"]'],
     ['podchat.pinnedBotIds.v1.b', '["pin-b","new-b"]']

@@ -31,7 +31,10 @@ function mountPins(store: PodPinnedStore, initial?: readonly string[]) {
     get ids() {
       return pins.pinnedIds
     },
-    toggle: (id: string) => act(() => pins.toggle(id)),
+    toggle: (id: string) =>
+      act(() => {
+        pins.toggle(id)
+      }),
     move: (id: string, delta: -1 | 1, shown: readonly string[]) =>
       act(() => pins.move(id, delta, shown)),
     switchStore: (next: PodPinnedStore) => act(() => tree?.update(<Screen store={next} />))
@@ -85,7 +88,7 @@ it('isolates pending operations by host and saves normal operations immediately'
   await finishOldLoad(['release'])
   expect(pins.ids).toEqual(['design', 'ops'])
 
-  pins.toggle('ops')
+  await act(async () => pins.toggle('ops'))
   expect(pins.ids).toEqual(['design'])
   expect(storage.setItem.mock.calls).toEqual([
     ['podchat.pinnedBotIds.v1.other', '["design","ops"]'],
@@ -150,4 +153,34 @@ it('refuses a tenth pin without touching storage', async () => {
   pins.toggle('one-more')
   expect(pins.ids).toEqual(nine)
   expect(storage.setItem).not.toHaveBeenCalled()
+})
+
+it('shares a delayed read and queues writes across A → B → A', async () => {
+  const finishA = delayNextLoad()
+  const finishB = delayNextLoad()
+  const firstWrite = Promise.withResolvers<void>()
+  const saved = new Map<string, string>()
+  storage.setItem.mockImplementation(async (key, value) => {
+    saved.set(key, value)
+  })
+  storage.setItem.mockImplementationOnce(async (key, value) => {
+    await firstWrite.promise
+    saved.set(key, value)
+  })
+  const pins = mountPins(podAsyncPinnedStore('host'))
+  pins.toggle('first-edit')
+  pins.switchStore(podAsyncPinnedStore('other'))
+  await finishB(['from-other'])
+  pins.switchStore(podAsyncPinnedStore('host'))
+  pins.toggle('second-edit')
+  await finishA(['saved'])
+  expect(pins.ids).toEqual(['saved', 'first-edit', 'second-edit'])
+  expect(storage.getItem.mock.calls).toEqual([[hostKey], ['podchat.pinnedBotIds.v1.other']])
+
+  pins.switchStore(podAsyncPinnedStore('other'))
+  pins.switchStore(podAsyncPinnedStore('host'))
+  pins.toggle('third-edit')
+  expect(storage.setItem.mock.calls).toEqual([[hostKey, '["saved","first-edit","second-edit"]']])
+  await act(async () => firstWrite.resolve())
+  expect(saved.get(hostKey)).toBe('["saved","first-edit","second-edit","third-edit"]')
 })

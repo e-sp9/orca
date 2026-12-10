@@ -6,6 +6,8 @@ import { useCallback, useMemo, useState } from 'react'
 import { POD_PINNED_MAX, podPinnedBots } from '../core/pod-bot-list'
 import {
   podGroupName,
+  podGroupNameProblem,
+  podGroupNameProblemText,
   podNewGroupId,
   type PodBotGroups,
   type PodGroupOp
@@ -19,6 +21,7 @@ import {
 } from '../core/pod-pals'
 import type { PodPinnedStore } from '../core/pod-pinned-store'
 import type { PodFocusTarget } from './PodOverlay'
+import type { PodBotsRead } from './use-pod-chat-data'
 import type { PodOrganizeSheet } from './pod-organize-sheet'
 import {
   podAsyncAvatarStore,
@@ -50,11 +53,13 @@ export type PodOrganizeOptions = {
 export function usePodOrganize(input: {
   demo: boolean
   hostId: string
-  bots: readonly PodBot[]
+  botList: Pick<PodBotsRead, 'bots' | 'loaded' | 'loading' | 'error'>
   options: PodOrganizeOptions
   showToast: (message: string) => void
 }) {
-  const { demo, hostId, bots, options, showToast } = input
+  const { demo, hostId, botList, options, showToast } = input
+  const { bots, loaded, loading, error } = botList
+  const botsCurrent = loaded && !loading && error === null
   const stores = useMemo(
     () => ({
       pinned: demo ? podDemoPinnedStore : podAsyncPinnedStore(hostId),
@@ -65,33 +70,43 @@ export function usePodOrganize(input: {
   )
   const pins = usePodPinned(options.pinnedStore ?? stores.pinned, options.initialPinnedIds)
   const avatars = usePodAvatars(options.avatarStore ?? stores.avatars, options.initialAvatars)
-  const { groups, changeGroups } = usePodGroups(
+  const { groups, groupsReady, changeGroups } = usePodGroups(
     options.groupStore ?? stores.groups,
     options.initialGroups
   )
   const [groupId, setGroupId] = useState<string | null>(options.initialGroupId ?? null)
 
-  const { pinnedIds, toggle, move } = pins
+  const { pinnedIds, ready: pinsReady, toggle, move } = pins
   const pinned = useMemo(() => podPinnedBots(bots, pinnedIds), [bots, pinnedIds])
+  const scopedPins = groups.groups.some((group) => group.id === groupId)
+    ? pinned.filter((bot) => groups.memberOf.get(bot.id) === groupId)
+    : pinned
+  const knownBots = useMemo(
+    () => (botsCurrent ? new Set(bots.map((bot) => bot.id)) : undefined),
+    [bots, botsCurrent]
+  )
   const glyphs = useMemo(() => podGlyphAssignments(bots, avatars.choices), [bots, avatars.choices])
   const glyphOf = useCallback((bot: PodBot) => glyphs.get(bot.id) ?? podGlyphFor(bot), [glyphs])
 
   const togglePin = (botId: string) => {
-    if (pinnedIds.includes(botId)) {
-      toggle(botId)
-      showToast('ピン留めを外しました')
-    } else if (pinnedIds.length >= POD_PINNED_MAX) {
-      showToast(`ピン留めは ${POD_PINNED_MAX} 件までです`)
-    } else {
-      toggle(botId)
-      showToast('ピン留めしました')
+    if (!pinsReady) {
+      return false
     }
+    const next = toggle(botId, knownBots, true)
+    if (next === null) {
+      if (!knownBots || knownBots.has(botId)) {
+        showToast(`ピン留めは ${POD_PINNED_MAX} 件までです`)
+      }
+      return false
+    }
+    showToast(next.includes(botId) ? 'ピン留めしました' : 'ピン留めを外しました')
+    return true
   }
-  const movePin = (botId: string, delta: -1 | 1) =>
+  const movePin = (botId: string, delta: -1 | 1, shown: readonly PodBot[] = scopedPins) =>
     move(
       botId,
       delta,
-      pinned.map((bot) => bot.id)
+      shown.map((bot) => bot.id)
     )
   const setAvatar = (botId: string, choice: PodAvatarChoice | null) => {
     avatars.setAvatar(botId, choice)
@@ -100,26 +115,44 @@ export function usePodOrganize(input: {
     }
   }
   const assignGroup = (botId: string, next: string | null) => {
-    changeGroups({ kind: 'assign', botId, groupId: next })
-    const name = groups.groups.find((group) => group.id === next)?.name
+    const updated = changeGroups({ kind: 'assign', botId, groupId: next }, true)
+    if (!updated) {
+      return false
+    }
+    const name = updated.groups.find((group) => group.id === next)?.name
     showToast(name ? `「${name}」に入れました` : 'グループから外しました')
+    return true
   }
   /** Makes a group, and puts `botId` in it when one is given. */
   const createGroup = (name: string, botId?: string) => {
-    changeGroups({ kind: 'create', id: podNewGroupId(), name, botId })
+    const updated = changeGroups((current) => {
+      const problem = podGroupNameProblem(current, name)
+      if (problem) {
+        showToast(podGroupNameProblemText(problem))
+        return null
+      }
+      return { kind: 'create', id: podNewGroupId(), name, botId }
+    }, true)
+    if (!updated) {
+      return false
+    }
     if (botId !== undefined) {
       showToast(`「${podGroupName(name)}」を作って入れました`)
     }
+    return true
   }
   const changeGroup = (op: PodGroupOp) => {
-    changeGroups(op)
-    if (op.kind === 'remove' && op.groupId === groupId) {
+    const updated = changeGroups(op, true)
+    if (updated && op.kind === 'remove' && op.groupId === groupId) {
       setGroupId(null)
     }
   }
   return {
     pinnedIds,
     pinned,
+    scopedPins,
+    pinsReady,
+    groupsReady,
     glyphOf,
     choices: avatars.choices,
     groups,

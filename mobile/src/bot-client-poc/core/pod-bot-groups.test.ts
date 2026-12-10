@@ -6,6 +6,7 @@ import {
   POD_GROUP_OTHER,
   POD_GROUP_PRESETS,
   applyPodGroupOp,
+  podGroupInputName,
   podGroupName,
   podGroupNameProblem,
   podGroupNameProblemText,
@@ -164,4 +165,19 @@ describe('applyPodGroupOp', () => {
     expect(podGroupOf(merged, 'a')?.id).toBe('new')
     expect(podGroupOf(merged, 'b')?.id).toBe('new')
   })
+})
+
+it('keeps twenty whole emoji in both the group input and saved name', () => {
+  const emoji = '👩🏽‍💻'
+  const long = emoji.repeat(21)
+  const expected = emoji.repeat(20)
+  expect(podGroupInputName(long)).toBe(expected)
+  const created = applyPodGroupOp(POD_GROUPS_EMPTY, { kind: 'create', id: 'emoji', name: long })
+  expect(created.groups[0]?.name).toBe(expected)
+  const renamed = applyPodGroupOp(created, {
+    kind: 'rename',
+    groupId: 'emoji',
+    name: '😀'.repeat(21)
+  })
+  expect(renamed.groups[0]?.name).toBe('😀'.repeat(20))
 })

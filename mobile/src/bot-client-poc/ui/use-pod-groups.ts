@@ -22,10 +22,11 @@ export function podAsyncGroupStore(hostId: string): PodGroupStore {
 
 export const podDemoGroupStore = createPodGroupStore(AsyncStorage, POD_GROUPS_DEMO_STORAGE_KEY)
 
-export function usePodGroups(
-  store: PodGroupStore,
-  initial: PodBotGroups = POD_GROUPS_EMPTY
-): { groups: PodBotGroups; changeGroups: (op: PodGroupOp) => void } {
-  const { value, change } = usePodStored<PodBotGroups, PodGroupOp>(store, initial, applyPodGroupOp)
-  return { groups: value, changeGroups: change }
+export function usePodGroups(store: PodGroupStore, initial: PodBotGroups = POD_GROUPS_EMPTY) {
+  const { value, ready, change } = usePodStored<PodBotGroups, PodGroupOp>(
+    store,
+    initial,
+    applyPodGroupOp
+  )
+  return { groups: value, groupsReady: ready, changeGroups: change }
 }

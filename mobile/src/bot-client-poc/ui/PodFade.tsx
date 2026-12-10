@@ -42,7 +42,7 @@ export function PodFade({
   stops: readonly PodFadeStop[]
   edge: 'top' | 'bottom'
 }) {
-  const height = Math.max(1, Math.ceil(stops.at(-1)?.at ?? 1))
+  const height = Math.max(1, Math.ceil(stops[stops.length - 1]?.at ?? 1))
   const top = edge === 'top'
   const [width, setWidth] = useState(0)
   return (

@@ -58,7 +58,7 @@ export function PodTalkListStage(props: {
                 ringColor={selected ? theme.surfaceHover : props.canvas}
               />
               <View style={styles.label}>
-                <Text numberOfLines={1} style={[styles.name, selected && styles.nameSelected]}>
+                <Text numberOfLines={2} style={[styles.name, selected && styles.nameSelected]}>
                   {bot.name}
                 </Text>
                 {bot.needsYou > 0 ? <View style={styles.needsDot} /> : null}
@@ -102,7 +102,13 @@ function createStyles(theme: PodTheme) {
       gap: 6,
       maxWidth: '100%'
     },
-    name: { flexShrink: 1, fontSize: 13, fontWeight: '400', color: theme.ink2 },
+    name: {
+      flexShrink: 1,
+      textAlign: 'center',
+      fontSize: 13,
+      fontWeight: '400',
+      color: theme.ink2
+    },
     nameSelected: { color: theme.ink, fontWeight: '500' },
     // What waits on you: one small quiet dot, never a number.
     needsDot: {

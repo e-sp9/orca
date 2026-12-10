@@ -39,7 +39,8 @@ export function usePodChatSearch(
     (next: string) => {
       setQuery(next)
       // Pinned at once, so rows arriving while the search is open never move the reader.
-      setWanted(podChatSearchHits(messages, next).at(-1) ?? null)
+      const hits = podChatSearchHits(messages, next)
+      setWanted(hits[hits.length - 1] ?? null)
     },
     [messages]
   )

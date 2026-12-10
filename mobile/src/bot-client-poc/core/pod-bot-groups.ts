@@ -39,9 +39,19 @@ export type PodGroupOp =
   | { kind: 'assign'; botId: string; groupId: string | null }
   | { kind: 'collapse'; sectionId: string; collapsed: boolean }
 
+const groupNameSegmenter =
+  typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function' ? new Intl.Segmenter() : null
+
+export function podGroupInputName(value: string): string {
+  const characters = groupNameSegmenter
+    ? Array.from(groupNameSegmenter.segment(value), ({ segment }) => segment)
+    : Array.from(value)
+  return characters.slice(0, POD_GROUP_NAME_MAX).join('')
+}
+
 /** A name as it is kept: one line, single spaces, at most POD_GROUP_NAME_MAX characters. */
 export function podGroupName(value: string): string {
-  return [...value.replace(/\s+/g, ' ').trim()].slice(0, POD_GROUP_NAME_MAX).join('')
+  return podGroupInputName(value.replace(/\s+/g, ' ').trim())
 }
 
 function nameKey(value: string): string {

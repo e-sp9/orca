@@ -7,18 +7,29 @@ export type PodKeyValueStorage = {
 }
 
 export type PodStore<T> = {
+  identity?: object
   /** The saved value, or null when nothing (readable) was saved. Rejects when the read itself
    *  failed: a failed read must not look like an empty store that is safe to overwrite. */
   load(): Promise<T | null>
   save(value: T): Promise<void>
 }
 
+const storageIdentities = new WeakMap<PodKeyValueStorage, Map<string, object>>()
+
 export function createPodJsonStore<T>(
   storage: PodKeyValueStorage,
   key: string,
   codec: { parse: (raw: string | null) => T | null; serialize: (value: T) => string }
 ): PodStore<T> {
+  let keys = storageIdentities.get(storage)
+  if (!keys) {
+    keys = new Map()
+    storageIdentities.set(storage, keys)
+  }
+  const identity = keys.get(key) ?? {}
+  keys.set(key, identity)
   return {
+    identity,
     load: async () => codec.parse(await storage.getItem(key)),
     async save(value: T): Promise<void> {
       try {

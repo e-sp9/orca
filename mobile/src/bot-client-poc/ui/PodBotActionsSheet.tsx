@@ -16,6 +16,8 @@ export function PodBotActionsSheet(props: {
   glyph: PodGlyph
   /** The bot's place on the pinned stage and how many are on it; null when it isn't pinned. */
   pin: { index: number; count: number } | null
+  pinned: boolean
+  pinsReady: boolean
   groupName: string | null
   creatingThread: boolean
   bottomInset: number
@@ -60,10 +62,11 @@ export function PodBotActionsSheet(props: {
       <PodSheetRow
         testID="pod-bot-actions-pin"
         icon={(color) => <PinIcon color={color} size={18} />}
-        label={pin ? 'ピン留めを外す' : 'ピン留めする'}
+        label={props.pinned ? 'ピン留めを外す' : 'ピン留めする'}
+        disabled={!props.pinsReady}
         onPress={props.onTogglePin}
       />
-      {pin && pin.count >= 2 ? (
+      {props.pinsReady && pin && pin.count >= 2 ? (
         <>
           <PodSheetRow
             testID="pod-bot-actions-earlier"

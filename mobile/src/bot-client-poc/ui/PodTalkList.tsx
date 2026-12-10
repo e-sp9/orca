@@ -7,7 +7,7 @@ import type { GestureResponderEvent } from 'react-native'
 // the canvas on a phone, a sidebar tone beside an open chat. Tapping search opens the search
 // screen: filter chips across the top and every bot in one list. Pull down to read the list again;
 // a failed read shows PodBotsFailure's card, or its slim row above a list it couldn't refresh.
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { PodBot, PodGlyph, PodHostLink } from '../core/pod-chat-model'
 import type { PodReadFailure } from '../core/pod-read-recovery'
@@ -17,7 +17,7 @@ import { podGroupPills, podTalkListView } from '../core/pod-group-view'
 import { PodBotsFailure, PodBotsStaleRow } from './PodBotsFailure'
 import { PodFade, podFadeStops } from './PodFade'
 import { PodGroupPills } from './PodGroupPills'
-import { podPressOrigin, type PodFocusTarget } from './PodOverlay'
+import { podPressOrigin, type PodFocusTarget, type PodView } from './PodOverlay'
 import { PodTalkListDock } from './PodTalkListDock'
 import { PodTalkListSections } from './PodTalkListSections'
 import { PodTalkListStage } from './PodTalkListStage'
@@ -86,11 +86,25 @@ export function PodTalkList(props: PodTalkListProps) {
   const view = podTalkListView(props)
   const pills = useMemo(() => podGroupPills(props.bots, props.groups), [props.bots, props.groups])
   const pinnedIds = useMemo(() => new Set(props.pinned.map((bot) => bot.id)), [props.pinned])
-  const pressOf = (bot: PodBot) =>
-    podBotPress(bot, pinnedIds.has(bot.id), podGroupOf(props.groups, bot.id)?.name ?? null, {
-      onMenu: props.onBotMenu,
-      onTogglePin: props.onTogglePin
-    })
+  const botTargets = useRef(new Map<string, PodView>())
+  const groupTarget = useRef<PodView>(null)
+  const dockTarget = useRef<PodView>(null)
+  const pressOf = (bot: PodBot) => ({
+    ...podBotPress(
+      bot,
+      pinnedIds.has(bot.id),
+      podGroupOf(props.groups, bot.id)?.name ?? null,
+      { onMenu: props.onBotMenu, onTogglePin: props.onTogglePin },
+      () => botTargets.current.get(bot.id) ?? groupTarget.current ?? dockTarget.current
+    ),
+    ref: (node: PodView | null) => {
+      if (node) {
+        botTargets.current.set(bot.id, node)
+      } else {
+        botTargets.current.delete(bot.id)
+      }
+    }
+  })
   const needsActive = props.filter === 'needs-you'
   // With no bots to show, a failure replaces the list; over a list, a slim row says it is stale.
   const failedEmpty = props.error !== null && props.bots.length === 0
@@ -123,6 +137,7 @@ export function PodTalkList(props: PodTalkListProps) {
         <PodGroupPills
           pills={pills}
           groupId={view.groupId}
+          activeRef={groupTarget}
           onGroup={props.onGroup}
           onManage={(event) => props.onManageGroups(podPressOrigin(event))}
         />
@@ -161,7 +176,7 @@ export function PodTalkList(props: PodTalkListProps) {
 
         {!props.searchOpen && needsActive ? (
           <Text style={styles.sectionLabel} accessibilityRole="header">
-            要確認 {needsTotal} 件
+            要確認 {view.needsTotal} 件
           </Text>
         ) : null}
 
@@ -223,6 +238,7 @@ export function PodTalkList(props: PodTalkListProps) {
         onOpenSearch={props.onOpenSearch}
         onCloseSearch={props.onCloseSearch}
         onHeight={setDockHeight}
+        fallbackRef={dockTarget}
       />
     </View>
   )

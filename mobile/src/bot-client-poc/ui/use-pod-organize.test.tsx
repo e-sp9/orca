@@ -1,8 +1,10 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { POD_PINNED_MAX } from '../core/pod-bot-list'
+import type { PodBotsRead } from './use-pod-chat-data'
 import { podGroupOf } from '../core/pod-bot-groups'
 import type { PodBot } from '../core/pod-chat-model'
+import { podReadFailure } from '../core/pod-read-recovery'
 import { usePodAvatars, podAsyncAvatarStore } from './use-pod-avatars'
 import { podAsyncGroupStore, usePodGroups } from './use-pod-groups'
 import { usePodOrganize, type PodOrganizeOptions } from './use-pod-organize'
@@ -137,8 +139,12 @@ it('replays group changes made before the read on top of the saved groups', asyn
   const load = delayNextLoad()
   const groups = mount((hostId) => usePodGroups(groupStore(hostId)))
 
-  act(() => groups.current.changeGroups({ kind: 'create', id: 'new', name: '新規', botId: 'ops' }))
-  act(() => groups.current.changeGroups({ kind: 'collapse', sectionId: 'new', collapsed: true }))
+  act(() => {
+    groups.current.changeGroups({ kind: 'create', id: 'new', name: '新規', botId: 'ops' })
+  })
+  act(() => {
+    groups.current.changeGroups({ kind: 'collapse', sectionId: 'new', collapsed: true })
+  })
   expect(groups.current.groups.groups).toEqual([{ id: 'new', name: '新規' }])
   expect(storage.setItem).not.toHaveBeenCalled()
 
@@ -162,27 +168,59 @@ it('replays group changes made before the read on top of the saved groups', asyn
   ])
 
   // An operation that changes nothing (a taken name) writes nothing.
-  act(() => groups.current.changeGroups({ kind: 'create', id: 'again', name: '仕事' }))
+  act(() => {
+    groups.current.changeGroups({ kind: 'create', id: 'again', name: '仕事' })
+  })
   expect(storage.setItem).toHaveBeenCalledTimes(1)
 })
 
 it('never writes groups over storage it could not read', async () => {
   const load = delayNextLoad()
   const groups = mount((hostId) => usePodGroups(groupStore(hostId)))
-  act(() => groups.current.changeGroups({ kind: 'create', id: 'a', name: 'A' }))
+  act(() => {
+    groups.current.changeGroups({ kind: 'create', id: 'a', name: 'A' })
+  })
   await load.fail()
-  act(() => groups.current.changeGroups({ kind: 'create', id: 'b', name: 'B' }))
+  act(() => {
+    groups.current.changeGroups({ kind: 'create', id: 'b', name: 'B' })
+  })
 
   expect(groups.current.groups.groups.map((group) => group.name)).toEqual(['A', 'B'])
   expect(storage.setItem).not.toHaveBeenCalled()
 })
 
-function mountOrganize(bots: PodBot[], options: PodOrganizeOptions = {}) {
+function mountOrganize(
+  bots: PodBot[],
+  options: PodOrganizeOptions = {},
+  {
+    listState = { loaded: true, loading: false, error: null },
+    loadPins,
+    loadGroups
+  }: {
+    listState?: Pick<PodBotsRead, 'loaded' | 'loading' | 'error'>
+    loadPins?: Promise<string | null>
+    loadGroups?: Promise<string | null>
+  } = {}
+) {
   const toasts: string[] = []
-  storage.getItem.mockResolvedValue(null)
+  storage.getItem.mockImplementation((key) => {
+    if (loadPins && key === 'podchat.pinnedBotIds.v1.host') {
+      return loadPins
+    }
+    if (loadGroups && key === GROUPS) {
+      return loadGroups
+    }
+    return Promise.resolve(null)
+  })
   storage.setItem.mockResolvedValue()
   const organize = mount((hostId) =>
-    usePodOrganize({ demo: false, hostId, bots, options, showToast: (text) => toasts.push(text) })
+    usePodOrganize({
+      demo: false,
+      hostId,
+      botList: { bots, ...listState },
+      options,
+      showToast: (text) => toasts.push(text)
+    })
   )
   return { organize, toasts }
 }
@@ -193,19 +231,29 @@ it('pins, moves and unpins with a toast, and refuses a pin past the cap', async 
   await act(async () => {})
   expect(organize.current.pinned).toEqual([])
 
-  act(() => organize.current.togglePin('b1'))
-  act(() => organize.current.togglePin('b2'))
+  act(() => {
+    organize.current.togglePin('b1')
+  })
+  act(() => {
+    organize.current.togglePin('b2')
+  })
   act(() => organize.current.movePin('b2', -1))
   expect(organize.current.pinned.map((each) => each.id)).toEqual(['b2', 'b1'])
-  act(() => organize.current.togglePin('b1'))
+  act(() => {
+    organize.current.togglePin('b1')
+  })
   expect(organize.current.pinnedIds).toEqual(['b2'])
   expect(toasts).toEqual(['ピン留めしました', 'ピン留めしました', 'ピン留めを外しました'])
 
   for (const each of [...bots.slice(3, POD_PINNED_MAX), ...bots.slice(0, 2)]) {
-    act(() => organize.current.togglePin(each.id))
+    act(() => {
+      organize.current.togglePin(each.id)
+    })
   }
   expect(organize.current.pinnedIds).toHaveLength(POD_PINNED_MAX)
-  act(() => organize.current.togglePin(`b${POD_PINNED_MAX}`))
+  act(() => {
+    organize.current.togglePin(`b${POD_PINNED_MAX}`)
+  })
   expect(organize.current.pinnedIds).toHaveLength(POD_PINNED_MAX)
   expect(toasts.at(-1)).toBe(`ピン留めは ${POD_PINNED_MAX} 件までです`)
 })
@@ -233,13 +281,19 @@ it('makes a group with a bot in it, narrows to it, and widens again when it is d
   const { organize, toasts } = mountOrganize([bot('a'), bot('b')])
   await act(async () => {})
 
-  act(() => organize.current.createGroup('仕事', 'a'))
+  act(() => {
+    organize.current.createGroup('仕事', 'a')
+  })
   const made = organize.current.groups.groups[0]
   expect(made?.name).toBe('仕事')
   expect(podGroupOf(organize.current.groups, 'a')?.id).toBe(made?.id)
 
-  act(() => organize.current.assignGroup('b', made?.id ?? null))
-  act(() => organize.current.assignGroup('a', null))
+  act(() => {
+    organize.current.assignGroup('b', made?.id ?? null)
+  })
+  act(() => {
+    organize.current.assignGroup('a', null)
+  })
   expect(toasts).toEqual([
     '「仕事」を作って入れました',
     '「仕事」に入れました',
@@ -262,18 +316,101 @@ it('uses the demo host’s own keys, apart from a paired desktop’s', async () 
     usePodOrganize({
       demo: true,
       hostId: 'host',
-      bots: [bot('a')],
+      botList: { bots: [bot('a')], loaded: true, loading: false, error: null },
       options: {},
       showToast: () => {}
     })
   )
   await act(async () => {})
-  act(() => organize.current.togglePin('a'))
+  act(() => {
+    organize.current.togglePin('a')
+  })
   act(() => organize.current.setAvatar('a', { motif: 'fox' }))
-  act(() => organize.current.createGroup('メイン'))
+  act(() => {
+    organize.current.createGroup('メイン')
+  })
   expect(storage.setItem.mock.calls.map(([key]) => key)).toEqual([
     'podchat.demo.pinnedBotIds.v1',
     'podchat.demo.botAvatars.v1',
     'podchat.demo.botGroups.v1'
   ])
+})
+
+it('waits for saved pins and groups before accepting a pin or confirming group creation', async () => {
+  const pins = Promise.withResolvers<string>()
+  const groups = Promise.withResolvers<string>()
+  const existing = Array.from({ length: 9 }, (_, index) => bot(`p${index}`))
+  const { organize, toasts } = mountOrganize(
+    [...existing, bot('new')],
+    {},
+    {
+      loadPins: pins.promise,
+      loadGroups: groups.promise
+    }
+  )
+
+  act(() => {
+    expect(organize.current.togglePin('new')).toBe(false)
+    expect(organize.current.createGroup('仕事', 'new')).toBe(false)
+  })
+  expect(toasts).toEqual([])
+  expect(storage.setItem).not.toHaveBeenCalled()
+
+  await act(async () => {
+    pins.resolve(JSON.stringify(existing.map((each) => each.id)))
+    groups.resolve(JSON.stringify({ groups: [{ id: 'work', name: '仕事' }] }))
+  })
+  act(() => {
+    expect(organize.current.togglePin('new')).toBe(false)
+    expect(organize.current.createGroup('仕事', 'new')).toBe(false)
+  })
+  expect(toasts).toEqual(['ピン留めは 9 件までです', '同じ名前のグループがあります'])
+  expect(organize.current.groups.groups).toEqual([{ id: 'work', name: '仕事' }])
+  expect(storage.setItem).not.toHaveBeenCalled()
+})
+
+it.each([
+  { loaded: true, loading: false, error: null },
+  { loaded: false, loading: true, error: null },
+  { loaded: true, loading: false, error: podReadFailure(new Error('host offline')) }
+])(
+  'only reclaims deleted pins with a current host list ($loaded, $loading, $error)',
+  async (listState) => {
+    const deleted = Array.from({ length: 9 }, (_, index) => `deleted${index}`)
+    const { organize } = mountOrganize(
+      [bot('new')],
+      {},
+      {
+        listState,
+        loadPins: Promise.resolve(JSON.stringify(deleted))
+      }
+    )
+    await act(async () => {})
+
+    const accepted = listState.loaded && listState.error === null
+    await act(async () => expect(organize.current.togglePin('new')).toBe(accepted))
+    expect(organize.current.pinnedIds).toEqual(accepted ? ['new'] : deleted)
+    expect(storage.setItem.mock.calls).toEqual(
+      accepted ? [['podchat.pinnedBotIds.v1.host', '["new"]']] : []
+    )
+  }
+)
+
+it('moves a pin past intervening pins in other groups', async () => {
+  const { organize } = mountOrganize([bot('first'), bot('outside'), bot('second')], {
+    initialGroupId: 'work',
+    initialPinnedIds: ['first', 'outside', 'second'],
+    initialGroups: {
+      groups: [{ id: 'work', name: '仕事' }],
+      memberOf: new Map([
+        ['first', 'work'],
+        ['second', 'work']
+      ]),
+      collapsed: []
+    }
+  })
+  await act(async () => {})
+  expect(organize.current.scopedPins.map((each) => each.id)).toEqual(['first', 'second'])
+  act(() => organize.current.movePin('second', -1))
+  expect(organize.current.pinnedIds).toEqual(['second', 'outside', 'first'])
 })
