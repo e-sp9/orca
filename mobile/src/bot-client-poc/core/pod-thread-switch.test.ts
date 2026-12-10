@@ -60,4 +60,10 @@ describe('chat switching', () => {
     ).toEqual(['live', 'new'])
     expect(podSwitchableThreads([], 'home', null, [])).toHaveLength(1)
   })
+  it('preserves the picked chat until the host lists the same chat ID', () => {
+    const picked = thread('Picked title', 1, { chatId: 'notes', itemsChatId: 'original' })
+    const listed = thread('Updated title', 2, { chatId: 'notes', itemsChatId: 'current' })
+    expect(podSwitchableThreads([], null, picked, [])).toEqual([picked])
+    expect(podSwitchableThreads([listed], null, picked, [])).toEqual([listed])
+  })
 })

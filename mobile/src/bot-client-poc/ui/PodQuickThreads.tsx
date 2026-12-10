@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   Pressable,
   ScrollView,
@@ -20,8 +21,11 @@ import { ChevronDownIcon, PlusIcon } from './PodIcons'
 import { usePodTheme, POD_MIN_TAP_TARGET } from './pod-theme'
 
 export const POD_QUICK_HEIGHT = POD_MIN_TAP_TARGET
+const PILL_HEIGHT = 28
 const EDGE_FADE = 20
-const RIGHT_STOPS = podFadeStops(0, EDGE_FADE)
+const EDGE_INSET = (POD_QUICK_HEIGHT - PILL_HEIGHT) / 2
+const EDGE_STOPS = podFadeStops(0, EDGE_FADE)
+const SCROLL_THRESHOLD = 2
 
 export function PodQuickThreads(props: {
   compact: boolean
@@ -36,6 +40,10 @@ export function PodQuickThreads(props: {
   onNew: () => void
 }) {
   const theme = usePodTheme()
+  const [viewportWidth, setViewportWidth] = useState(0)
+  const [contentWidth, setContentWidth] = useState(0)
+  const [offsetX, setOffsetX] = useState(0)
+  const maxOffset = contentWidth - viewportWidth
   const { threads, current, counts } = props
   const waiting = threads.some(
     (thread) => thread.chatId !== current && podThreadNeeds(thread, counts) > 0
@@ -49,6 +57,10 @@ export function PodQuickThreads(props: {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.pills}
           keyboardShouldPersistTaps="handled"
+          onLayout={({ nativeEvent }) => setViewportWidth(nativeEvent.layout.width)}
+          onContentSizeChange={setContentWidth}
+          onScroll={({ nativeEvent }) => setOffsetX(nativeEvent.contentOffset.x)}
+          scrollEventThrottle={16}
         >
           {podQuickThreads(threads, current, counts).map((thread) => {
             const selected = thread.chatId === current
@@ -95,7 +107,24 @@ export function PodQuickThreads(props: {
             )
           })}
         </ScrollView>
-        <PodFade id="pod-fade-quick-right" color={theme.bg} edge="right" stops={RIGHT_STOPS} />
+        {Math.min(offsetX, maxOffset) > SCROLL_THRESHOLD ? (
+          <PodFade
+            id="pod-fade-quick-left"
+            color={theme.bg}
+            edge="left"
+            inset={EDGE_INSET}
+            stops={EDGE_STOPS}
+          />
+        ) : null}
+        {viewportWidth > 0 && maxOffset - Math.max(0, offsetX) > SCROLL_THRESHOLD ? (
+          <PodFade
+            id="pod-fade-quick-right"
+            color={theme.bg}
+            edge="right"
+            inset={EDGE_INSET}
+            stops={EDGE_STOPS}
+          />
+        ) : null}
       </View>
       <Pressable
         testID="pod-quick-all"
@@ -147,7 +176,7 @@ const styles = StyleSheet.create({
   target: { height: POD_QUICK_HEIGHT, justifyContent: 'center' },
   pill: {
     borderRadius: 18,
-    minHeight: 28,
+    minHeight: PILL_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
