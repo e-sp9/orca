@@ -62,10 +62,8 @@ it('fades the right edge of a code block only while more of it lies that way', (
   act(() => {
     tree = create(<PodMarkdown text={'```ts\nconst value = 1 // a long line\n```'} />)
   })
-  const fades = () => tree!.root.findAllByType('linearGradient' as never).length
-  const scroller = tree!.root.find(
-    (node) => node.type === ('div' as never) && node.props.horizontal === true
-  )
+  const fades = () => tree!.root.findAllByType('linearGradient').length
+  const scroller = tree!.root.find((node) => node.type === 'div' && node.props.horizontal === true)
   // Nothing is measured yet.
   expect(fades()).toBe(0)
   act(() => {

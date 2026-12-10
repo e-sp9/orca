@@ -11,11 +11,8 @@ import { podContrastRatio } from './pod-glyph-contrast'
 const DARK_CANVAS = '#141414'
 
 function hue(hex: string): number {
-  const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255) as [
-    number,
-    number,
-    number
-  ]
+  const channel = (at: number) => Number.parseInt(hex.slice(at, at + 2), 16) / 255
+  const [r, g, b] = [channel(1), channel(3), channel(5)]
   const max = Math.max(r, g, b)
   const spread = max - Math.min(r, g, b)
   const sector =

@@ -251,7 +251,8 @@ export function podPersonBlocks(
     case 'took-over':
       // The owner's goal is theirs; the turn's text is the agent's context.
       return tookOverGoalBlocks(body) ?? NOTHING
-    default:
+    case undefined:
+    case 'connector':
       break
   }
   if (body.typedBy?.by === 'agent' && body.origin !== 'connector') {

@@ -1,4 +1,3 @@
-import type { ScrollViewInstance } from 'react-native'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { POD_READER_DRAG_MS } from '../core/pod-chat-scroll'
@@ -22,7 +21,7 @@ const VIEWPORT = 600
 /** A chat at its newest row: 2000 of content in a 600 view, following. */
 function mountAtEnd() {
   const scrollToEnd = vi.fn()
-  const scroll = { current: { scrollToEnd } as unknown as ScrollViewInstance }
+  const scroll = { current: { scrollToEnd } }
   const offsetY = { current: 0 }
   let follow!: ReturnType<typeof usePodChatFollow>
   function Screen() {

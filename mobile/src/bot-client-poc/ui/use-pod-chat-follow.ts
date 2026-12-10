@@ -17,7 +17,7 @@ const FOLLOW_AGAIN_MS = 160
 const FOLLOW_EXPIRES_MS = 320
 
 export function usePodChatFollow(options: {
-  scroll: RefObject<ScrollViewInstance | null>
+  scroll: RefObject<Pick<ScrollViewInstance, 'scrollToEnd'> | null>
   offsetY: RefObject<number>
   onMoved: () => void
   onJumpVisibility: (visible: boolean) => void

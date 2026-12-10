@@ -1,6 +1,6 @@
 // A picture's way from the composer's draft to the host: the upload's start, parts and commit, then
 // the send that names the stored path. Every call is one of the official typed operations.
-import { describe, expect, it } from 'vitest'
+import { assert, describe, expect, it } from 'vitest'
 import {
   AGENT_SESSION_ATTACHMENT_CHUNK_BASE64_CHARS,
   AGENT_SESSION_ATTACHMENT_CHUNK_BYTES
@@ -60,7 +60,17 @@ describe('uploading a picked picture', () => {
 
     const appends = calls
       .filter((call) => call.method === 'agentSessionAttachment.uploadAppend')
-      .map((call) => call.params as { offset: number; contentBase64: string })
+      .map(({ params }) => {
+        assert(
+          typeof params === 'object' &&
+            params !== null &&
+            'offset' in params &&
+            typeof params.offset === 'number' &&
+            'contentBase64' in params &&
+            typeof params.contentBase64 === 'string'
+        )
+        return { offset: params.offset, contentBase64: params.contentBase64 }
+      })
     expect(appends.map((part) => part.offset)).toEqual([
       0,
       AGENT_SESSION_ATTACHMENT_CHUNK_BYTES,
@@ -173,16 +183,16 @@ describe('uploading a picked picture', () => {
     expect(await pod.send('chat-1', { text: 'これを見て', imagePaths: [STORED] })).toEqual({
       status: 'accepted'
     })
-    const sent = calls.find((call) => call.method === 'agentSession.send')?.params as {
-      body: { kind: string; role: string; blocks: unknown[] }
-    }
-    expect(sent.body).toMatchObject({
-      kind: 'message',
-      role: 'user',
-      blocks: [
-        { type: 'text', text: 'これを見て' },
-        { type: 'image-ref', path: STORED }
-      ]
+    const sent = calls.find((call) => call.method === 'agentSession.send')?.params
+    expect(sent).toMatchObject({
+      body: {
+        kind: 'message',
+        role: 'user',
+        blocks: [
+          { type: 'text', text: 'これを見て' },
+          { type: 'image-ref', path: STORED }
+        ]
+      }
     })
     // A picture with no words is a message of its own.
     await pod.send('chat-1', { text: '', imagePaths: [STORED] })

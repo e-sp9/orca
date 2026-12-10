@@ -479,7 +479,7 @@ describe('a chat with what Orca wrote for the agent in it', () => {
           revision: 1,
           sequence: 4,
           observedAt: 1,
-          body: { kind: 'turn', turnId: 't', state: 'running' } as AgentJournalItemBody
+          body: { kind: 'turn', turnId: 't', state: 'running' } satisfies AgentJournalItemBody
         }
       ].map((item) => [item.itemId, item] as const)
     )
