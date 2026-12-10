@@ -1,29 +1,29 @@
-// The canvas PodChat's native screen draws picked photos on: a WebView too small to see, holding
-// the page from core/pod-image-canvas-bridge. It is brought up the first time a photo is picked
-// and stays for the screen's life. The page gets no URL to load and no file access: the picture
-// goes in as base64 and comes back as base64.
 import type { ReactElement } from 'react'
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { WebView } from 'react-native-webview'
-import {
-  createPodImageCanvasBridge,
-  POD_IMAGE_CANVAS_PAGE,
-  podImageCanvasScript
-} from '../core/pod-image-canvas-bridge'
+import { createPodImageCanvasBridge, podImageCanvasScript } from '../core/pod-image-canvas-bridge'
+import { podImageCanvasPage } from '../core/pod-image-canvas-page'
 import type { PodImageCanvas } from '../core/pod-image-fit'
 
-const PAGE_URL = 'about:blank'
-const PAGE = { html: POD_IMAGE_CANVAS_PAGE, baseUrl: PAGE_URL }
-const EVERY_ORIGIN = ['*']
+const PAGE_ORIGIN = 'https://pod-image-canvas.invalid'
+const PAGE_URL = `${PAGE_ORIGIN}/`
+const CANVAS_ORIGINS = [PAGE_ORIGIN]
 
 export function usePodImageCanvas(): { canvas: PodImageCanvas; host: ReactElement | null } {
   const view = useRef<WebView>(null)
-  const [wanted, setWanted] = useState(false)
+  const mounted = useRef(false)
+  const [generation, setGeneration] = useState<number | null>(null)
   const bridge = useMemo(
     () =>
       createPodImageCanvasBridge({
-        wake: () => setWanted(true),
+        wake: (active) => {
+          if (!mounted.current) {
+            throw new Error('The image canvas is not mounted')
+          }
+          setGeneration(active)
+        },
+        reset: setGeneration,
         send: (command) => {
           if (!view.current) {
             throw new Error('The image canvas is not mounted')
@@ -33,35 +33,54 @@ export function usePodImageCanvas(): { canvas: PodImageCanvas; host: ReactElemen
       }),
     []
   )
-  // The page's process can be taken by the system: what waited fails, and a reload starts it again.
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      bridge.lost()
+    }
+  }, [bridge])
+  const page = useMemo(
+    () => ({ html: podImageCanvasPage(generation ?? 0), baseUrl: PAGE_URL }),
+    [generation]
+  )
   const restart = (): void => {
-    bridge.lost()
-    view.current?.reload()
+    if (mounted.current && generation === bridge.generation) {
+      setGeneration(bridge.lost())
+    }
   }
-  const host = wanted ? (
-    <View
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={styles.unseen}
-    >
-      <WebView
-        ref={view}
-        originWhitelist={EVERY_ORIGIN}
-        source={PAGE}
-        onMessage={(event) => bridge.receive(event.nativeEvent.data)}
-        onShouldStartLoadWithRequest={(request) => request.url === PAGE_URL}
-        onRenderProcessGone={restart}
-        onContentProcessDidTerminate={restart}
-        setSupportMultipleWindows={false}
-        javaScriptCanOpenWindowsAutomatically={false}
-        allowFileAccess={false}
-        allowFileAccessFromFileURLs={false}
-        allowUniversalAccessFromFileURLs={false}
-        style={styles.page}
-      />
-    </View>
-  ) : null
+  const host =
+    generation !== null ? (
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={styles.unseen}
+      >
+        <WebView
+          key={generation}
+          ref={view}
+          originWhitelist={CANVAS_ORIGINS}
+          source={page}
+          onMessage={({ nativeEvent }) => {
+            // Android's WebMessageListener supplies the origin, while legacy bridges send the URL.
+            if (nativeEvent.url === PAGE_ORIGIN || nativeEvent.url === PAGE_URL) {
+              bridge.receive(nativeEvent.data, generation)
+            }
+          }}
+          onError={restart}
+          onShouldStartLoadWithRequest={(request) => request.url === PAGE_URL}
+          onRenderProcessGone={restart}
+          onContentProcessDidTerminate={restart}
+          setSupportMultipleWindows={false}
+          javaScriptCanOpenWindowsAutomatically={false}
+          allowFileAccess={false}
+          allowFileAccessFromFileURLs={false}
+          allowUniversalAccessFromFileURLs={false}
+          style={styles.page}
+        />
+      </View>
+    ) : null
   return { canvas: bridge.canvas, host }
 }
 

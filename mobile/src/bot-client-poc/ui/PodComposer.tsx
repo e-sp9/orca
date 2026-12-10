@@ -76,6 +76,7 @@ export function PodComposer(props: {
   const [focused, setFocused] = useState(false)
   const canSend =
     !props.sending &&
+    !props.attaching &&
     props.failed?.status !== 'unknown' &&
     (props.draftText.trim().length > 0 || props.draftImages.length > 0)
 
@@ -88,7 +89,14 @@ export function PodComposer(props: {
 
   return (
     <View style={styles.column}>
-      {props.failed ? <FailedBar failed={props.failed} styles={styles} theme={theme} /> : null}
+      {props.failed ? (
+        <FailedBar
+          failed={props.failed}
+          styles={styles}
+          theme={theme}
+          attaching={props.attaching === true}
+        />
+      ) : null}
       <View style={[styles.pill, podFloatShadow(theme), focused && styles.focused]}>
         {props.draftImages.length > 0 ? (
           <ScrollView
@@ -280,8 +288,10 @@ function createStyles(theme: PodTheme) {
 function FailedBar({
   failed,
   styles,
-  theme
+  theme,
+  attaching
 }: {
+  attaching: boolean
   failed: PodFailedSend
   styles: ReturnType<typeof createStyles>
   theme: PodTheme
@@ -304,6 +314,8 @@ function FailedBar({
       <Pressable
         testID="pod-send-failed-retry"
         accessibilityRole="button"
+        disabled={attaching}
+        accessibilityState={{ disabled: attaching }}
         onPress={failed.onRetry}
         style={styles.failedAction}
       >

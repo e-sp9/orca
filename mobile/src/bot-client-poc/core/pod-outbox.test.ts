@@ -139,3 +139,18 @@ describe('a chat composer while a message is sent', () => {
     expect(podComposeSent(typed('x'))).toEqual(typed('x'))
   })
 })
+
+it('keeps the two drafts when combining would exceed the count or byte budget', () => {
+  const large = 'A'.repeat(5 * 1024 * 1024)
+  const make = (count: number, base64: string) =>
+    Array.from({ length: count }, (_, index) => ({ ...shot(String(index)), base64 }))
+  for (const images of [make(11, 'AAAA'), make(9, large)]) {
+    const { compose } = sendFrom(typed('first', images))
+    const writing = podComposeEdit(compose, () => ({ text: 'second', images }))
+    const failed = podComposeFailed(writing, 'offline')
+    expect(podComposeRestore(failed)).toBe(failed)
+    expect(podComposeSend(failed, 'failed')?.payload.images).toEqual(images)
+    expect(podComposeSend(failed, 'draft')?.payload.images).toEqual(images)
+    expect(podComposeSend(typed('too many', [...images, ...images]), 'draft')).toBeNull()
+  }
+})

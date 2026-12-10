@@ -36,7 +36,7 @@ export function podBotFromListing(
   }
 }
 
-export function podThreadFromChat(chat: BotChatTreeChat): PodThread {
+export function podThreadFromChat(chat: BotChatTreeChat, seenPreview?: string | null): PodThread {
   return {
     chatId: chat.liveSessionId ?? chat.chatId,
     itemsChatId: chat.chatId,
@@ -46,7 +46,7 @@ export function podThreadFromChat(chat: BotChatTreeChat): PodThread {
     lastActiveAt: chat.lastActiveAt,
     // The host's line is the chat's last words as its agent read them: never Orca's own or the
     // bot's quiet marker.
-    preview: podShownPreview(chat.preview),
+    preview: seenPreview === undefined ? podShownPreview(chat.preview) : seenPreview,
     closed: chat.closed
   }
 }
@@ -62,7 +62,8 @@ function listFailure(error: unknown): PodReadError {
 export function createRpcPodChatLists(
   client: RpcClient,
   /** The waits before a read interrupted by a connection switch goes again (tests pass zeros). */
-  delaysMs?: readonly number[]
+  delaysMs?: readonly number[],
+  seenPreviews?: ReadonlyMap<string, string | null>
 ): {
   listBots: (signal?: AbortSignal) => Promise<PodBot[]>
   listThreads: (botId: string, signal?: AbortSignal) => Promise<PodThread[]>
@@ -81,7 +82,9 @@ export function createRpcPodChatLists(
     if (answer.kind !== 'answered') {
       throw new Error('チャット一覧を読めませんでした')
     }
-    return orderBotChats(answer.value.chats).map(podThreadFromChat)
+    return orderBotChats(answer.value.chats).map((chat) =>
+      podThreadFromChat(chat, seenPreviews?.get(chat.liveSessionId ?? chat.chatId))
+    )
   }
 
   const listBots = async (signal?: AbortSignal): Promise<PodBot[]> => {

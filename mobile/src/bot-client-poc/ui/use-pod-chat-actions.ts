@@ -2,7 +2,14 @@
 // its way, kept apart: see core/pod-outbox), sending, and answering a card (core/pod-answer-state).
 // State lives in refs updated synchronously, so an answer that comes back late always applies to the
 // latest draft and answers, never to a copy from the render that started the send.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type {
   PodPickedImages,
@@ -22,6 +29,7 @@ import {
 import {
   POD_IMAGE_MAX_COUNT,
   PodImageCountError,
+  podImageAdmissionError,
   podImageFailureText,
   podImageUploadFailureText
 } from '../core/pod-image-fit'
@@ -34,11 +42,26 @@ import {
   podComposeSend,
   podComposeSent,
   podComposeUnknown,
+  podComposeUpdateSendingImages,
   type PodCompose,
   type PodDraft
 } from '../core/pod-outbox'
 
 const EMPTY_ANSWERS: PodLocalAnswers = new Map()
+let pickerBusy = false
+const pickerListeners = new Set<() => void>()
+
+function subscribePicker(listener: () => void): () => void {
+  pickerListeners.add(listener)
+  return () => pickerListeners.delete(listener)
+}
+
+function setPickerBusy(busy: boolean): void {
+  pickerBusy = busy
+  pickerListeners.forEach((listener) => listener())
+}
+
+const readPickerBusy = () => pickerBusy
 
 export function usePodChatActions(args: {
   facade: PodChatFacade
@@ -58,8 +81,7 @@ export function usePodChatActions(args: {
   const composes = useRef<Readonly<Record<string, PodCompose>>>({})
   const answersRef = useRef(new Map<string, PodLocalAnswers>())
   const active = useRef<typeof args | null>(null)
-  /** The chats a visit to the photo picker is still reading pictures for. */
-  const attaching = useRef(new Set<string>())
+  const attaching = useSyncExternalStore(subscribePicker, readPickerBusy, readPickerBusy)
   const [, repaint] = useState(0)
   const answers = answersRef.current.get(scope) ?? EMPTY_ANSWERS
 
@@ -95,15 +117,24 @@ export function usePodChatActions(args: {
   }
 
   const send = async (from: 'draft' | 'failed' = 'draft') => {
-    if (!chatId) {
+    if (!chatId || pickerBusy) {
       return
     }
-    const started = podComposeSend(composes.current[scope] ?? POD_EMPTY_COMPOSE, from)
+    const current = composes.current[scope] ?? POD_EMPTY_COMPOSE
+    const images = from === 'draft' ? current.draft.images : current.outbox?.payload.images
+    const invalid = images && podImageAdmissionError(images)
+    if (invalid) {
+      showToast(podImageFailureText(invalid))
+      return
+    }
+    const started = podComposeSend(current, from, facade.newSendOperationId?.())
     if (!started) {
       return
     }
     update(scope, () => started.compose)
     const { payload } = started
+    const operationId = started.compose.outbox?.operationId
+    const { hostId } = facade.getHost()
     // Back in an empty composer, a toast says why; kept beside a newer draft, its bar says so.
     const fail = (message: string) => {
       const after = update(scope, (current) => podComposeFailed(current, message))
@@ -114,7 +145,18 @@ export function usePodChatActions(args: {
     const imagePaths: string[] = []
     try {
       for (const image of payload.images) {
-        imagePaths.push(await facade.uploadImage(chatId, image))
+        const saved = image.committed
+        if (saved?.hostId === hostId && saved.chatId === chatId) {
+          imagePaths.push(saved.path)
+          continue
+        }
+        const path = await facade.uploadImage(chatId, image)
+        imagePaths.push(path)
+        update(scope, (current) =>
+          podComposeUpdateSendingImages(current, (each) =>
+            each.id === image.id ? { ...each, committed: { hostId, chatId, path } } : each
+          )
+        )
       }
     } catch (failure) {
       fail(podImageUploadFailureText(failure))
@@ -123,11 +165,25 @@ export function usePodChatActions(args: {
 
     let outcome: PodWriteOutcome
     try {
-      outcome = await facade.send(chatId, { text: payload.text, imagePaths })
+      outcome = await facade.send(chatId, {
+        text: payload.text,
+        imagePaths,
+        ...(operationId ? { operationId } : {})
+      })
     } catch {
       outcome = { status: 'unknown' }
     }
     if (outcome.status === 'rejected') {
+      const expired = outcome.expiredImagePaths
+      if (expired?.length) {
+        update(scope, (current) =>
+          podComposeUpdateSendingImages(current, (image) =>
+            image.committed && expired.includes(image.committed.path)
+              ? { ...image, committed: undefined }
+              : image
+          )
+        )
+      }
       fail(outcome.message)
     } else {
       update(scope, outcome.status === 'unknown' ? podComposeUnknown : podComposeSent)
@@ -180,7 +236,7 @@ export function usePodChatActions(args: {
       args.onNoPicker()
       return
     }
-    if (!chatId || attaching.current.has(scope)) {
+    if (!chatId || pickerBusy) {
       return
     }
     const room = () =>
@@ -189,30 +245,32 @@ export function usePodChatActions(args: {
       showToast(podImageFailureText(new PodImageCountError()))
       return
     }
-    attaching.current.add(scope)
-    repaint((count) => count + 1)
+    setPickerBusy(true)
     try {
       const picked = await args.pickImages(room())
-      // The draft may have filled while the pictures were read: only what still fits is added.
-      const fitting = picked.images.slice(0, Math.max(0, room()))
-      if (fitting.length > 0) {
+      const draft = (composes.current[scope] ?? POD_EMPTY_COMPOSE).draft
+      const fitting = [...draft.images]
+      let invalid: Error | null = null
+      for (const image of picked.images) {
+        invalid = podImageAdmissionError([...fitting, image])
+        if (invalid) {
+          break
+        }
+        fitting.push(image)
+      }
+      if (fitting.length > draft.images.length) {
         update(scope, (current) =>
-          podComposeEdit(current, (draft) => ({ ...draft, images: [...draft.images, ...fitting] }))
+          podComposeEdit(current, (currentDraft) => ({ ...currentDraft, images: fitting }))
         )
       }
-      const failure =
-        picked.failure ??
-        (fitting.length < picked.images.length
-          ? podImageFailureText(new PodImageCountError())
-          : null)
+      const failure = invalid ? podImageFailureText(invalid) : picked.failure
       if (failure) {
         showToast(failure)
       }
     } catch (failure) {
       showToast(podImageFailureText(failure))
     } finally {
-      attaching.current.delete(scope)
-      repaint((count) => count + 1)
+      setPickerBusy(false)
     }
   }
 
@@ -221,14 +279,23 @@ export function usePodChatActions(args: {
     /** The failed message waiting beside a newer draft, if any. */
     failed: compose.outbox?.status === 'sending' ? null : compose.outbox,
     sending: compose.outbox?.status === 'sending',
-    /** Pictures are being read for this chat's draft. */
-    attaching: attaching.current.has(scope),
+    attaching,
     answers,
     send: () => send('draft'),
     retryFailed: () => send('failed'),
     restoreFailed: () => {
       if (chatId) {
-        update(scope, podComposeRestore)
+        const current = composes.current[scope] ?? POD_EMPTY_COMPOSE
+        const after = update(scope, podComposeRestore)
+        if (after === current && current.outbox && current.outbox.status !== 'sending') {
+          const invalid = podImageAdmissionError([
+            ...current.outbox.payload.images,
+            ...current.draft.images
+          ])
+          if (invalid) {
+            showToast(podImageFailureText(invalid))
+          }
+        }
       }
     },
     discardFailed: () => {

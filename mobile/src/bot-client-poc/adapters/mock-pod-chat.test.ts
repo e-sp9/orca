@@ -120,17 +120,24 @@ describe('createMockPodChat', () => {
       '今週の未処理タスクをまとめて',
       expect.stringContaining('未処理は **3 件** です。'),
       expect.stringContaining('沈黙するときは NO_REPLY とだけ返す決まりですが'),
+      '[Orca FAQ] 会話の検索方法を教えて',
       '[メモ] 明日の朝までに確認お願いします',
       '承知しました。明日の朝までに確認して、ここで報告します。',
       'image',
-      'グラフを受け取りました。数字を表に起こしておきます。'
+      'グラフを受け取りました。数字を表に起こしておきます。',
+      '完了しました。'
     ])
     const everything = JSON.stringify(view?.messages)
-    for (const hidden of ['From:', 'Payload', '[Orca', 'Agent mail', 'Subject:']) {
+    for (const hidden of ['From:', 'Payload', '[Orca:', 'Agent mail', 'Subject:']) {
       expect(everything).not.toContain(hidden)
     }
-    expect((await pod.listBots()).find((bot) => bot.id === 'triage')?.preview).toBeNull()
-    expect((await pod.listThreads('triage')).map((thread) => thread.preview)).toEqual([null, null])
+    expect((await pod.listBots()).find((bot) => bot.id === 'triage')?.preview).toBe(
+      '完了しました。'
+    )
+    expect((await pod.listThreads('triage')).map((thread) => thread.preview)).toEqual([
+      '完了しました。',
+      null
+    ])
   })
 
   it('keeps an uploaded picture under the type its bytes are', async () => {

@@ -5,7 +5,11 @@
 // The host's own fields decide first (`from`, `origin`, `typedBy`); only a row that carries none of
 // them is read as text, by the shapes the host writes (see `src/main/bots` and the mailbox's
 // `message-formatting.ts`). Pure, so every rule is unit-tested.
-import { quietBotAnswer, quietBotResultText } from '../../../../src/shared/bot-quiet-result'
+import {
+  isQuietBotResult,
+  quietBotAnswer,
+  quietBotResultText
+} from '../../../../src/shared/bot-quiet-result'
 import { connectorMessageShownText } from '../../../../src/shared/connector-asker-prompt'
 import { isKnownHarnessInjectedUserTurnText } from '../../../../src/shared/agent-session/journal/harness-injected-user-turns'
 import { readAgentMessageSource } from '../../../../src/shared/agent-session/journal/agent-session-message-source'
@@ -19,7 +23,7 @@ const ORCA_LINE =
 /** A note whose own text follows it unmarked, as paragraphs of its own. */
 const RULES_UPDATE = /^\[Orca rules update: /
 const FIRST_RUN = /^\[Orca: you are in your first run /
-const SOUL_UPDATE = /^\[Your SOUL\.md was updated/
+const SOUL_UPDATE = /^\[Your SOUL\.md was updated/m
 /** The name line and the sections a rules update carries after its note. */
 const RULES_NAME_LINE = /^Your name is .+\. If SOUL\.md names you differently, use .+\.$/
 const RULES_HEADING = /^## (?:Tools|Rules|First run)$/
@@ -34,7 +38,8 @@ const FENCE_OPEN = /^<{3,}$/
 
 /** The same shapes on a list's one-line preview, where the host has joined the lines. */
 const ORCA_PREVIEW =
-  /^(?:─{4} From: |\[Orca(?: rules update| event| agent)?[: ]|\[Your (?:SOUL\.md|MEMORY\.md|memory\/)|\[Agent mail\. |You have \d+ (?:new )?orchestration messages?\b|--- Orchestration Messages \()/
+  /^(?:─{4} From: .*? \([a-z_]+\) ─{4}(?: |$)|\[Orca: |\[Orca rules update: |\[Orca event: |\[Orca agent "|\[Your (?:SOUL\.md was updated|MEMORY\.md changed|memory\/ topic files changed)|\[Agent mail\. |You have \d+ (?:new )?orchestration messages? \(|--- Orchestration Messages \(\d+\) ---)/
+const JAPANESE_QUIET_END = /([。！？])[ \t]+(\S+)$/u
 
 /** The line after a fenced run that opens at `open`; the end of the text when it never closes. */
 function afterFence(lines: readonly string[], open: number): number {
@@ -101,11 +106,33 @@ function afterRulesText(lines: readonly string[], from: number): number {
  */
 function afterOrcaBlock(lines: readonly string[], at: number): number {
   const line = lines[at] ?? ''
-  if (MAIL_WRAPPER.test(line) || MAIL_POINTER.test(line)) {
-    return lines.length
+  if (MAIL_WRAPPER.test(line)) {
+    // The wrapper closes after its last banner, not at an ordinary Markdown rule in a body.
+    let close = -1
+    for (let index = at + 1; index < lines.length; index += 1) {
+      if (MAIL_WRAPPER.test(lines[index] ?? '')) {
+        break
+      }
+      if (lines[index] === '---' && MAIL_END.test(lines[index - 1] ?? '')) {
+        close = index
+      }
+    }
+    return close >= 0 ? close + 1 : skipBlank(lines, at + 1)
+  }
+  if (MAIL_POINTER.test(line)) {
+    return at + 1
   }
   if (MAIL_HEADER.test(line)) {
-    const end = lines.findIndex((each, index) => index > at && MAIL_END.test(each))
+    let end = -1
+    for (let index = at + 1; index < lines.length; index += 1) {
+      const candidate = lines[index] ?? ''
+      if (MAIL_HEADER.test(candidate) || MAIL_WRAPPER.test(candidate)) {
+        break
+      }
+      if (MAIL_END.test(candidate)) {
+        end = index
+      }
+    }
     return end === -1 ? lines.length : end + 1
   }
   if (!ORCA_LINE.test(line)) {
@@ -113,16 +140,14 @@ function afterOrcaBlock(lines: readonly string[], at: number): number {
   }
   const end = afterParagraph(lines, at)
   const rules = RULES_UPDATE.test(line) || FIRST_RUN.test(line)
-  if (!rules && !SOUL_UPDATE.test(line)) {
+  if (!rules) {
     return end
   }
   const next = nextOrcaBlock(lines, end)
   if (next !== -1) {
     return next
   }
-  // Nothing of Orca's follows: a rules update still has a shape to read, a SOUL.md has none, so
-  // its text stays rather than risk the person's words.
-  return rules ? afterRulesText(lines, end) : end
+  return afterRulesText(lines, end)
 }
 
 /**
@@ -132,7 +157,12 @@ function afterOrcaBlock(lines: readonly string[], at: number): number {
  * all; '' means nothing in it was a person's.
  */
 export function podPersonWords(text: string): string {
-  const lines = text.split('\n')
+  const lines = text.split(/\r?\n/)
+  // Legacy SOUL text has no closing delimiter. Everything from the heading may be instructions.
+  const soul = lines.findIndex((line) => SOUL_UPDATE.test(line))
+  if (soul !== -1) {
+    lines.length = soul
+  }
   let start = skipBlank(lines, 0)
   for (;;) {
     const next = afterOrcaBlock(lines, start)
@@ -160,7 +190,7 @@ export function podPersonWords(text: string): string {
     }
     end = open
   }
-  if (start === 0 && end === lines.length) {
+  if (soul === -1 && start === 0 && end === lines.length) {
     return text
   }
   return lines.slice(start, end).join('\n')
@@ -195,6 +225,9 @@ export function podPersonBlocks(
     default:
       break
   }
+  if (body.typedBy?.by === 'agent' && body.origin !== 'connector') {
+    return NOTHING
+  }
   // What a person typed at a computer or phone is journaled as typed: nothing in it is Orca's.
   if (typedByPerson(body) && body.origin === undefined) {
     return body.blocks
@@ -206,13 +239,18 @@ export function podPersonBlocks(
   if (isKnownHarnessInjectedUserTurnText(words)) {
     return NOTHING
   }
+  let afterSoul = false
   return body.blocks.map((block) => {
     if (block.type !== 'text') {
       return block
     }
     // A message Orca delivered from Slack, GitHub or Linear shows as its asker's words alone.
     const asked = body.origin === 'connector' ? connectorMessageShownText(block.text) : null
+    if (asked === null && (afterSoul || body.typedBy?.by === 'agent')) {
+      return null
+    }
     const text = asked ?? podPersonWords(block.text)
+    afterSoul ||= asked === null && SOUL_UPDATE.test(block.text)
     return !text.trim() ? null : text === block.text ? block : { ...block, text }
   })
 }
@@ -223,7 +261,7 @@ export function podPersonBlocks(
  * is dropped, and while the reply is still arriving what may yet turn out to be the marker waits.
  */
 export function podBotWords(text: string, streaming: boolean): string | null {
-  const answer = quietBotAnswer(text, {
+  const answer = quietBotAnswer(trimJapaneseQuietEnd(text), {
     botAnswer: true,
     streaming,
     inAutomationTurn: false,
@@ -241,9 +279,14 @@ export function podBotWords(text: string, streaming: boolean): string | null {
  * said after a note of Orca's can no longer be told apart).
  */
 export function podShownPreview(preview: string | null | undefined): string | null {
-  const words = quietBotResultText(preview ?? '').trim()
+  const words = quietBotResultText(trimJapaneseQuietEnd(preview ?? '')).trim()
   if (!words || ORCA_PREVIEW.test(words) || isKnownHarnessInjectedUserTurnText(words)) {
     return null
   }
   return words
+}
+
+function trimJapaneseQuietEnd(text: string): string {
+  const match = JAPANESE_QUIET_END.exec(text.trimEnd())
+  return match && isQuietBotResult(match[2]!) ? text.slice(0, match.index + 1) : text
 }

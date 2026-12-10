@@ -86,6 +86,50 @@ describe('uploading a picked picture', () => {
     expect(calls.at(-1)?.params).toEqual({ uploadId: UPLOAD_ID })
   })
 
+  it('returns expired attachment paths from both current and older host refusals', async () => {
+    const second = '/host/agent-session-attachments/00000000-0000-4000-8000-000000000002/image.png'
+    let namesExpiredUploads = true
+    const { client, streams } = fakeRpcClient({
+      'agentSession.hold': () => ({ ok: true }),
+      'agentSession.send': () => ({
+        ok: false,
+        refusal: {
+          code: 'agent_session_operation_invalid',
+          details: {
+            reason: 'attachmentExpired',
+            ...(namesExpiredUploads
+              ? { expiredAttachments: [{ uploadId: UPLOAD_ID, name: 'image.png' }] }
+              : {})
+          }
+        }
+      })
+    })
+    const pod = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+    pod.openTranscript(
+      'chat-1',
+      () => {},
+      () => {}
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    streams[0]?.({
+      type: 'snapshot',
+      sessionId: 'chat-1',
+      fence: 4,
+      page: { items: [], removedItemIds: [] }
+    })
+
+    const draft = { text: '', imagePaths: [STORED, second] }
+    await expect(pod.send('chat-1', draft)).resolves.toMatchObject({
+      status: 'rejected',
+      expiredImagePaths: [STORED]
+    })
+    namesExpiredUploads = false
+    await expect(pod.send('chat-1', draft)).resolves.toMatchObject({
+      status: 'rejected',
+      expiredImagePaths: [STORED, second]
+    })
+  })
+
   it('names the stored path in the send, after the words', async () => {
     const { client, calls, streams } = fakeRpcClient({
       'agentSession.hold': () => ({ ok: true }),

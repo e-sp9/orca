@@ -36,10 +36,12 @@ export interface PodChatFacade {
   ): () => void
   /** Uploads one image into the chat's attachment folder on the host; resolves to its host path. */
   uploadImage(chatId: string, image: Pick<PodImageDraft, 'name' | 'base64'>): Promise<string>
+  /** Generates a host operation ID so a retry can reconcile an unconfirmed send. */
+  newSendOperationId?(): string
   /** Sends text and already-uploaded image paths to an open chat. */
   send(
     chatId: string,
-    message: { text: string; imagePaths: readonly string[] }
+    message: { text: string; imagePaths: readonly string[]; operationId?: string }
   ): Promise<PodWriteOutcome>
   /** Visible Needs you items grouped by their stable chat ID. */
   listNeedsYouByChat(

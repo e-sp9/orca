@@ -140,8 +140,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const messages = useMemo(() => props.transcript?.messages ?? [], [props.transcript])
   const entries = useMemo(() => podTimeline(messages, props.now), [messages, props.now])
   const waiting = useMemo(() => podWaitingIds(messages), [messages])
-  const last = messages.at(-1)
-  const working = props.transcript?.replying === true && !(last?.kind === 'text' && last.streaming)
+  const replying = props.transcript?.replying === true
+  const working =
+    replying && !messages.some((message) => message.kind === 'text' && message.streaming)
   const headerTop = props.topInset + 8
   const headerBottom = headerTop + HEADER_ROW
 
@@ -285,7 +286,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           {!props.transcript && !props.error ? (
             <Text style={styles.notice}>会話を読み込み中…</Text>
           ) : null}
-          {props.transcript && messages.length === 0 ? (
+          {props.transcript && messages.length === 0 && !replying ? (
             <View style={styles.hello} testID="pod-chat-empty">
               <PodBotGlyph glyph={props.glyph} size={64} ringColor={theme.bg} />
               <Text numberOfLines={2} style={styles.helloName}>

@@ -1,15 +1,23 @@
 // PodChat over the official phone transport. Every call goes through an operation or helper the
 // official app already uses (typed RPC operations, the structured-session mutation envelope, the
 // attachment uploader, the visual reader), so Direct / Relay, E2EE and reconnect stay upstream's.
+import { agentSessionAttachmentUploadIdOfPath } from '../../../../src/shared/agent-session/agent-session-attachments'
+import type { AgentSessionSendResult } from '../../../../src/shared/agent-session/agent-session-wire'
+import { structuredAgentSessionSendBody } from '../../../../src/shared/agent-session/requests/structured-agent-session-send-mutation'
+import { structuredAgentSessionBlocksTooLarge } from '../../../../src/shared/rpc-contract/structured-agent-session/structured-agent-session-message-params'
+import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
+import { AGENT_SESSION_MESSAGE_TOO_LARGE_PARTS } from '../../../../src/shared/agent-session/failures/agent-session-refusal-notice'
 import { structuredAgentSessionHolderId } from '../../../../src/shared/agent-session/view/structured-agent-session-holder'
 import { botSessionStart } from '../../bots/bot-sheet-operations'
+import { translate } from '../../i18n/mobile-i18n'
+import { mobileAgentSessionWriteNoticeText } from '../../session/native-chat/agent-session/agent-session-write-notice-copy'
 import { uploadMobileAgentSessionAttachment } from '../../files/attachments/mobile-agent-session-attachment-upload'
 import {
   agentSessionReadFailureText,
   callAgentSession,
   requestStructuredAgentSessionMutation
 } from '../../session/native-chat/agent-session/mobile-structured-agent-session-rpc'
-import { sendMobileStructuredAgentSessionMessage } from '../../session/native-chat/agent-session/mobile-structured-agent-session-send'
+import { mobileStructuredSendDelivery } from '../../session/native-chat/composer/delivery/mobile-structured-send-delivery'
 import { subscribeTranscriptAfterHold } from '../../session/native-chat/agent-session/mobile-structured-transcript-subscription'
 import { structuredSessionOperationId } from '../../session/native-chat/agent-session/structured-session-operation-id'
 import { readMobileNativeChatVisual } from '../../session/native-chat/visual/mobile-native-chat-visual-read'
@@ -85,10 +93,12 @@ export function createRpcPodChat(deps: {
   // The latest state of each open chat: writes need its runtime fence.
   const open = new Map<string, PodTranscriptState>()
   const delaysMs = deps.retryDelaysMs
-  const lists = createRpcPodChatLists(client, delaysMs)
+  const seenPreviews = new Map<string, string | null>()
+  const lists = createRpcPodChatLists(client, delaysMs, seenPreviews)
 
   return {
     source: 'rpc',
+    newSendOperationId: structuredSessionOperationId,
     getHost() {
       const epoch = client.getGeneration?.()
       return {
@@ -128,7 +138,23 @@ export function createRpcPodChat(deps: {
           }
           state = reducePodTranscript(state, event)
           open.set(chatId, state)
-          listener(podTranscriptView(state), isPodTranscriptSnapshot(event))
+          const transcript = podTranscriptView(state)
+          const lastWords =
+            transcript.messages.findLast(
+              (row) => row.kind === 'text' && row.role === 'assistant'
+            ) ?? transcript.messages.findLast((row) => row.kind === 'text')
+          seenPreviews.delete(chatId)
+          seenPreviews.set(
+            chatId,
+            lastWords?.kind === 'text' ? botChatPreviewText(lastWords.text) || null : null
+          )
+          if (seenPreviews.size > 64) {
+            const oldest = seenPreviews.keys().next()
+            if (!oldest.done) {
+              seenPreviews.delete(oldest.value)
+            }
+          }
+          listener(transcript, isPodTranscriptSnapshot(event))
         },
         (error) => onError(agentSessionReadFailureText(error) || '会話を読めませんでした'),
         () => {}
@@ -168,29 +194,59 @@ export function createRpcPodChat(deps: {
       })
       return stored.path
     },
-    async send(chatId, message) {
+    send: async (chatId, message) => {
       const fence = open.get(chatId)?.fence
       if (fence === undefined || fence === null) {
         return NOT_OPEN
       }
-      let error: string | null = null
-      const outcome = await sendMobileStructuredAgentSessionMessage({
+      const body = structuredAgentSessionSendBody(
+        message.text,
+        message.imagePaths.map((path) => ({ path, previewUri: '' }))
+      )
+      if (structuredAgentSessionBlocksTooLarge(body.blocks)) {
+        return {
+          status: 'rejected',
+          message: mobileAgentSessionWriteNoticeText(
+            AGENT_SESSION_MESSAGE_TOO_LARGE_PARTS,
+            translate
+          )
+        }
+      }
+      const result = await requestStructuredAgentSessionMutation<AgentSessionSendResult>({
         client,
+        method: 'agentSession.send',
+        fingerprintMethod: 'agentSession.send',
         sessionId: chatId,
         expectedRuntimeFence: fence,
-        text: message.text,
-        attachments: message.imagePaths.map((path) => ({ path, previewUri: '' })),
-        clientMessageId: structuredSessionOperationId(),
-        onError: (text) => {
-          error = text
-        }
+        fields: { body },
+        clientOperationId: message.operationId
       })
+      const { outcome, error } = mobileStructuredSendDelivery(result)
       if (outcome === 'accepted' || outcome === 'queued') {
         return { status: 'accepted' }
       }
-      return outcome === 'unknown'
-        ? { status: 'unknown' }
-        : { status: 'rejected', message: error ?? '送信できませんでした' }
+      if (outcome === 'unknown') {
+        return { status: 'unknown' }
+      }
+      const failure =
+        result.status === 'refused' || result.status === 'failed' ? result.failure : null
+      const details =
+        failure?.kind === 'refused' && failure.code === 'agent_session_operation_invalid'
+          ? failure.details
+          : undefined
+      const expired = details?.expiredAttachments
+      const expiredImagePaths = expired
+        ? message.imagePaths.filter((path) =>
+            expired.some(({ uploadId }) => uploadId === agentSessionAttachmentUploadIdOfPath(path))
+          )
+        : details?.reason === 'attachmentExpired'
+          ? message.imagePaths
+          : undefined
+      return {
+        status: 'rejected',
+        message: error ?? '送信できませんでした',
+        ...(expiredImagePaths?.length ? { expiredImagePaths } : {})
+      }
     },
     async answer(chatId, prompt, pick) {
       const build = podAnswerRequest(prompt, pick)

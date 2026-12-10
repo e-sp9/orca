@@ -3,6 +3,7 @@ import { base64DecodedByteLength } from '../../../../src/shared/agent-session/ag
 import {
   AGENT_IMAGE_MAX_BYTES,
   AGENT_IMAGE_MAX_LONG_EDGE,
+  CLIPBOARD_IMAGE_MAX_BASE64_CHARS,
   CLIPBOARD_IMAGE_TOO_LARGE_ERROR,
   type ClipboardImageDimensions
 } from '../../../../src/shared/clipboard/clipboard-image'
@@ -27,8 +28,35 @@ const bytes =
     all.set(head)
     return Buffer.from(all).toString('base64')
   }
-const png = bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
-const jpeg = bytes(0xff, 0xd8, 0xff, 0xe0)
+function png(size: number, width = 1080, height = 1920): string {
+  return bytes(
+    137,
+    80,
+    78,
+    71,
+    13,
+    10,
+    26,
+    10,
+    0,
+    0,
+    0,
+    13,
+    73,
+    72,
+    68,
+    82,
+    0,
+    0,
+    width >> 8,
+    width & 255,
+    0,
+    0,
+    height >> 8,
+    height & 255
+  )(size)
+}
+const jpeg = bytes(0xff, 0xd8, 0xff, 0xc0, 0, 7, 8, 0x0b, 0xb8, 0x0f, 0xa0)
 const heic = bytes(0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70)
 
 type Draw = { source: LongImageTile; size: ClipboardImageDimensions; quality: number }
@@ -117,17 +145,17 @@ describe('podFitImage', () => {
     expect(base64DecodedByteLength(fitted[0]!.base64)).toBeLessThanOrEqual(AGENT_IMAGE_MAX_BYTES)
   })
 
-  it('gives up with the official words when no size fits', async () => {
+  it('distinguishes compression failure from the input byte limit', async () => {
     const fake = fakeCanvas({ width: 4000, height: 3000 }, () => AGENT_IMAGE_MAX_BYTES * 2)
     await expect(podFitImage({ base64: jpeg(9_000_000) }, fake.canvas)).rejects.toThrow(
-      CLIPBOARD_IMAGE_TOO_LARGE_ERROR
+      'conversion'
     )
     expect(fake.released()).toBe(1)
   })
 
   it('cuts a tall screenshot into overlapping tiles in source order', async () => {
     const fake = fakeCanvas({ width: 1080, height: 7000 })
-    const fitted = await podFitImage({ base64: png(400_000) }, fake.canvas)
+    const fitted = await podFitImage({ base64: png(400_000, 1080, 7000) }, fake.canvas)
     expect(fitted.length).toBeGreaterThan(1)
     expect(fitted.every((each) => each.mimeType === 'image/jpeg')).toBe(true)
     const tops = fake.draws.map((draw) => draw.source.y)
@@ -141,37 +169,59 @@ describe('podFitImage', () => {
 
   it('refuses a screenshot that needs more tiles than the message has room for', async () => {
     const fake = fakeCanvas({ width: 1080, height: 7000 })
-    await expect(podFitImage({ base64: png(400_000) }, fake.canvas, 2)).rejects.toBeInstanceOf(
-      PodImageCountError
-    )
+    await expect(
+      podFitImage({ base64: png(400_000, 1080, 7000) }, fake.canvas, 2)
+    ).rejects.toBeInstanceOf(PodImageCountError)
     expect(fake.draws).toEqual([])
     await expect(podFitImage({ base64: png(100) }, fake.canvas, 0)).rejects.toBeInstanceOf(
       PodImageCountError
     )
   })
 
-  it('sends a format agents read as picked when the canvas cannot decode it', async () => {
-    const picked = png(2000)
+  it('rejects corrupt input even with a supported header', async () => {
     const fake = fakeCanvas(null)
-    expect(await podFitImage({ base64: picked }, fake.canvas)).toEqual([
-      { base64: picked, mimeType: 'image/png' }
+    await expect(podFitImage({ base64: png(2000) }, fake.canvas)).rejects.toThrow('conversion')
+    expect(fake.released()).toBe(1)
+  })
+
+  it('rejects unsupported, oversized and huge-pixel input before it reaches the decoder', async () => {
+    const fake = fakeCanvas(null)
+    for (const [base64, words] of [
+      [heic(2000), 'PNG・JPEG・GIF・WebP'],
+      ['A'.repeat(CLIPBOARD_IMAGE_MAX_BASE64_CHARS + 4), '1 枚 18 MB'],
+      [png(2000, 8000, 8000), '画素数']
+    ] as const) {
+      const failure = await podFitImage({ base64 }, fake.canvas).catch((error: unknown) => error)
+      expect(podImageFailureText(failure)).toContain(words)
+    }
+    expect(fake.loads).toEqual([])
+  })
+
+  it('distinguishes a narrow tall image from a large input file', async () => {
+    const fake = fakeCanvas({ width: 600, height: 2400 })
+    const failure = await podFitImage({ base64: png(2000, 600, 2400) }, fake.canvas).catch(
+      (error: unknown) => error
+    )
+    expect(podImageFailureText(failure)).toContain('幅が足りません')
+  })
+
+  it('does not load a second image before the first one has been released', async () => {
+    let release!: () => void
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const fake = fakeCanvas({ width: 1080, height: 1920 })
+    fake.canvas.release = () => waiting
+    const first = podFitImage({ base64: png(60) }, fake.canvas)
+    const second = podFitImage({ base64: png(64) }, fake.canvas)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(fake.loads).toEqual(['image/png'])
+    release()
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      [{ base64: png(60), mimeType: 'image/png' }],
+      [{ base64: png(64), mimeType: 'image/png' }]
     ])
-  })
-
-  it('refuses bytes that are neither readable by agents nor by the canvas', async () => {
-    const fake = fakeCanvas(null)
-    await expect(
-      podFitImage({ base64: heic(2000), mimeType: 'image/heic' }, fake.canvas)
-    ).rejects.toThrow('Failed to decode image')
-    expect(fake.loads).toEqual(['image/heic'])
-  })
-
-  it('turns a format agents cannot read into JPEG when the canvas decodes it', async () => {
-    const fake = fakeCanvas({ width: 800, height: 600 })
-    const fitted = await podFitImage({ base64: heic(2000), mimeType: 'image/heic' }, fake.canvas)
-    expect(fitted).toHaveLength(1)
-    expect(fitted[0]?.mimeType).toBe('image/jpeg')
-    expect(fake.draws[0]?.size).toEqual({ width: 800, height: 600 })
   })
 
   it('lets go of the picture when the canvas fails', async () => {
@@ -215,7 +265,6 @@ describe('what a failed attach says', () => {
     expect(podImageFailureText(new PodImageCountError())).toContain(`${POD_IMAGE_MAX_COUNT} 枚`)
     expect(podImageFailureText(new Error(CLIPBOARD_IMAGE_TOO_LARGE_ERROR))).toContain('18 MB')
     expect(podImageFailureText(new PodImageCanvasError('timeout'))).toContain('変換できません')
-    expect(podImageFailureText(new Error('Failed to decode image'))).toContain('PNG')
   })
 
   it('keeps an unknown cause readable instead of hiding it', () => {

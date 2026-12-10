@@ -625,7 +625,11 @@ it('adds picked pictures to the draft, shows that it is reading them, and sends 
     attached = mounted.current.actions.attach()
   })
   expect(mounted.current.actions.attaching).toBe(true)
-  // A second press while the first is still reading opens no second picker.
+  act(() => mounted.current.actions.setDraftText('写真を確認して'))
+  await act(async () => mounted.current.actions.send())
+  expect(sent).toEqual([])
+  await mounted.select('budget', 'budget:home')
+  expect(mounted.current.actions.attaching).toBe(true)
   await act(async () => mounted.current.actions.attach())
   expect(rooms).toEqual([POD_IMAGE_MAX_COUNT])
   await act(async () => {
@@ -633,12 +637,15 @@ it('adds picked pictures to the draft, shows that it is reading them, and sends 
     await attached
   })
   expect(mounted.current.actions.attaching).toBe(false)
+  expect(mounted.current.actions.draft.images).toEqual([])
+  await mounted.select('notes', 'notes:home')
   expect(mounted.current.actions.draft.images.map((image) => image.id)).toEqual(['p1', 'p2'])
 
-  // A picture alone is enough to send.
   await act(async () => mounted.current.actions.send())
   expect(uploaded).toEqual(['image.png', 'image.png'])
-  expect(sent).toEqual([{ text: '', imagePaths: ['/host/image.png', '/host/image.png'] }])
+  expect(sent).toEqual([
+    { text: '写真を確認して', imagePaths: ['/host/image.png', '/host/image.png'] }
+  ])
   expect(mounted.current.actions.draft.images).toEqual([])
 })
 
@@ -715,4 +722,54 @@ it('says a failed upload in words and keeps the message to send again', async ()
   ])
   // Nothing was lost: the picture is back in the draft.
   expect(mounted.current.actions.draft.images.map((image) => image.id)).toEqual(['p1'])
+})
+
+it('reuses committed uploads after later failures and replaces only an expired path', async () => {
+  const uploads: string[] = []
+  const sends: Array<{ imagePaths: readonly string[]; operationId?: string }> = []
+  const mounted = mountChat(
+    {
+      ...createMockPodChat({ streamDelayMs: 0 }),
+      newSendOperationId: () => `operation-${sends.length}`,
+      uploadImage: async (_, image) => {
+        uploads.push(image.name)
+        if (uploads.length === 2) {
+          throw new Error('disconnected')
+        }
+        return `/host/${uploads.length}.png`
+      },
+      send: async (_, message) => {
+        sends.push(message)
+        if (sends.length === 1) {
+          return { status: 'rejected', message: 'expired', expiredImagePaths: ['/host/1.png'] }
+        }
+        return sends.length === 2 ? { status: 'unknown' } : { status: 'accepted' }
+      }
+    },
+    {
+      pickImages: async () => ({
+        images: [
+          { ...picture('p1'), name: 'first.png' },
+          { ...picture('p2'), name: 'second.png' }
+        ]
+      })
+    }
+  )
+  await mounted.select('notes', 'notes:home')
+  await act(async () => mounted.current.actions.attach())
+  await act(async () => mounted.current.actions.send())
+  await act(async () => mounted.current.actions.send())
+  await act(async () => mounted.current.actions.send())
+  await act(async () => mounted.current.actions.retryFailed())
+  expect(uploads).toEqual(['first.png', 'second.png', 'second.png', 'first.png'])
+  expect(sends.map((message) => message.imagePaths)).toEqual([
+    ['/host/1.png', '/host/3.png'],
+    ['/host/4.png', '/host/3.png'],
+    ['/host/4.png', '/host/3.png']
+  ])
+  expect(sends.map((message) => message.operationId)).toEqual([
+    'operation-0',
+    'operation-1',
+    'operation-1'
+  ])
 })

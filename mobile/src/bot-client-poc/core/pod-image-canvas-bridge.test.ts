@@ -1,187 +1,170 @@
+import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  createPodImageCanvasBridge,
-  POD_CANVAS_PART_CHARS,
-  POD_IMAGE_CANVAS_PAGE,
-  podImageCanvasScript,
-  type PodCanvasCommand,
-  type PodImageCanvasBridge
-} from './pod-image-canvas-bridge'
-import { PodImageCanvasError } from './pod-image-fit'
+import { createPodImageCanvasBridge, type PodCanvasCommand } from './pod-image-canvas-bridge'
+import { POD_CANVAS_PART_CHARS, podImageCanvasPage } from './pod-image-canvas-page'
 
-/** Stands in for the page: gathers the parts, then answers as the page's script does. */
-function fakePage(answer: {
-  size?: { width: number; height: number } | null
-  drawn?: string
-  fail?: string
-}) {
-  const commands: PodCanvasCommand[] = []
-  const loaded: string[] = []
-  let parts: string[] = []
-  let bridge: PodImageCanvasBridge | null = null
-  const post = (message: unknown) => bridge?.receive(JSON.stringify(message))
-  const send = (command: PodCanvasCommand): void => {
-    commands.push(command)
-    if (command.op === 'begin') {
-      parts = []
-    } else if (command.op === 'push') {
-      parts.push(command.part)
-    } else if (command.op === 'load') {
-      loaded.push(parts.join(''))
-      parts = []
-      const size = answer.size
-      queueMicrotask(() =>
-        post(
-          size
-            ? { id: command.id, ok: true, ...size }
-            : { id: command.id, ok: false, reason: 'decode' }
-        )
-      )
-    } else if (command.op === 'draw') {
-      queueMicrotask(() => {
-        if (answer.fail) {
-          post({ id: command.id, ok: false, reason: 'failed', message: answer.fail })
-          return
-        }
-        const drawn = answer.drawn ?? ''
-        for (let at = 0; at < drawn.length; at += POD_CANVAS_PART_CHARS) {
-          post({
-            id: command.id,
-            ok: true,
-            part: drawn.slice(at, at + POD_CANVAS_PART_CHARS),
-            last: at + POD_CANVAS_PART_CHARS >= drawn.length
-          })
-        }
-      })
-    }
-  }
-  return {
-    commands,
-    loaded,
-    send,
-    attach: (made: PodImageCanvasBridge) => {
-      bridge = made
-    },
-    ready: () => post({ ready: true })
-  }
+type Bridge = ReturnType<typeof createPodImageCanvasBridge>
+type ReplyFields = {
+  ok: boolean
+  width?: number
+  height?: number
+  part?: string
+  last?: boolean
+  reason?: string
 }
 
-afterEach(() => {
-  vi.useRealTimers()
-})
+function ready(bridge: Bridge, generation = bridge.generation) {
+  bridge.receive(JSON.stringify({ ready: true, generation }), generation)
+}
 
-describe('createPodImageCanvasBridge', () => {
-  it('hands a picture over in parts and reads its size back', async () => {
-    const page = fakePage({ size: { width: 4000, height: 3000 } })
-    let woken = 0
-    const bridge = createPodImageCanvasBridge({ send: page.send, wake: () => (woken += 1) })
-    page.attach(bridge)
-    const picture = 'A'.repeat(POD_CANVAS_PART_CHARS * 2 + 8)
-    const loading = bridge.canvas.load(picture, 'image/jpeg')
-    // Nothing goes to a page that has not said it is ready.
-    expect(page.commands).toEqual([])
-    expect(woken).toBe(1)
-    page.ready()
-    expect(await loading).toEqual({ width: 4000, height: 3000 })
-    expect(page.commands.map((command) => command.op)).toEqual([
-      'begin',
-      'push',
-      'push',
-      'push',
-      'load'
-    ])
-    expect(page.loaded).toEqual([picture])
-    expect(page.commands.at(-1)).toMatchObject({ op: 'load', mimeType: 'image/jpeg' })
-  })
+function reply(bridge: Bridge, command: PodCanvasCommand, fields: ReplyFields) {
+  const { generation, id, op } = command
+  bridge.receive(JSON.stringify({ id, op, generation, ...fields }), generation)
+}
 
-  it('joins a drawing that comes back in parts', async () => {
-    const drawn = 'B'.repeat(POD_CANVAS_PART_CHARS + 12)
-    const page = fakePage({ size: { width: 10, height: 10 }, drawn })
-    const bridge = createPodImageCanvasBridge({ send: page.send })
-    page.attach(bridge)
-    page.ready()
-    await bridge.canvas.load('AAAA', 'image/png')
-    const source = { x: 0, y: 100, width: 1080, height: 2000 }
-    const size = { width: 1080, height: 2000 }
-    expect(await bridge.canvas.draw(source, size, 0.85)).toBe(drawn)
-    expect(page.commands.at(-1)).toMatchObject({ op: 'draw', source, size, quality: 0.85 })
-  })
+const tile = { x: 0, y: 0, width: 1, height: 1 }
 
-  it('reads a picture the page cannot decode as null, and a failed draw as an error', async () => {
-    const page = fakePage({ size: null, fail: 'Failed to encode image' })
-    const bridge = createPodImageCanvasBridge({ send: page.send })
-    page.attach(bridge)
-    page.ready()
-    expect(await bridge.canvas.load('AAAA', 'image/heic')).toBeNull()
-    const failed = bridge.canvas.draw(
-      { x: 0, y: 0, width: 1, height: 1 },
-      { width: 1, height: 1 },
-      0.85
-    )
-    await expect(failed).rejects.toBeInstanceOf(PodImageCanvasError)
-    await expect(failed).rejects.toThrow('Failed to encode image')
-  })
+afterEach(() => vi.useRealTimers())
 
-  it('fails instead of waiting for ever when the page never starts or never answers', async () => {
-    vi.useFakeTimers()
-    const silent = createPodImageCanvasBridge({ send: () => {}, timeoutMs: 1000 })
-    const never = silent.canvas.load('AAAA', 'image/png')
-    const starts = expect(never).rejects.toThrow('did not start')
-    await vi.advanceTimersByTimeAsync(1000)
-    await starts
-
-    const mute = createPodImageCanvasBridge({ send: () => {}, timeoutMs: 1000 })
-    mute.receive(JSON.stringify({ ready: true }))
-    const unanswered = mute.canvas.load('AAAA', 'image/png')
-    const answers = expect(unanswered).rejects.toThrow('did not answer')
-    await vi.advanceTimersByTimeAsync(1000)
-    await answers
-  })
-
-  it('fails what waited when the page goes away or cannot be reached', async () => {
-    const gone = createPodImageCanvasBridge({ send: () => {} })
-    gone.receive(JSON.stringify({ ready: true }))
-    const waiting = gone.canvas.load('AAAA', 'image/png')
+describe('image canvas transport', () => {
+  it('keeps only one input chunk in flight and reassembles bounded JPEG chunks', async () => {
+    const commands: PodCanvasCommand[] = []
+    const bridge = createPodImageCanvasBridge({ send: (command) => commands.push(command) })
+    const load = bridge.canvas.load('A'.repeat(POD_CANVAS_PART_CHARS) + 'AAAA', 'image/jpeg')
+    expect(commands).toEqual([])
+    ready(bridge)
     await Promise.resolve()
-    gone.lost()
-    await expect(waiting).rejects.toThrow('went away')
-
-    const unmounted = createPodImageCanvasBridge({
-      send: () => {
-        throw new Error('The image canvas is not mounted')
-      }
-    })
-    unmounted.receive(JSON.stringify({ ready: true }))
-    await expect(unmounted.canvas.load('AAAA', 'image/png')).rejects.toBeInstanceOf(
-      PodImageCanvasError
-    )
-    // Letting go of nothing is not an error.
-    expect(() => unmounted.canvas.release()).not.toThrow()
+    expect(commands.map((command) => command.op)).toEqual(['push'])
+    reply(bridge, commands[0]!, { ok: true })
+    await Promise.resolve()
+    expect(commands.map((command) => command.op)).toEqual(['push', 'push'])
+    reply(bridge, commands[1]!, { ok: true })
+    await Promise.resolve()
+    reply(bridge, commands[2]!, { ok: true, width: 14, height: 10 })
+    await expect(load).resolves.toEqual({ width: 14, height: 10 })
+    const jpeg = 'B'.repeat(POD_CANVAS_PART_CHARS)
+    const draw = bridge.canvas.draw(tile, tile, 0.85)
+    reply(bridge, commands[3]!, { ok: true, part: jpeg, last: false })
+    reply(bridge, commands[3]!, { ok: true, part: 'AAAA', last: true })
+    await expect(draw).resolves.toBe(jpeg + 'AAAA')
   })
 
-  it('ignores lines that are not the page’s answers', () => {
-    const bridge = createPodImageCanvasBridge({ send: () => {} })
-    expect(() => {
-      bridge.receive('not json')
-      bridge.receive('null')
-      bridge.receive(JSON.stringify({ id: 99, ok: true, width: 1, height: 1 }))
-      bridge.receive(JSON.stringify({ id: 'x' }))
-    }).not.toThrow()
+  it.each([
+    { ok: true, width: 1, height: 1 },
+    { ok: true, part: '<tag', last: true },
+    { ok: true, part: 'AA=A', last: true },
+    { ok: true, part: 'AAAA', last: false },
+    { ok: false, reason: 'decode' }
+  ])('rejects a draw response outside its schema (%j)', async (bad) => {
+    const commands: PodCanvasCommand[] = []
+    const bridge = createPodImageCanvasBridge({ send: (command) => commands.push(command) })
+    ready(bridge)
+    const draw = bridge.canvas.draw(tile, tile, 0.85)
+    reply(bridge, commands[0]!, bad)
+    await expect(draw).rejects.toThrow('Invalid image canvas response')
+  })
+
+  it('rejects oversized JPEG chunks and cumulative output', async () => {
+    vi.useFakeTimers()
+    const commands: PodCanvasCommand[] = []
+    const bridge = createPodImageCanvasBridge({
+      send: (command) => commands.push(command),
+      timeoutMs: 1
+    })
+    const part = 'A'.repeat(POD_CANVAS_PART_CHARS)
+    ready(bridge)
+    const oversized = bridge.canvas.draw(tile, tile, 0.85)
+    const timesOut = expect(oversized).rejects.toThrow('did not answer')
+    reply(bridge, commands[0]!, { ok: true, part: part + 'A'.repeat(512), last: true })
+    await vi.advanceTimersByTimeAsync(1)
+    await timesOut
+    ready(bridge)
+    const draw = bridge.canvas.draw(tile, tile, 0.85)
+    const fails = expect(draw).rejects.toThrow('Invalid image canvas response')
+    for (let index = 0; index <= 48; index += 1) {
+      reply(bridge, commands[1]!, { ok: true, part, last: false })
+    }
+    await fails
+  })
+
+  it.each([0, -3, 2.5, Number.MAX_SAFE_INTEGER + 1])('rejects unsafe width %s', async (width) => {
+    const commands: PodCanvasCommand[] = []
+    const bridge = createPodImageCanvasBridge({ send: (command) => commands.push(command) })
+    ready(bridge)
+    const load = bridge.canvas.load('AAAA', 'image/png')
+    reply(bridge, commands[0]!, { ok: true })
+    await Promise.resolve()
+    reply(bridge, commands[1]!, { ok: true, width, height: 12 })
+    await expect(load).rejects.toThrow('Invalid image canvas response')
+  })
+
+  it('invalidates timed-out and unmounted pages and accepts a fresh generation', async () => {
+    vi.useFakeTimers()
+    const commands: PodCanvasCommand[] = []
+    const remounts: number[] = []
+    const bridge = createPodImageCanvasBridge({
+      send: (command) => commands.push(command),
+      reset: (generation) => remounts.push(generation),
+      timeoutMs: 100
+    })
+    const beforeReady = bridge.canvas.load('AAAA', 'image/png')
+    bridge.lost()
+    await expect(beforeReady).rejects.toThrow('went away')
+    const first = bridge.canvas.load('AAAA', 'image/png')
+    const timeout = expect(first).rejects.toThrow('did not answer')
+    ready(bridge, 0)
+    await Promise.resolve()
+    expect(commands).toEqual([])
+    ready(bridge, 1)
+    await Promise.resolve()
+    reply(bridge, commands[0]!, { ok: true })
+    await Promise.resolve()
+    await vi.advanceTimersByTimeAsync(100)
+    await timeout
+    expect(remounts).toEqual([2])
+
+    const next = bridge.canvas.load('BBBB', 'image/png')
+    reply(bridge, commands[1]!, { ok: true, width: 1, height: 1 })
+    ready(bridge, 2)
+    await Promise.resolve()
+    reply(bridge, commands[2]!, { ok: true })
+    await Promise.resolve()
+    reply(bridge, commands[3]!, { ok: true, width: 2, height: 3 })
+    await expect(next).resolves.toEqual({ width: 2, height: 3 })
   })
 })
 
-describe('the page', () => {
-  it('is handed each command as one script a WebView can run', () => {
-    const script = podImageCanvasScript({ op: 'push', part: 'a"b\\c</script>' })
-    expect(script.endsWith('true;')).toBe(true)
-    // The part travels as a JSON string: quotes and backslashes cannot end it.
-    expect(script).toContain(JSON.stringify('a"b\\c</script>'))
-  })
-
-  it('loads nothing from anywhere and draws on white as JPEG', () => {
-    expect(POD_IMAGE_CANVAS_PAGE).not.toMatch(/https?:\/\//)
-    expect(POD_IMAGE_CANVAS_PAGE).toContain("toDataURL('image/jpeg'")
-    expect(POD_IMAGE_CANVAS_PAGE).toContain("fillStyle = '#ffffff'")
-    expect(POD_IMAGE_CANVAS_PAGE).toContain(`var PART = ${POD_CANVAS_PART_CHARS};`)
-  })
+it('the fixed page discards late image callbacks after release or a newer load', () => {
+  const script = podImageCanvasPage(7).split('<script>')[1]!.split('</script>')[0]!
+  const messages: unknown[] = []
+  const decoded: Image[] = []
+  const window = {
+    ReactNativeWebView: { postMessage: (line: string) => messages.push(JSON.parse(line)) },
+    podImageCanvas: (_command: PodCanvasCommand) => {}
+  }
+  class Image {
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    naturalWidth = 1
+    naturalHeight = 2
+    constructor() {
+      decoded.push(this)
+    }
+    removeAttribute() {}
+  }
+  runInNewContext(script, { window, Image })
+  window.podImageCanvas({ op: 'load', generation: 6, id: 1, mimeType: 'image/png' })
+  expect(decoded).toHaveLength(0)
+  window.podImageCanvas({ op: 'load', generation: 7, id: 2, mimeType: 'image/png' })
+  const { onload, onerror } = decoded[0]!
+  window.podImageCanvas({ op: 'release', generation: 7, id: 3 })
+  window.podImageCanvas({ op: 'load', generation: 7, id: 4, mimeType: 'image/png' })
+  onload!()
+  onerror!()
+  decoded[1]!.onload!()
+  expect(messages).toEqual([
+    { ready: true, generation: 7 },
+    { ok: true, op: 'release', id: 3, generation: 7 },
+    { ok: true, op: 'load', id: 4, generation: 7, width: 1, height: 2 }
+  ])
 })

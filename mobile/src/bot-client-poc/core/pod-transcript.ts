@@ -1,5 +1,4 @@
-// Folds the host's `agentSession.subscribe` stream (snapshot / batch / reset / end) into PodChat's
-// bubbles and cards. Pure, so the streaming behaviour is unit-tested without a socket.
+import { compareAgentJournalItems } from '../../../../src/shared/agent-session/journal/agent-session-journal-position'
 import type { AgentSessionSubscribeEvent } from '../../../../src/shared/agent-session/agent-session-wire'
 import type {
   AgentJournalApprovalItem,
@@ -42,7 +41,6 @@ function withItems(
   const next = new Map(base)
   for (const item of items) {
     const prior = next.get(item.itemId)
-    // A late frame never rolls a row back to an older revision.
     if (!prior || prior.revision <= item.revision) {
       next.set(item.itemId, item)
     }
@@ -64,7 +62,6 @@ export function reducePodTranscript(
   switch (event.type) {
     case 'snapshot':
     case 'reset':
-      // Both hand over a whole page: what was held before it no longer counts.
       return {
         ...state,
         fence: event.fence,
@@ -176,7 +173,6 @@ function approvalMessage(
   }
 }
 
-/** Text rows with their `::orca-visual{…}` lines lifted out into document cards. */
 function textAndVisuals(
   item: AgentJournalRenderItem,
   role: 'user' | 'assistant',
@@ -226,27 +222,22 @@ function textAndVisuals(
   ]
 }
 
-function orderedItems(
-  items: ReadonlyMap<string, AgentJournalRenderItem>
-): AgentJournalRenderItem[] {
-  return [...items.values()].sort(
-    (a, b) =>
-      a.sequence - b.sequence ||
-      (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0) ||
-      a.itemId.localeCompare(b.itemId)
-  )
-}
-
 export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRenderItem>): {
   messages: PodMessage[]
   replying: boolean
 } {
   const rows: PodMessage[] = []
-  let replying = false
-  // The bot's newest words since anyone last spoke to it: the row a running turn is writing.
+  const ordered = [...items.values()].sort(
+    (a, b) => compareAgentJournalItems(a, b) || a.itemId.localeCompare(b.itemId)
+  )
+  const lastTurn = ordered.findLast(
+    (item) => item.agentId === undefined && item.body.kind === 'turn'
+  )
+  const runningTurn =
+    lastTurn?.body.kind === 'turn' && lastTurn.body.state === 'running' ? lastTurn : null
   let writing = -1
-  for (const item of orderedItems(items)) {
-    // Subagent rows belong to their own panes; the chat shows the bot's own voice.
+  let legacyWriting = -1
+  for (const item of ordered) {
     if (item.agentId !== undefined) {
       continue
     }
@@ -257,11 +248,9 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
           break
         }
         const role = body.role
-        // A turn opened by mail or by Orca draws no row, yet the bot's next words answer it.
         if (role === 'user') {
-          writing = -1
+          legacyWriting = -1
         }
-        // Of a user-role row, only what a person sent.
         const shown = role === 'user' ? podPersonBlocks(body) : body.blocks
         shown.forEach((block, blockIndex) => {
           if (block === null) {
@@ -269,8 +258,15 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
           }
           if (block.type === 'text') {
             const drawn = textAndVisuals(item, role, blockIndex, block.text)
-            if (role === 'assistant' && drawn[0]?.kind === 'text') {
-              writing = rows.length
+            if (runningTurn && role === 'assistant' && drawn[0]?.kind === 'text') {
+              const scope = item.turnScope
+              if (scope?.kind === 'turn' && scope.turnItemId === runningTurn.itemId) {
+                writing = rows.length
+              } else if (!scope || scope.kind === 'unknown') {
+                if (item.sequence >= runningTurn.sequence) {
+                  legacyWriting = rows.length
+                }
+              }
             }
             rows.push(...drawn)
           } else if (block.type === 'image-ref') {
@@ -292,28 +288,20 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
       case 'approval':
         rows.push(approvalMessage(item, body))
         break
-      case 'turn':
-        replying = body.state === 'running'
-        break
       default:
         break
     }
   }
-  const streamingAt = replying ? writing : -1
-  const messages: PodMessage[] = []
-  rows.forEach((row, index) => {
+  const streamingAt = writing === -1 ? legacyWriting : writing
+  const messages = rows.flatMap((row, index): PodMessage[] => {
     if (row.kind !== 'text' || row.role !== 'assistant') {
-      messages.push(row)
-      return
+      return [row]
     }
-    // The bot's quiet marker is never drawn, alone or left at the end of a reply.
     const streaming = index === streamingAt
     const words = podBotWords(row.text, streaming)
-    if (words !== null) {
-      messages.push(words === row.text && !streaming ? row : { ...row, text: words, streaming })
-    }
+    return words === null ? [] : [{ ...row, text: words, streaming }]
   })
-  return { messages, replying }
+  return { messages, replying: runningTurn !== null }
 }
 
 export function podTranscriptView(state: PodTranscriptState): PodTranscript {

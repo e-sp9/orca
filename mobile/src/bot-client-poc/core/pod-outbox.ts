@@ -4,12 +4,13 @@
 // empty composer it comes back as the draft; over a draft already started it waits beside it as a
 // failed message, to send again, put back into the draft (joined, nothing lost) or drop.
 import type { PodImageDraft } from './pod-chat-model'
+import { podImageAdmissionError } from './pod-image-fit'
 
 export type PodDraft = { text: string; images: PodImageDraft[] }
 
 export type PodOutbox =
-  | { status: 'sending'; payload: PodDraft }
-  | { status: 'failed' | 'unknown'; payload: PodDraft; message: string }
+  | { status: 'sending'; payload: PodDraft; operationId?: string }
+  | { status: 'failed' | 'unknown'; payload: PodDraft; message: string; operationId?: string }
 
 export type PodCompose = { draft: PodDraft; outbox: PodOutbox | null }
 
@@ -26,19 +27,31 @@ export function podDraftEmpty(draft: PodDraft): boolean {
  */
 export function podComposeSend(
   compose: PodCompose,
-  from: 'draft' | 'failed'
+  from: 'draft' | 'failed',
+  operationId?: string
 ): { compose: PodCompose; payload: PodDraft } | null {
   if (compose.outbox?.status === 'sending') {
     return null
   }
   if (from === 'failed') {
-    if (!compose.outbox) {
+    if (!compose.outbox || podImageAdmissionError(compose.outbox.payload.images)) {
       return null
     }
     const payload = compose.outbox.payload
-    return { compose: { ...compose, outbox: { status: 'sending', payload } }, payload }
+    const retryId = compose.outbox.operationId ?? operationId
+    return {
+      compose: {
+        ...compose,
+        outbox: { status: 'sending', payload, ...(retryId ? { operationId: retryId } : {}) }
+      },
+      payload
+    }
   }
-  if (compose.outbox?.status === 'unknown' || podDraftEmpty(compose.draft)) {
+  if (
+    compose.outbox?.status === 'unknown' ||
+    podDraftEmpty(compose.draft) ||
+    podImageAdmissionError(compose.draft.images)
+  ) {
     return null
   }
   // A new draft sent while an earlier message waits as failed: the failed one moves into the emptied
@@ -48,9 +61,25 @@ export function podComposeSend(
   return {
     compose: {
       draft: kept ?? POD_EMPTY_DRAFT,
-      outbox: { status: 'sending', payload }
+      outbox: { status: 'sending', payload, ...(operationId ? { operationId } : {}) }
     },
     payload
+  }
+}
+
+export function podComposeUpdateSendingImages(
+  compose: PodCompose,
+  update: (image: PodImageDraft) => PodImageDraft
+): PodCompose {
+  if (compose.outbox?.status !== 'sending') {
+    return compose
+  }
+  return {
+    ...compose,
+    outbox: {
+      ...compose.outbox,
+      payload: { ...compose.outbox.payload, images: compose.outbox.payload.images.map(update) }
+    }
   }
 }
 
@@ -81,8 +110,8 @@ export function podComposeUnknown(compose: PodCompose): PodCompose {
   return {
     ...compose,
     outbox: {
+      ...compose.outbox,
       status: 'unknown',
-      payload: compose.outbox.payload,
       message: '届いたか確認できませんでした。再送すると重複することがあります'
     }
   }
@@ -97,7 +126,8 @@ export function podComposeRestore(compose: PodCompose): PodCompose {
   const text = [failed.text.trimEnd(), compose.draft.text]
     .filter((part) => part.trim().length > 0)
     .join('\n')
-  return { draft: { text, images: [...failed.images, ...compose.draft.images] }, outbox: null }
+  const images = [...failed.images, ...compose.draft.images]
+  return podImageAdmissionError(images) ? compose : { draft: { text, images }, outbox: null }
 }
 
 export function podComposeDiscard(compose: PodCompose): PodCompose {

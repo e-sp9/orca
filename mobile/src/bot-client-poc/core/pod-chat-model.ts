@@ -204,6 +204,7 @@ export type PodImageDraft = {
   /** Raw base64 without a data: prefix. */
   base64: string
   previewUri: string | null
+  committed?: { hostId: string; chatId: string; path: string }
 }
 
 /** What a visit to the photo picker brought back: the pictures read, and why the rest failed. */
@@ -221,7 +222,7 @@ export type PodPromptPick = {
 
 export type PodWriteOutcome =
   | { status: 'accepted' }
-  | { status: 'rejected'; message: string }
+  | { status: 'rejected'; message: string; expiredImagePaths?: readonly string[] }
   /** The host may or may not have applied it (delivery unknown). */
   | { status: 'unknown' }
 

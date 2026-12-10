@@ -11,7 +11,8 @@ import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { POD_GLYPH_PALETTE } from '../core/pod-bot-list'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodGlyphShape, PodPickedImages } from '../core/pod-chat-model'
-import { createPodImageCanvasBridge, POD_IMAGE_CANVAS_PAGE } from '../core/pod-image-canvas-bridge'
+import { createPodImageCanvasBridge } from '../core/pod-image-canvas-bridge'
+import { podImageCanvasPage } from '../core/pod-image-canvas-page'
 import {
   podFitImage,
   podImageDraft,
@@ -32,14 +33,18 @@ let shots = 0
 function previewCanvas(): PodImageCanvas {
   let frame: HTMLIFrameElement | null = null
   const bridge = createPodImageCanvasBridge({
-    wake: () => {
+    wake: (generation) => {
       if (frame) {
         return
       }
       frame = document.createElement('iframe')
       frame.style.display = 'none'
-      frame.srcdoc = POD_IMAGE_CANVAS_PAGE
+      frame.srcdoc = podImageCanvasPage(generation)
       document.body.append(frame)
+    },
+    reset: () => {
+      frame?.remove()
+      frame = null
     },
     send: (command) => {
       const page = frame?.contentWindow
@@ -50,8 +55,13 @@ function previewCanvas(): PodImageCanvas {
     }
   })
   window.addEventListener('message', (event) => {
-    if (frame && event.source === frame.contentWindow && typeof event.data === 'string') {
-      bridge.receive(event.data)
+    if (
+      frame &&
+      event.source === frame.contentWindow &&
+      event.origin === window.location.origin &&
+      typeof event.data === 'string'
+    ) {
+      bridge.receive(event.data, bridge.generation)
     }
   })
   return bridge.canvas
@@ -64,8 +74,45 @@ const canvas = previewCanvas()
  *  (`broken`). */
 function demoPicture(): string {
   const kind = params.get('attach')
-  if (kind === 'broken') {
+  if (kind === 'unsupported') {
     return btoa('this is not an image')
+  }
+  if (kind === 'source-limit') {
+    return 'AAAA'.repeat(6 * 1024 * 1024 + 1)
+  }
+  if (kind === 'broken' || kind === 'pixel-limit') {
+    const header = Uint8Array.of(
+      137,
+      80,
+      78,
+      71,
+      13,
+      10,
+      26,
+      10,
+      0,
+      0,
+      0,
+      13,
+      73,
+      72,
+      68,
+      82,
+      0,
+      0,
+      0,
+      32,
+      0,
+      0,
+      0,
+      32
+    )
+    if (kind === 'pixel-limit') {
+      const dimensions = new DataView(header.buffer)
+      dimensions.setUint32(16, 8000)
+      dimensions.setUint32(20, 8000)
+    }
+    return btoa(String.fromCharCode(...header))
   }
   const [width, height] =
     kind === 'large' ? [4000, 3000] : kind === 'tall' ? [1080, 7000] : [320, 200]
@@ -93,6 +140,9 @@ function demoPicture(): string {
 /** Stands in for the photo picker; the picture then takes the phone's own path to the draft. */
 async function pickDemoScreenshot(room: number): Promise<PodPickedImages> {
   try {
+    if (params.has('slowAttach')) {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+    }
     const fitted = await podFitImage({ base64: demoPicture() }, canvas, room)
     return {
       images: fitted.map((each) => {

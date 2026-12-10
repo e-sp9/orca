@@ -40,7 +40,7 @@ const WORKER_MAIL = [
     'structworker_demo',
     'worker_done',
     'Done: 週次レポートの集計',
-    '集計が終わりました。対象 14 件、うち 3 件が未完了です。',
+    `集計が終わりました。対象 14 件、うち 3 件が未完了です。\n${RULE}\n集計担当の内部メモ`,
     "[Reply: orca orchestration reply --id msg_demo_0001 --body '...']"
   ),
   '[Agent mail. Answer the sender only if it asks you something.]'
@@ -122,6 +122,41 @@ export function demoNoiseBot(now: number): MockBot {
         ]
       }
     ],
+    [
+      24,
+      {
+        kind: 'message',
+        role: 'user',
+        typedBy: { by: 'agent' },
+        blocks: [{ type: 'text', text: 'エージェントの内部依頼' }]
+      }
+    ],
+    [
+      23,
+      {
+        kind: 'message',
+        role: 'user',
+        blocks: [
+          {
+            type: 'text',
+            text: '[Your SOUL.md was updated; this replaces your earlier standing instructions.]\n\nデモ用の内部指示\n\n## 作業手順'
+          }
+        ]
+      }
+    ],
+    [
+      22,
+      {
+        kind: 'message',
+        role: 'user',
+        blocks: [
+          {
+            type: 'text',
+            text: `--- Orchestration Messages (1) ---\n${HANDOFF_MAIL}\n---\n\n[Orca FAQ] 会話の検索方法を教えて`
+          }
+        ]
+      }
+    ],
     [20, { kind: 'message', role: 'user', blocks: [{ type: 'text', text: NOTED_MESSAGE }] }],
     [
       19,
@@ -161,7 +196,14 @@ export function demoNoiseBot(now: number): MockBot {
       3,
       { kind: 'message', role: 'user', blocks: [{ type: 'text', text: ITEM_MAIL }], from: AGENT }
     ],
-    [2, { kind: 'message', role: 'assistant', blocks: [{ type: 'text', text: 'NO_REPLY' }] }]
+    [
+      2,
+      {
+        kind: 'message',
+        role: 'assistant',
+        blocks: [{ type: 'text', text: '完了しました。\nNO_REPLY' }]
+      }
+    ]
   ]
   const items = rows.map(([minutesAgo, body], index): AgentJournalRenderItem => ({
     itemId: `n${index + 1}`,
@@ -171,6 +213,35 @@ export function demoNoiseBot(now: number): MockBot {
     body
   }))
   const { messages } = projectPodMessages(new Map(items.map((item) => [item.itemId, item])))
+  const hiddenTurn = projectPodMessages(
+    new Map<string, AgentJournalRenderItem>([
+      [
+        'mail',
+        {
+          itemId: 'mail',
+          revision: 1,
+          sequence: 1,
+          observedAt: at(1),
+          body: {
+            kind: 'message',
+            role: 'user',
+            from: AGENT,
+            blocks: [{ type: 'text', text: ITEM_MAIL }]
+          }
+        }
+      ],
+      [
+        'turn',
+        {
+          itemId: 'turn',
+          revision: 1,
+          sequence: 2,
+          observedAt: at(1),
+          body: { kind: 'turn', turnId: 'demo-turn', state: 'running' }
+        }
+      ]
+    ])
+  )
   return {
     bot: {
       id: 'triage',
@@ -180,7 +251,7 @@ export function demoNoiseBot(now: number): MockBot {
       working: false,
       paused: false,
       // The host's line for a chat that last said only the quiet marker.
-      preview: 'NO_REPLY',
+      preview: '完了しました。 NO_REPLY',
       lastActiveAt: at(2),
       avatarColor: '#0E9F6E',
       workspaceId: 'ws-triage',
@@ -195,7 +266,7 @@ export function demoNoiseBot(now: number): MockBot {
           home: true,
           live: 'idle',
           lastActiveAt: at(2),
-          preview: 'NO_REPLY',
+          preview: '完了しました。 NO_REPLY',
           closed: false
         },
         replying: false,
@@ -213,8 +284,7 @@ export function demoNoiseBot(now: number): MockBot {
           preview: `──── From: STRUCTWORKER_DEMO (structworker_demo) (worker_done) ──── Subject: Done: 週次レポートの集計`,
           closed: false
         },
-        replying: false,
-        messages: []
+        ...hiddenTurn
       }
     ]
   }

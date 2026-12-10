@@ -80,6 +80,36 @@ describe('reducePodTranscript', () => {
     ])
   })
 
+  it('uses explicit turn scope across omitted prompts and an image after the in-flight words', () => {
+    const previous = item('old', 3, say('assistant', 'previous words'))
+    const live = item('live', 4, {
+      kind: 'message',
+      role: 'assistant',
+      blocks: [
+        { type: 'text', text: 'live words' },
+        { type: 'image-ref', path: '/demo/img.png' }
+      ]
+    })
+    const another = item('another', 5, say('assistant', 'older turn, late row'))
+    const view = podTranscriptView(
+      run(
+        snapshot([
+          item('t0', 1, turn('completed')),
+          item('t1', 2, turn('running')),
+          { ...previous, turnScope: { kind: 'turn', turnItemId: 't0' } },
+          { ...live, turnScope: { kind: 'turn', turnItemId: 't1' } },
+          { ...another, turnScope: { kind: 'turn', turnItemId: 't0' } }
+        ])
+      )
+    )
+    expect(view.messages).toMatchObject([
+      { text: 'previous words', streaming: false },
+      { text: 'live words', streaming: true },
+      { kind: 'image' },
+      { text: 'older turn, late row', streaming: false }
+    ])
+  })
+
   it('grows a streamed reply from later revisions and marks it streaming while the turn runs', () => {
     const state = run(
       snapshot([item('u', 1, say('user', 'go')), item('t', 2, turn('running'))]),

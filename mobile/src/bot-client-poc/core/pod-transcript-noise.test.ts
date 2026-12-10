@@ -147,10 +147,9 @@ describe('podPersonWords', () => {
     ['an idle item note', IDLE_ITEM],
     ['the unanswered question note', UNANSWERED],
     ['the Needs you note', NEEDS_YOU],
-    ['a changed SOUL.md before another note', `${SOUL_UPDATE}\n\n${LIVE_WORK}`],
     [
       'every note at once',
-      [RULES_UPDATE, SOUL_UPDATE, MEMORY_CHANGE, OTHER_CHATS, LIVE_WORK, UNANSWERED].join('\n\n')
+      [RULES_UPDATE, MEMORY_CHANGE, OTHER_CHATS, LIVE_WORK, UNANSWERED].join('\n\n')
     ]
   ])('drops %s put ahead of a person’s words and keeps the words', (_name, notes) => {
     const words = '[メモ] 明日の朝までに確認お願いします\n\n2 段落目もそのまま'
@@ -163,11 +162,34 @@ describe('podPersonWords', () => {
     expect(podPersonWords(`${RULES_UPDATE}\n\n${words}`)).toBe(words)
   })
 
-  it('never drops text it cannot tell from a person’s: a changed SOUL.md with nothing of Orca’s after it', () => {
+  it('keeps the text before an unbounded SOUL update and hides its body', () => {
     const words = '今日の予定を教えて'
-    const shown = podPersonWords(`${SOUL_UPDATE}\n\n${words}`)
-    expect(shown.endsWith(words)).toBe(true)
-    expect(shown).not.toContain('[Your SOUL.md was updated')
+    expect(podPersonWords(`${SOUL_UPDATE}\n\n${words}`)).toBe('')
+    expect(podPersonWords(`${words}\n\n${SOUL_UPDATE}\n\n${LIVE_WORK}`)).toBe(words)
+    expect(
+      shownText(
+        user('', {
+          blocks: [
+            { type: 'text', text: words },
+            { type: 'text', text: SOUL_UPDATE },
+            { type: 'text', text: 'Additional standing instructions' }
+          ]
+        })
+      )
+    ).toEqual([words])
+  })
+
+  it('stays inside legacy mail across body rules and leaves the paragraph after the wrapper', () => {
+    const body = mail('worker', 'status', '進捗', 'One', RULE, '---', 'Two')
+    expect(podPersonWords(`${body}\n\n確認お願いします`)).toBe('確認お願いします')
+    expect(
+      podPersonWords(
+        `--- Orchestration Messages (2) ---\n${body}\n\n${HANDOFF_MAIL}\n---\n\n確認お願いします`
+      )
+    ).toBe('確認お願いします')
+    expect(podPersonWords('--- Orchestration Messages (1) ---\n\n確認お願いします')).toBe(
+      '確認お願いします'
+    )
   })
 
   it('drops notes Orca put after a person’s words', () => {
@@ -193,6 +215,9 @@ describe('podPersonBlocks', () => {
     expect(podPersonBlocks(user(ITEM_MAIL, { from: AGENT }))).toEqual([])
     // Even ordinary-looking words: the host's mark decides, not the text.
     expect(podPersonBlocks(user('普通の文に見えるメール', { from: AGENT }))).toEqual([])
+    expect(podPersonBlocks(user('普通の文に見える内部依頼', { typedBy: { by: 'agent' } }))).toEqual(
+      []
+    )
     expect(
       podPersonBlocks({
         kind: 'message',
@@ -219,6 +244,7 @@ describe('podPersonBlocks', () => {
       shownText(
         user('[Orca: your owner just handed you the workspace demo (id: 1).]', {
           origin: 'took-over',
+          typedBy: { by: 'agent' },
           tookOver: { workspace: 'demo', goal: 'テストを直して' }
         })
       )
@@ -244,7 +270,9 @@ describe('podPersonBlocks', () => {
       '',
       '[Orca: your final message goes to the thread.]'
     ].join('\n')
-    expect(shownText(user(delivered, { origin: 'connector' }))).toEqual(['今週の進捗を教えて'])
+    expect(shownText(user(delivered, { origin: 'connector', typedBy: { by: 'agent' } }))).toEqual([
+      '今週の進捗を教えて'
+    ])
   })
 
   it('reads a row with none of the host’s marks by its shape', () => {
@@ -323,6 +351,8 @@ describe('podBotWords', () => {
 describe('podShownPreview', () => {
   it('shows a person’s or the bot’s last line', () => {
     expect(podShownPreview('比較表をまとめました')).toBe('比較表をまとめました')
+    expect(podShownPreview('完了しました。 NO_REPLY')).toBe('完了しました。')
+    expect(podShownPreview('[Orca FAQ] 質問です')).toBe('[Orca FAQ] 質問です')
     expect(podShownPreview('[メモ] 確認お願いします')).toBe('[メモ] 確認お願いします')
     expect(podShownPreview('沈黙時は NO_REPLY と返します')).toBe('沈黙時は NO_REPLY と返します')
   })
