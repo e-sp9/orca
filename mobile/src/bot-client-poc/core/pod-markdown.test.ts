@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import MarkdownIt from 'markdown-it'
+import { describe, expect, it, vi } from 'vitest'
 import { POD_MARKDOWN_MAX_CHARS, POD_MARKDOWN_MAX_DEPTH, podParseMarkdown } from './pod-markdown'
 import type { PodMdBlock, PodMdSpan } from './pod-markdown-model'
 
@@ -112,6 +113,29 @@ describe('podParseMarkdown: blocks', () => {
       )
     ).toEqual(['<strong>要点.</strong> 説明', '<strong>要点</strong>：説明'])
     expect(list(blocks[2]).start).toBe(5)
+  })
+
+  it.each([
+    ['0. ゼロ番から開始\n1. 次の手順', 0],
+    ['1. 一番\n2. 二番', 1],
+    ['5. 五番\n6. 六番', 5]
+  ])('reads two items starting at %j', (source, start) => {
+    const ordered = list(podParseMarkdown(source)[0])
+    expect(ordered).toMatchObject({ ordered: true, start })
+    expect(ordered.items).toHaveLength(2)
+  })
+
+  it.each(['invalid', '-1', '1.5', ''])('uses 1 for an invalid start attribute %j', (start) => {
+    const tokens = new MarkdownIt().parse('1. 一番', {})
+    const opening = tokens.find((token) => token.type === 'ordered_list_open')
+    if (!opening) {
+      throw new Error('expected an ordered list token')
+    }
+    opening.attrSet('start', start)
+    const parse = vi.spyOn(MarkdownIt.prototype, 'parse').mockReturnValueOnce(tokens)
+    const [block] = podParseMarkdown('1. 一番')
+    parse.mockRestore()
+    expect(list(block).start).toBe(1)
   })
 
   it('nests bullet lists three deep with any marker', () => {

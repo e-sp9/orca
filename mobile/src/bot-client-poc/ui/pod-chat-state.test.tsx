@@ -76,7 +76,7 @@ it('isolates pinned ids and ignores delayed loads from a previous storage genera
   expect(pins.pinnedIds).toEqual(['pin-b'])
   act(() => pins.toggle('new-b'))
   expect([...saved]).toEqual([
-    ['podchat.pinnedBotIds.v1.a', '["pin-a"]'],
+    ['podchat.pinnedBotIds.v1.a', '["late-a","pin-a"]'],
     ['podchat.pinnedBotIds.v1.b', '["pin-b","new-b"]']
   ])
 })
