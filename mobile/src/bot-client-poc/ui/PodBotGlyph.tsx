@@ -3,9 +3,10 @@
 // desktop set, or else its shape in its colour (PodShapes draws the twelve). A near-white picture
 // in Light, or a near-black one in Dark, sits on a soft plate so it never melts into the canvas.
 // A quiet star sits on the lower corner when the person pinned the bot, a green dot while it works.
-import { useMemo } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Image, Text, View } from 'react-native'
 import Svg from 'react-native-svg'
+import { rejectPodPictureUri } from '../core/pod-host-pictures'
 import { podPicturePlate } from '../core/pod-avatar-look'
 import type { PodBotPicture, PodGlyph } from '../core/pod-chat-model'
 import { podMixColor, podShapeColors } from '../core/pod-shape-colors'
@@ -21,12 +22,18 @@ const ON_PLATE = { tile: 0.78, free: 0.84 }
 function Picture({
   picture,
   size,
-  canvas
+  canvas,
+  fallback
 }: {
+  fallback: ReactNode
   picture: PodBotPicture
   size: number
   canvas: string
 }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) {
+    return fallback
+  }
   const plate = podPicturePlate(picture.tone, canvas)
   const side = plate ? Math.round(size * (picture.opaque ? ON_PLATE.tile : ON_PLATE.free)) : size
   return (
@@ -37,12 +44,16 @@ function Picture({
         height: size,
         alignItems: 'center',
         justifyContent: 'center',
-        borderRadius: size * TILE_RADIUS,
+        borderRadius: picture.opaque ? size * TILE_RADIUS : size / 2,
         ...(plate ? { backgroundColor: plate } : null)
       }}
     >
       <Image
         source={{ uri: picture.uri }}
+        onError={() => {
+          setFailed(true)
+          rejectPodPictureUri(picture.uri)
+        }}
         resizeMode="contain"
         accessibilityIgnoresInvertColors
         style={{
@@ -113,18 +124,28 @@ export function PodBotGlyph({
 }) {
   const theme = usePodTheme()
   const colors = useMemo(() => podShapeColors(glyph.color, ringColor), [glyph.color, ringColor])
+  const picture = glyph.picture
+  const fallback = (
+    <Svg width={size} height={size} viewBox="0 0 48 48">
+      <PodShape shape={glyph.shape} colors={colors} canvas={ringColor} />
+    </Svg>
+  )
   const star = Math.round(Math.min(26, Math.max(18, size * 0.28)))
   const dot = size >= 60 ? 14 : 12
   return (
     <View style={{ width: size, height: size }}>
-      {glyph.picture ? (
-        <Picture picture={glyph.picture} size={size} canvas={ringColor} />
+      {picture ? (
+        <Picture
+          key={picture.uri}
+          picture={picture}
+          size={size}
+          canvas={ringColor}
+          fallback={fallback}
+        />
       ) : glyph.emoji ? (
         <Emoji emoji={glyph.emoji} color={glyph.color} size={size} canvas={ringColor} />
       ) : (
-        <Svg width={size} height={size} viewBox="0 0 48 48">
-          <PodShape shape={glyph.shape} colors={colors} canvas={ringColor} />
-        </Svg>
+        fallback
       )}
       {starred ? (
         <View

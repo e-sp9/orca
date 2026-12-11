@@ -254,8 +254,12 @@ describe('podLookCaption', () => {
     )
     expect(podLookCaption({ shape: 'orbit', color: '#123456' }, null, undefined)).toBe('オービット')
     const glyph = { shape: 'orbit' as const, color: '#0E9F9D' }
-    expect(podLookCaption(glyph, 'picture', undefined)).toBe('PC のアバター · 自動')
-    expect(podLookCaption(glyph, 'picture', { color: '#22B573' })).toBe('PC のアバター · グリーン')
+    expect(podLookCaption({ ...glyph, picture: TEAL }, 'picture', undefined)).toBe(
+      'PC のアバター · 自動'
+    )
+    expect(podLookCaption({ ...glyph, picture: TEAL }, 'picture', { color: '#22B573' })).toBe(
+      'PC のアバター · グリーン'
+    )
     expect(podLookCaption(glyph, 'emoji', undefined)).toBe('PC の絵文字 · 自動')
   })
 })

@@ -58,7 +58,8 @@ export function usePodOrganize(input: {
   /** The host's reads; the demo host (`mock`) keeps its arrangement under keys of its own. */
   facade: Pick<PodChatFacade, 'source' | 'readBotAvatar'>
   host: Pick<PodHostLink, 'hostId'>
-  botList: Pick<PodBotsRead, 'bots' | 'loaded' | 'loading' | 'error'>
+  botList: Pick<PodBotsRead, 'bots' | 'loaded' | 'loading' | 'error'> &
+    Partial<Pick<PodBotsRead, 'pictureRetry'>>
   options: PodOrganizeOptions
   showToast: (message: string) => void
 }) {
@@ -92,7 +93,14 @@ export function usePodOrganize(input: {
     () => (botsCurrent ? new Set(bots.map((bot) => bot.id)) : undefined),
     [bots, botsCurrent]
   )
-  const pictures = usePodHostPictures({ facade, hostId, bots, complete: botsCurrent })
+  const pictures = usePodHostPictures({
+    facade,
+    hostId,
+    bots,
+    pinnedIds,
+    retry: botList.pictureRetry ?? 0,
+    complete: botsCurrent
+  })
   const glyphs = useMemo(
     () => podGlyphAssignments(bots, avatars.choices, pictures),
     [bots, avatars.choices, pictures]

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { PodPictureLook } from './pod-avatar-look'
 import {
   POD_HOST_PICTURE_MAX_SAVED_CHARS,
+  POD_HOST_PICTURES_MAX_CHARS,
   POD_HOST_PICTURES_MAX,
   createPodHostPictures,
   parsePodHostPictures,
@@ -12,6 +12,8 @@ import {
 } from './pod-host-pictures'
 import { TEAL, WHITE, CLEAR, BLACK, testPngUri } from './pod-png.test-fixture'
 
+const IMAGE = testPngUri({ background: CLEAR, block: TEAL })
+const OTHER = testPngUri({ background: CLEAR, block: WHITE })
 const KEY = podHostPicturesKey('host')
 const flush = async () => {
   for (let turn = 0; turn < 6; turn += 1) {
@@ -35,15 +37,13 @@ function memory(initial: Record<string, string> = {}) {
 function picture(tag: string, extra: Partial<PodHostPicture> = {}): PodHostPicture {
   return {
     tag,
-    uri: 'data:image/png;base64,AAAA',
+    uri: IMAGE,
     color: '#0E9F9D',
     tone: 'mid',
     opaque: false,
     ...extra
   }
 }
-
-const LOOK: PodPictureLook = { color: '#0E9F9D', tone: 'mid', opaque: false }
 
 /** A reader whose answers the test releases one by one. */
 function heldReader() {
@@ -58,8 +58,8 @@ function heldReader() {
           waiting.push(resolve)
         })
     ),
-    answer: async (uri: string | null) => {
-      waiting.shift()?.(uri)
+    answer: async (uri: string | null, index = 0) => {
+      waiting.splice(index, 1)[0]?.(uri)
       await flush()
     },
     get open() {
@@ -75,7 +75,7 @@ afterEach(() => {
 
 describe('podHostPicturesKey and the saved value', () => {
   it('keeps each host apart', () => {
-    expect(podHostPicturesKey('host a/1')).toBe('podchat.hostBotAvatars.v1.host%20a%2F1')
+    expect(podHostPicturesKey('host a/1')).toBe('podchat.hostBotAvatars.v2.host%20a%2F1')
   })
 
   it('reads back what was saved and drops anything malformed, entry by entry', () => {
@@ -94,6 +94,16 @@ describe('podHostPicturesKey and the saved value', () => {
     expect(parsePodHostPictures('[]')).toBeNull()
   })
 
+  it('budgets the encoded JSON including escaped keys, prioritising pins', () => {
+    const pic = picture('upload:猫')
+    const ids = Array.from({ length: 12 }, (_, i) => String(i) + '猫'.repeat(60_000) + '"')
+    const map = new Map(ids.map((id) => [id, pic]))
+    const first = ids[0]!
+    const json = serializePodHostPictures(map, [first])
+    expect(Buffer.byteLength(json, 'utf8')).toBeLessThanOrEqual(POD_HOST_PICTURES_MAX_CHARS)
+    expect(Object.keys(JSON.parse(json))).toContain(first)
+    expect(Object.keys(JSON.parse(json)).length).toBeLessThan(ids.length)
+  })
   it('saves the most recently read pictures within its budget, and never one too large', () => {
     const many = new Map(
       Array.from({ length: POD_HOST_PICTURES_MAX + 4 }, (_, index) => [
@@ -108,7 +118,7 @@ describe('podHostPicturesKey and the saved value', () => {
       })
     )
     const parsed = parsePodHostPictures(serializePodHostPictures(many))
-    expect(parsed?.size).toBe(POD_HOST_PICTURES_MAX - 1)
+    expect(parsed?.size).toBe(POD_HOST_PICTURES_MAX)
     expect(parsed?.has('huge')).toBe(false)
     expect(parsed?.has(`b${POD_HOST_PICTURES_MAX + 3}`)).toBe(true)
     expect(parsed?.has('b0')).toBe(false)
@@ -144,7 +154,7 @@ describe('createPodHostPictures', () => {
   it('shows a saved picture at once on the next start and reads nothing while its version holds', async () => {
     const { storage } = memory({ [KEY]: JSON.stringify({ a: picture('upload:v1') }) })
     const read = vi.fn(async () => null)
-    const pictures = createPodHostPictures({ key: KEY, storage, read, look: () => LOOK })
+    const pictures = createPodHostPictures({ key: KEY, storage, read })
     const seen = vi.fn()
     pictures.subscribe(seen)
     pictures.sync([{ id: 'a', avatar: 'upload:v1' }], true)
@@ -160,17 +170,16 @@ describe('createPodHostPictures', () => {
     const pictures = createPodHostPictures({
       key: KEY,
       storage,
-      read: reader.read,
-      look: () => LOOK
+      read: reader.read
     })
     pictures.sync([{ id: 'a', avatar: 'upload:v2' }], true)
     await flush()
     expect(reader.asked).toEqual(['a'])
     expect(pictures.current().get('a')?.tag).toBe('upload:v1')
-    await reader.answer('data:image/png;base64,BBBB')
+    await reader.answer(OTHER)
     expect(pictures.current().get('a')).toMatchObject({
       tag: 'upload:v2',
-      uri: 'data:image/png;base64,BBBB'
+      uri: OTHER
     })
   })
 
@@ -202,20 +211,19 @@ describe('createPodHostPictures', () => {
     const pictures = createPodHostPictures({
       key: KEY,
       storage: null,
-      read: reader.read,
-      look: () => LOOK
+      read: reader.read
     })
     const bots = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, avatar: `upload:${id}` }))
     pictures.sync(bots, true)
     await flush()
     expect(reader.asked).toEqual(['a', 'b'])
     expect(reader.open).toBe(2)
-    await reader.answer('data:image/png;base64,AAAA')
+    await reader.answer(IMAGE)
     expect(reader.asked).toEqual(['a', 'b', 'c'])
     await reader.answer(null)
-    await reader.answer('data:image/png;base64,AAAA')
-    await reader.answer('data:image/png;base64,AAAA')
-    await reader.answer('data:image/png;base64,AAAA')
+    await reader.answer(IMAGE)
+    await reader.answer(IMAGE)
+    await reader.answer(IMAGE)
     expect(reader.asked).toEqual(['a', 'b', 'c', 'd', 'e'])
     expect([...pictures.current().keys()].sort()).toEqual(['a', 'c', 'd', 'e'])
     // A version the host answered no picture for is not asked again this run.
@@ -259,28 +267,27 @@ describe('createPodHostPictures', () => {
     const pictures = createPodHostPictures({
       key: KEY,
       storage: null,
-      read: reader.read,
-      look: () => LOOK
+      read: reader.read
     })
     pictures.sync([{ id: 'a', avatar: 'upload:v1' }], true)
     await flush()
     pictures.close()
-    await reader.answer('data:image/png;base64,AAAA')
+    await reader.answer(IMAGE)
     expect(pictures.current().size).toBe(0)
     pictures.sync([{ id: 'a', avatar: 'upload:v1' }], true)
     await flush()
     expect(reader.asked).toEqual(['a', 'a'])
-    await reader.answer('data:image/png;base64,AAAA')
+    await reader.answer(IMAGE)
     expect(pictures.current().get('a')?.tag).toBe('upload:v1')
   })
 
   it("shares one host's pictures across screens, apart from other hosts", async () => {
-    const read = vi.fn(async () => 'data:image/png;base64,AAAA')
-    const first = createPodHostPictures({ key: KEY, storage: null, read, look: () => LOOK })
+    const read = vi.fn(async () => IMAGE)
+    const first = createPodHostPictures({ key: KEY, storage: null, read })
     first.sync([{ id: 'a', avatar: 'upload:v1' }], true)
     await flush()
     first.close()
-    const again = createPodHostPictures({ key: KEY, storage: null, read, look: () => LOOK })
+    const again = createPodHostPictures({ key: KEY, storage: null, read })
     again.sync([{ id: 'a', avatar: 'upload:v1' }], true)
     await flush()
     expect(again.current().get('a')?.tag).toBe('upload:v1')
@@ -288,9 +295,72 @@ describe('createPodHostPictures', () => {
     const other = createPodHostPictures({
       key: podHostPicturesKey('other'),
       storage: null,
-      read,
-      look: () => LOOK
+      read
     })
     expect(other.current().size).toBe(0)
   })
+})
+
+it('bounds running RPCs across revisions and only commits answers still listed', async () => {
+  const reader = heldReader()
+  const store = createPodHostPictures({ key: KEY, storage: null, read: reader.read })
+  const a = { id: 'a', avatar: 'upload:1' },
+    b = { id: 'b', avatar: 'upload:1' }
+  store.sync([a], true)
+  await flush()
+  store.sync([{ ...a, avatar: 'upload:2' }, b], true)
+  expect(reader.asked).toEqual(['a', 'a'])
+  await reader.answer(OTHER, 1)
+  expect(reader.asked).toEqual(['a', 'a', 'b'])
+  store.sync([{ ...a, avatar: 'upload:2' }], true)
+  await reader.answer(IMAGE)
+  await reader.answer(IMAGE)
+  expect([...store.current()]).toEqual([
+    ['a', expect.objectContaining({ tag: 'upload:2', uri: OTHER })]
+  ])
+})
+
+it('honours the latest mount when a shared initial disk read resolves', async () => {
+  const reader = heldReader()
+  const saved = Promise.withResolvers<string>()
+  const storage = { getItem: vi.fn(() => saved.promise), setItem: vi.fn(async () => {}) }
+  const first = createPodHostPictures({ key: KEY, storage, read: reader.read })
+  first.sync([], true)
+  first.close()
+  const second = createPodHostPictures({ key: KEY, storage, read: reader.read })
+  second.sync([{ id: 'a', avatar: 'upload:1' }], true)
+  saved.resolve(JSON.stringify({ a: picture('upload:1') }))
+  await flush()
+  expect(second.current().get('a')?.uri).toBe(IMAGE)
+  expect(storage.getItem).toHaveBeenCalledTimes(1)
+  expect(reader.asked).toEqual([])
+})
+
+it('retries temporary misses on expiry and explicit refresh', async () => {
+  vi.useFakeTimers()
+  const queue = heldReader(),
+    store = createPodHostPictures({ key: KEY, storage: null, read: queue.read })
+  const bots = [{ id: 'a', avatar: 'upload:1' }]
+  store.sync(bots, true)
+  await flush()
+  await queue.answer(null)
+  store.sync(bots, true)
+  expect(queue.asked).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(30_000)
+  await queue.answer(null)
+  store.sync(bots, true, [], true)
+  await queue.answer(IMAGE)
+  expect(queue.asked).toHaveLength(3)
+  expect(store.current().get('a')?.uri).toBe(IMAGE)
+})
+
+it('does not admit malformed uploads into the versioned cache', async () => {
+  const store = createPodHostPictures({
+    key: KEY,
+    storage: null,
+    read: async () => 'data:image/png;base64,AAAA'
+  })
+  store.sync([{ id: 'bad', avatar: 'upload:1' }], true)
+  await flush()
+  expect(store.current().size).toBe(0)
 })

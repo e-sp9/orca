@@ -1,13 +1,6 @@
-// What a desktop picture looks like, read once from its pixels: the colour most of its object is
-// (its theme colour where the host set none), whether that reads as near-white or near-black, and
-// whether the picture fills its square. Desktop pictures come two ways: an object on a
-// transparent square, drawn straight onto PodChat's canvas with no frame, or an object on an
-// opaque background (white, from most picture makers), drawn as a rounded tile. Either way a
-// picture that is near-white in Light (or near-black in Dark) would melt into the canvas, so it
-// sits on a soft plate.
 import type { PodPictureTone } from './pod-chat-model'
 import { podContrastRatio, podLuminance } from './pod-glyph-contrast'
-import { podBase64Bytes, podPngPixels, type PodPngPixels } from './pod-png'
+import type { PodPngPixels } from './pod-png'
 
 export type PodPictureLook = {
   color: string | null
@@ -156,18 +149,6 @@ export function podPixelsLook(pixels: PodPngPixels): PodPictureLook {
   return matte
     ? { color, tone: 'mid', opaque: true }
     : { color, tone: toneOf(color), opaque: false }
-}
-
-const PNG_DATA_URI = 'data:image/png;base64,'
-
-/** The look of a `data:image/png;base64,…` picture; anything unreadable is a mid tone, no colour. */
-export function podPictureLook(uri: string): PodPictureLook {
-  if (!uri.startsWith(PNG_DATA_URI)) {
-    return UNKNOWN
-  }
-  const bytes = podBase64Bytes(uri.slice(PNG_DATA_URI.length))
-  const pixels = bytes ? podPngPixels(bytes) : null
-  return pixels ? podPixelsLook(pixels) : UNKNOWN
 }
 
 /** The plate a picture sits on over `canvas`, or null when it reads well on the canvas itself. */

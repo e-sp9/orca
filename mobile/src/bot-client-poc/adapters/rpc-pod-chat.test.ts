@@ -627,7 +627,7 @@ describe('desktop pictures', () => {
       client: fakeClient({}).client,
       host: { id: 'h', name: 'desk' }
     })
-    await expect(older.readBotAvatar?.('b1')).resolves.toBeNull()
+    await expect(older.readBotAvatar?.('b1')).resolves.toBeUndefined()
     const refusing = createRpcPodChat({
       client: fakeClient({
         'bots.avatar.read': () => {

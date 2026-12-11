@@ -31,6 +31,7 @@ function chunk(type: string, data: Uint8Array): Buffer {
 
 export type TestPng = {
   size?: number
+  pixel?: (x: number, y: number) => Rgba
   background: Rgba
   block: Rgba
   /** The block's share of the side (0.5: a centred square half as wide as the picture). */
@@ -57,7 +58,9 @@ export function testPng(spec: TestPng): Uint8Array {
       const inBlock = x >= from && x < to && y >= from && y < to
       const inMark =
         spec.mark !== undefined && inBlock && Math.abs(y - size / 2) < size * 0.04 && x > from + 2
-      const color = inMark ? (spec.mark ?? spec.block) : inBlock ? spec.block : spec.background
+      const color =
+        spec.pixel?.(x, y) ??
+        (inMark ? (spec.mark ?? spec.block) : inBlock ? spec.block : spec.background)
       pixels.set(color.slice(0, channels), y * rowBytes + x * channels)
     }
   }

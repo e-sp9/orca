@@ -120,7 +120,13 @@ export function podLookCaption(
 ): string {
   if (hostLook) {
     const color = choice?.color ? podColorLabel(choice.color) : null
-    return `${hostLook === 'picture' ? 'PC のアバター' : 'PC の絵文字'} · ${color ?? '自動'}`
+    const label =
+      hostLook === 'emoji'
+        ? 'PC の絵文字'
+        : glyph.picture
+          ? 'PC のアバター'
+          : POD_SHAPE_LABELS[glyph.shape]
+    return `${label} · ${color ?? '自動'}`
   }
   return [POD_SHAPE_LABELS[glyph.shape], podColorLabel(glyph.color)]
     .filter((part) => part !== null)

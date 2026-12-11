@@ -33,7 +33,7 @@ import {
   type PodImageCanvas
 } from '../core/pod-image-fit'
 import { DEMO_BOT_AVATARS, demoBotAvatarPng } from '../adapters/mock-pod-chat-demo-avatars'
-import { podPictureLook } from '../core/pod-avatar-look'
+import { preparePodAvatar } from '../core/pod-avatar-upload'
 import { POD_GLYPH_PALETTE, POD_SHAPE_LABELS, POD_SHAPES } from '../core/pod-shapes'
 import { POD_SWITCH_INTERRUPTED, PodReadError } from '../core/pod-read-recovery'
 import { createPodMemoryStore } from '../core/pod-stored'
@@ -265,7 +265,7 @@ function previewFacade(): PodChatFacade {
 // The palette, then a black and a grey a host might pick.
 const COLORS = [...POD_GLYPH_PALETTE, '#141414', '#52525b']
 // A header pill, the "取り組み中" row, a list row, the pinned stage and the profile.
-const SIZES = [24, 28, 30, 44, 48, 72, 92]
+const SIZES = [24, 28, 44, 72, 88]
 
 /** The demo host's desktop pictures, each with the look PodChat reads from its pixels. */
 const PICTURES = Object.keys(DEMO_BOT_AVATARS).flatMap((botId) => {
@@ -274,7 +274,8 @@ const PICTURES = Object.keys(DEMO_BOT_AVATARS).flatMap((botId) => {
     return []
   }
   const uri = `data:image/png;base64,${png}`
-  return [{ botId, uri, ...podPictureLook(uri) }]
+  const picture = preparePodAvatar(uri)
+  return picture ? [{ botId, ...picture }] : []
 })
 
 /**

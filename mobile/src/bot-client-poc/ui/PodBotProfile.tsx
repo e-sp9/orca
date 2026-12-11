@@ -48,6 +48,7 @@ import {
   usePodStackedControl
 } from './PodSettingsGroup'
 import {
+  POD_MIN_TAP_TARGET,
   PodThemeContext,
   podChatTheme,
   podFloatShadow,
@@ -341,7 +342,7 @@ function createStyles(theme: PodTheme) {
     hero: { alignItems: 'center', paddingTop: 8, paddingBottom: 24, paddingHorizontal: 12 },
     pressed: { opacity: 0.7 },
     dress: {
-      minHeight: 36,
+      minHeight: POD_MIN_TAP_TARGET,
       borderRadius: 18,
       paddingHorizontal: 18,
       paddingVertical: 7,

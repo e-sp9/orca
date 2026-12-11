@@ -63,7 +63,7 @@ export interface PodChatFacade {
   readImage(path: string, workspaceId: string | null, signal?: AbortSignal): Promise<string | null>
   readVisual(chatId: string, file: string, signal?: AbortSignal): Promise<PodVisualRead>
   /** The picture the desktop set for a bot (its `upload:<version>` avatar) as a
-   *  `data:image/png;base64,…` URI; null when the host has none for it or can't read pictures.
+   *  `data:image/png;base64,…` URI, null for an empty upload read, undefined for an unsupported host.
    *  Rejects when the read itself failed, so it can go again later. */
-  readBotAvatar?(botId: string, signal?: AbortSignal): Promise<string | null>
+  readBotAvatar?(botId: string, signal?: AbortSignal): Promise<string | null | undefined>
 }

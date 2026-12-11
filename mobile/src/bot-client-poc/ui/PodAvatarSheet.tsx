@@ -77,6 +77,13 @@ export function PodAvatarSheet(props: {
   const cell = gridWidth >= 6 * (POD_MIN_TAP_TARGET + 4) ? styles.sixColumns : styles.fourColumns
   const { glyph, hostLook, avatarChoice: choice } = props
   const picked = choice?.color?.toUpperCase() ?? null
+  const waiting = hostLook === 'picture' && !glyph.picture
+  const sourceNote = waiting
+    ? 'PC の画像を表示できないため、シェイプを表示しています。'
+    : hostLook === 'picture'
+      ? 'アバターは PC で設定した画像です。'
+      : 'アバターは PC で設定した絵文字です。'
+  const autoLabel = waiting ? '自動（シェイプの色）' : '自動（アバターの色）'
   const autoSelected = picked === null
   // A desktop picture's own colour, on a row of its own above the twelve.
   const autoRow = (
@@ -85,14 +92,14 @@ export function PodAvatarSheet(props: {
       accessibilityRole="radio"
       aria-checked={autoSelected}
       accessibilityState={{ checked: autoSelected }}
-      accessibilityLabel="テーマカラー: 自動（アバターの色）"
+      accessibilityLabel={`テーマカラー: ${autoLabel}`}
       onPress={() => props.onChoose({ color: null })}
       style={[styles.autoRow, autoSelected && styles.tileSelected]}
     >
       <View style={[styles.swatch, { backgroundColor: podBotThemeColor(props.autoColor) }]}>
         {autoSelected ? <CheckIcon color="#FFFFFF" size={15} width={3} /> : null}
       </View>
-      <Text style={styles.autoLabel}>自動（アバターの色）</Text>
+      <Text style={styles.autoLabel}>{autoLabel}</Text>
     </Pressable>
   )
   const colorGrid = (
@@ -147,11 +154,7 @@ export function PodAvatarSheet(props: {
           <Text accessibilityRole="header" style={styles.heading}>
             テーマカラー
           </Text>
-          <Text style={styles.note}>
-            {hostLook === 'picture'
-              ? 'アバターは PC の Orca で設定した画像です。送信ボタンと Dark の吹き出しの色を選べます。'
-              : 'アバターは PC の Orca で設定した絵文字です。送信ボタンと Dark の吹き出しの色を選べます。'}
-          </Text>
+          <Text style={styles.note}>{sourceNote}送信ボタンと Dark の吹き出しの色を選べます。</Text>
           {colorGrid}
         </>
       ) : (

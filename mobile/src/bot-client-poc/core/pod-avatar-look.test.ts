@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   POD_PICTURE_PLATE_DARK,
   POD_PICTURE_PLATE_LIGHT,
-  podPictureLook,
+  podPixelsLook,
   podPicturePlate
 } from './pod-avatar-look'
 import {
@@ -13,7 +13,7 @@ import {
 } from './pod-bot-theme'
 import { podContrastRatio } from './pod-glyph-contrast'
 import { podInflate } from './pod-inflate'
-import { podBase64Bytes, podPngPixels } from './pod-png'
+import { podBase64Bytes, podPngPixels, podPngUriBytes } from './pod-png'
 import { BLACK, CLEAR, TEAL, WHITE, testPng, testPngUri } from './pod-png.test-fixture'
 
 const LIGHT_CANVASES = ['#FFFFFF', '#F2F2F2', '#EAEAEA']
@@ -76,6 +76,15 @@ describe('podPngPixels', () => {
   })
 })
 
+function podPictureLook(uri: string) {
+  const bytes = podPngUriBytes(uri)
+  const pixels = bytes && podPngPixels(bytes)
+  if (!pixels) {
+    throw new Error('Expected test PNG')
+  }
+  return podPixelsLook(pixels)
+}
+
 describe('podPictureLook', () => {
   it('reads a coloured object on a transparent square as its colour, mid tone, no plate', () => {
     const look = podPictureLook(testPngUri({ background: CLEAR, block: TEAL }))
@@ -132,8 +141,6 @@ describe('podPictureLook', () => {
 
   it('answers no colour and a mid tone for anything unreadable', () => {
     const unknown = { color: null, tone: 'mid', opaque: false }
-    expect(podPictureLook('data:image/jpeg;base64,AAAA')).toEqual(unknown)
-    expect(podPictureLook('data:image/png;base64,not base64!')).toEqual(unknown)
     expect(podPictureLook(testPngUri({ background: CLEAR, block: CLEAR }))).toEqual(unknown)
   })
 })

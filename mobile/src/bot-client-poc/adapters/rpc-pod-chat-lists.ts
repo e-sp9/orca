@@ -73,7 +73,7 @@ export function createRpcPodChatLists(
 ): {
   listBots: (signal?: AbortSignal) => Promise<PodBot[]>
   listThreads: (botId: string, signal?: AbortSignal) => Promise<PodThread[]>
-  readBotAvatar: (botId: string, signal?: AbortSignal) => Promise<string | null>
+  readBotAvatar: (botId: string, signal?: AbortSignal) => Promise<string | null | undefined>
 } {
   const retryRead = <T>(read: () => Promise<T>, signal?: AbortSignal): Promise<T> =>
     podRetryRead(read, { retryable: isLogicalClientCutoverError, signal, delaysMs })
@@ -140,9 +140,11 @@ export function createRpcPodChatLists(
     return signal?.aborted ? [] : bots
   }
 
-  // The official `bots.avatar.read`: the bot's current upload as PNG base64. A host from before
-  // phone pictures, or a bot with none, answers no picture; a failed read rejects to go again later.
-  const readBotAvatar = async (botId: string, signal?: AbortSignal): Promise<string | null> => {
+  // Undefined means the method is unavailable. A null PNG can be a temporary file read failure.
+  const readBotAvatar = async (
+    botId: string,
+    signal?: AbortSignal
+  ): Promise<string | null | undefined> => {
     const answer = readHostMethodReply(
       await retryRead(() => botAvatarRead.request(client, { botId }), signal),
       botAvatarRead.interpret
@@ -150,9 +152,10 @@ export function createRpcPodChatLists(
     if (answer.kind === 'failed') {
       throw new Error(answer.message ?? 'アバターを読めませんでした')
     }
-    return answer.kind === 'answered' && answer.value.png
-      ? `data:image/png;base64,${answer.value.png}`
-      : null
+    if (answer.kind === 'unavailable') {
+      return undefined
+    }
+    return answer.value.png ? `data:image/png;base64,${answer.value.png}` : null
   }
 
   return { listBots, listThreads, readBotAvatar }

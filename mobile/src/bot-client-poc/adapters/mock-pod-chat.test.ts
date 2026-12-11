@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { podPictureLook } from '../core/pod-avatar-look'
+import { preparePodAvatar } from '../core/pod-avatar-upload'
 import { podTapPick } from '../core/pod-ask-answer'
 import type { PodAskMessage, PodTranscript } from '../core/pod-chat-model'
 import { createMockPodChat } from './mock-pod-chat'
@@ -162,7 +162,7 @@ describe('createMockPodChat', () => {
     const looks = await Promise.all(
       ['ops', 'research', 'notes', 'design'].map(async (id) => {
         const uri = await pod.readBotAvatar?.(id)
-        return uri ? podPictureLook(uri) : null
+        return uri ? preparePodAvatar(uri) : null
       })
     )
     expect(looks.map((look) => look && [look.tone, look.opaque])).toEqual([

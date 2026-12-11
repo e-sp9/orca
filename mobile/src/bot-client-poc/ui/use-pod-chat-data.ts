@@ -57,6 +57,7 @@ export type PodBotsRead = {
   /** A read is out: the first, one after a reconnect, or a retry. */
   loading: boolean
   /** A pull to refresh is out. */
+  pictureRetry: number
   refreshing: boolean
   /** The newest read failed after its repeats; `bots` stay the last ones read. */
   error: PodReadFailure | null
@@ -71,7 +72,15 @@ export type PodBotsRead = {
 type PodBotsState = Omit<PodBotsRead, 'reload' | 'retry' | 'refresh'> & { facade: PodChatFacade }
 
 function initialBots(facade: PodChatFacade): PodBotsState {
-  return { facade, bots: [], loaded: false, loading: true, refreshing: false, error: null }
+  return {
+    facade,
+    pictureRetry: 0,
+    bots: [],
+    loaded: false,
+    loading: true,
+    refreshing: false,
+    error: null
+  }
 }
 
 export function usePodBots(facade: PodChatFacade): PodBotsRead {
@@ -99,14 +108,15 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
         .then(
           (bots) => {
             if (target.request === mine) {
-              setState({
+              setState((previous) => ({
                 facade,
+                pictureRetry: previous.pictureRetry + (how === 'quiet' ? 0 : 1),
                 bots,
                 loaded: true,
                 loading: false,
                 refreshing: false,
                 error: null
-              })
+              }))
             }
           },
           (error: unknown) => {
