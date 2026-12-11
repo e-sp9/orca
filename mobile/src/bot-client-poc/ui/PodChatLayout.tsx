@@ -44,7 +44,9 @@ export function PodChatLayout({
                   }
                 ]}
               >
-                {list}
+                <PodOverlayBackground covered={onCloseMenu !== null} style={styles.root}>
+                  {list}
+                </PodOverlayBackground>
                 {onCloseMenu ? (
                   <Pressable
                     testID="pod-menu-outside-list"
