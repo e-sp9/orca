@@ -257,7 +257,7 @@ function Profile(props: PodBotProfileProps) {
             <PodGroupRow
               testID="pod-profile-group"
               icon={(color) => <GroupsIcon color={color} />}
-              label="グループ"
+              label="セクション"
               value={props.groupName ?? 'なし'}
               chevron
               onPress={props.onOpenGroup}

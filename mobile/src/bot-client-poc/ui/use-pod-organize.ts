@@ -174,7 +174,7 @@ export function usePodOrganize(input: {
       name
         ? `ピン留めを外して「${name}」に入れました`
         : drop.groupId === null && updated
-          ? 'ピン留めを外してグループから外しました'
+          ? 'ピン留めを外してセクションから外しました'
           : 'ピン留めを外しました'
     )
     return true
@@ -194,26 +194,27 @@ export function usePodOrganize(input: {
       return false
     }
     const name = updated.groups.find((group) => group.id === next)?.name
-    showToast(name ? `「${name}」に入れました` : 'グループから外しました')
+    showToast(name ? `「${name}」に入れました` : 'セクションから外しました')
     return true
   }
-  /** Makes a group, and puts `botId` in it when one is given. */
-  const createGroup = (name: string, botId?: string) => {
+  /** Makes a group, and puts `botId` in it when one is given: the new group's id, or null. */
+  const createGroup = (name: string, botId?: string): string | null => {
+    const id = podNewGroupId()
     const updated = changeGroups((current) => {
       const problem = podGroupNameProblem(current, name)
       if (problem) {
         showToast(podGroupNameProblemText(problem))
         return null
       }
-      return { kind: 'create', id: podNewGroupId(), name, botId }
+      return { kind: 'create', id, name, botId }
     }, true)
     if (!updated) {
-      return false
+      return null
     }
     if (botId !== undefined) {
       showToast(`「${podGroupName(name)}」を作って入れました`)
     }
-    return true
+    return id
   }
   const changeGroup = (op: PodGroupOp) => {
     const updated = changeGroups(op, true)

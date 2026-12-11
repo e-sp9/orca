@@ -128,7 +128,10 @@ export function createRpcPodChat(deps: {
     listThreads: lists.listThreads,
     subscribeBotChanges: (listener) => subscribeRpcPodBotChanges(client, listener),
     async startThread(botId) {
-      const started = botSessionStart.interpret(await botSessionStart.request(client, { botId }))
+      // Offline it fails at once instead of waiting for a reconnect: the sheet stays to pick again.
+      const started = botSessionStart.interpret(
+        await botSessionStart.request(client, { botId }, { failWhenDisconnected: true })
+      )
       return started.sessionId
     },
     threadDeletion: () => podThreadDeletion(capabilities(), podHostState(client.getState())),

@@ -148,7 +148,7 @@ export function PodGroupPills(props: {
         <Pressable
           testID="pod-group-manage"
           accessibilityRole="button"
-          accessibilityLabel="グループを編集"
+          accessibilityLabel="セクションを整理"
           hitSlop={6}
           onPress={props.onManage}
           style={[styles.pill, styles.manage]}

@@ -290,11 +290,13 @@ it('makes a group with a bot in it, narrows to it, and widens again when it is d
   const { organize, toasts } = mountOrganize([bot('a'), bot('b')])
   await act(async () => {})
 
+  let madeId: string | null = null
   act(() => {
-    organize.current.createGroup('仕事', 'a')
+    madeId = organize.current.createGroup('仕事', 'a')
   })
   const made = organize.current.groups.groups[0]
   expect(made?.name).toBe('仕事')
+  expect(madeId).toBe(made?.id)
   expect(podGroupOf(organize.current.groups, 'a')?.id).toBe(made?.id)
 
   act(() => {
@@ -306,7 +308,7 @@ it('makes a group with a bot in it, narrows to it, and widens again when it is d
   expect(toasts).toEqual([
     '「仕事」を作って入れました',
     '「仕事」に入れました',
-    'グループから外しました'
+    'セクションから外しました'
   ])
   expect(podGroupOf(organize.current.groups, 'a')).toBeNull()
 
@@ -360,7 +362,7 @@ it('waits for saved pins and groups before accepting a pin or confirming group c
 
   act(() => {
     expect(organize.current.togglePin('new')).toBe(false)
-    expect(organize.current.createGroup('仕事', 'new')).toBe(false)
+    expect(organize.current.createGroup('仕事', 'new')).toBeNull()
   })
   expect(toasts).toEqual([])
   expect(storage.setItem).not.toHaveBeenCalled()
@@ -371,9 +373,9 @@ it('waits for saved pins and groups before accepting a pin or confirming group c
   })
   act(() => {
     expect(organize.current.togglePin('new')).toBe(false)
-    expect(organize.current.createGroup('仕事', 'new')).toBe(false)
+    expect(organize.current.createGroup('仕事', 'new')).toBeNull()
   })
-  expect(toasts).toEqual(['ピン留めは 9 件までです', '同じ名前のグループがあります'])
+  expect(toasts).toEqual(['ピン留めは 9 件までです', '同じ名前のセクションがあります'])
   expect(organize.current.groups.groups).toEqual([{ id: 'work', name: '仕事' }])
   expect(storage.setItem).not.toHaveBeenCalled()
 })

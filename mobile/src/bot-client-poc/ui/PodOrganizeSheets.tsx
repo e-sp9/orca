@@ -1,8 +1,8 @@
 // The sheets of pinning, grouping and dressing a bot, on the shell's one sheet slot: a bot's quick
-// menu, its avatar, its group, the groups themselves and a group's bots. One sheet can hand over
-// to the next (the quick menu to the group picker, the picker to the groups) and focus still goes
-// back to where the first was opened from.
-import { Text } from 'react-native'
+// menu, its avatar, its group, the groups themselves, a new section and a group's bots. One sheet
+// can hand over to the next (the quick menu to the group picker, the picker to the groups, a new
+// section to picking its bots) and focus still goes back to where the first was opened from.
+import { StyleSheet, Text } from 'react-native'
 import type { PodListFilter } from '../core/pod-bot-list'
 import { podGroupOf } from '../core/pod-bot-groups'
 import { podListStaged, podStagePin } from '../core/pod-group-view'
@@ -10,6 +10,7 @@ import type { PodBot } from '../core/pod-chat-model'
 import { PodAvatarSheet } from './PodAvatarSheet'
 import { PodBotActionsSheet } from './PodBotActionsSheet'
 import { PodGroupManageSheet } from './PodGroupManageSheet'
+import { PodGroupCreate } from './PodGroupCreate'
 import { PodGroupAddSheet, PodGroupPickSheet } from './PodGroupSheets'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodSheet } from './PodSheet'
@@ -33,6 +34,10 @@ export function PodOrganizeSheets(props: {
   onOpenThreads: (botId: string) => void
   onNewThread: (botId: string) => void
   onOpenProfile: (botId: string) => void
+  /** Back to the 新規作成 sheet a new section was started from. */
+  onBackToNew: () => void
+  /** A section made from the ＋ sheet is done with: the list shows it. */
+  onSectionMade: (groupId: string) => void
 }) {
   const theme = usePodTheme()
   const { sheet, organize, bots } = props
@@ -53,10 +58,13 @@ export function PodOrganizeSheets(props: {
   )
   if (
     !organize.groupsReady &&
-    (sheet.kind === 'group-pick' || sheet.kind === 'groups' || sheet.kind === 'group-add')
+    (sheet.kind === 'group-pick' ||
+      sheet.kind === 'groups' ||
+      sheet.kind === 'group-create' ||
+      sheet.kind === 'group-add')
   ) {
     return (
-      <PodSheet title="グループを読み込み中…" {...frame}>
+      <PodSheet title="セクションを読み込み中…" {...frame}>
         {null}
       </PodSheet>
     )
@@ -117,7 +125,7 @@ export function PodOrganizeSheets(props: {
             }
           }}
           onCreate={(name) => {
-            const created = organize.createGroup(name, bot.id)
+            const created = organize.createGroup(name, bot.id) !== null
             if (created) {
               close()
             }
@@ -135,17 +143,47 @@ export function PodOrganizeSheets(props: {
           groups={organize.groups}
           bots={bots}
           onChange={organize.changeGroup}
-          onCreate={(name) => organize.createGroup(name)}
+          onCreate={(name) => organize.createGroup(name) !== null}
         />
+      )
+    case 'group-create':
+      return (
+        <PodSheet
+          title="新しいセクション"
+          {...frame}
+          onBack={props.onBackToNew}
+          testID="pod-sheet-group-create"
+        >
+          <Text style={[styles.lead, { color: theme.ink3 }]}>{SECTION_LEAD}</Text>
+          <PodGroupCreate
+            testID="pod-group-create"
+            groups={organize.groups}
+            onCreate={(name) => {
+              const groupId = organize.createGroup(name)
+              if (groupId !== null) {
+                props.onSheet({ kind: 'group-add', groupId, fresh: true })
+              }
+              return groupId !== null
+            }}
+          />
+        </PodSheet>
       )
     case 'group-add': {
       const group = organize.groups.groups.find((each) => each.id === sheet.groupId)
+      const done = sheet.fresh
+        ? () => {
+            props.onSectionMade(sheet.groupId)
+            close()
+          }
+        : close
       return group ? (
         <PodGroupAddSheet
           {...frame}
+          onClose={done}
           group={group}
           groups={organize.groups}
           bots={bots}
+          pinnedIds={organize.pinnedIds}
           glyphOf={organize.glyphOf}
           onAssign={(botId, groupId) => organize.changeGroup({ kind: 'assign', botId, groupId })}
         />
@@ -155,3 +193,10 @@ export function PodOrganizeSheets(props: {
     }
   }
 }
+
+const SECTION_LEAD =
+  'Bot を分けて、一覧に見出しを付けます。名前を入れるか、候補から選んでください。'
+
+const styles = StyleSheet.create({
+  lead: { fontSize: 13.5, lineHeight: 20, paddingHorizontal: 10, paddingBottom: 2 }
+})

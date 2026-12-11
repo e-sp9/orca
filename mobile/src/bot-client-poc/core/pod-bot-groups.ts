@@ -81,11 +81,11 @@ export function podGroupNameProblem(
 export function podGroupNameProblemText(problem: PodGroupNameProblem): string {
   switch (problem) {
     case 'empty':
-      return 'グループ名を入力してください'
+      return 'セクション名を入力してください'
     case 'duplicate':
-      return '同じ名前のグループがあります'
+      return '同じ名前のセクションがあります'
     case 'full':
-      return `グループは ${POD_GROUP_MAX} 個まで作れます`
+      return `セクションは ${POD_GROUP_MAX} 個まで作れます`
   }
 }
 

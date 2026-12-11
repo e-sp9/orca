@@ -84,3 +84,26 @@ export function GripIcon({ color, size = 20 }: IconProps) {
     </Svg>
   )
 }
+
+/** A heading over two rows, with a small ＋: a new section of the list. */
+export function SectionAddIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M4 5.5h10" {...stroke(color, 2.6)} />
+      <Path d="M4 11h7M4 16.5h5" {...stroke(color, 2)} />
+      <Path d="M17.5 12.5v8M13.5 16.5h8" {...stroke(color, 2.1)} />
+    </Svg>
+  )
+}
+
+/** Four small tiles: every bot. */
+export function AllBotsIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Rect x={4.5} y={4.5} width={6} height={6} rx={2} {...stroke(color, 1.9)} />
+      <Rect x={13.5} y={4.5} width={6} height={6} rx={2} {...stroke(color, 1.9)} />
+      <Rect x={4.5} y={13.5} width={6} height={6} rx={2} {...stroke(color, 1.9)} />
+      <Rect x={13.5} y={13.5} width={6} height={6} rx={2} {...stroke(color, 1.9)} />
+    </Svg>
+  )
+}

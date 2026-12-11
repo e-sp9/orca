@@ -1,19 +1,10 @@
-// The bottom of the talk list, in the thumb's reach: a quick switch to what waits on you and the
-// groups button beside a wide search pill. On the search screen it becomes the search field with a ✕ to leave, and rides
+// The bottom of the talk list, in the thumb's reach: a quick switch to what waits on you beside a
+// wide search pill. On the search screen it becomes the search field with a ✕ to leave, and rides
 // on the soft keyboard. The list scrolls and fades out under it.
 import { useMemo, useState, type Ref } from 'react'
-import {
-  type GestureResponderEvent,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View
-} from 'react-native'
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { CloseIcon, FilterIcon, SearchIcon } from './PodIcons'
 import type { PodView } from './PodOverlay'
-import { GroupsIcon } from './PodOrganizeIcons'
 import { POD_TOUCH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
 import { usePodKeyboardHeight } from './use-pod-keyboard'
 
@@ -26,8 +17,6 @@ export function PodTalkListDock(props: {
   /** The list shows only what waits on you. */
   needsActive: boolean
   onToggleNeeds: () => void
-  /** Make, edit and sort the person's groups. */
-  onOpenGroups: (event: GestureResponderEvent) => void
   onQuery: (query: string) => void
   onOpenSearch: () => void
   onCloseSearch: () => void
@@ -94,15 +83,6 @@ export function PodTalkListDock(props: {
           </Pressable>
           <Pressable
             ref={props.fallbackRef}
-            testID="pod-groups-open"
-            accessibilityRole="button"
-            accessibilityLabel="グループを管理"
-            onPress={props.onOpenGroups}
-            style={[styles.circle, podFloatShadow(theme)]}
-          >
-            <GroupsIcon color={theme.ink} size={19} />
-          </Pressable>
-          <Pressable
             testID="pod-search-open"
             accessibilityRole="button"
             accessibilityLabel="検索"

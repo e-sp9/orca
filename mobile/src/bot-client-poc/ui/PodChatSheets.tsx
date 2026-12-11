@@ -26,6 +26,7 @@ import { PulseIcon, RefreshIcon, RouteIcon, ThemeIcon } from './PodMenuIcons'
 import { PodThemeSegments, usePodStackedControl } from './PodSettingsGroup'
 import { PodSheet, PodSheetRow } from './PodSheet'
 import { PodVisualFrame } from './PodVisualFrame'
+import type { PodNewSheetKind } from './pod-new-sheet'
 import type { PodOrganizeSheet } from './pod-organize-sheet'
 import { usePodTheme, type PodThemeMode } from './pod-theme'
 
@@ -43,6 +44,7 @@ export type PodChatSheet =
       read: PodVisualRead | null
     }
   | { kind: 'image'; uri: string; name: string }
+  | PodNewSheetKind
   | PodOrganizeSheet
 
 export function PodChatSheets(props: {

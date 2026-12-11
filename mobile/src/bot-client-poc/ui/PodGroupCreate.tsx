@@ -36,13 +36,13 @@ export function PodGroupCreate(props: {
         <View style={[styles.field, focused && styles.fieldFocused]}>
           <TextInput
             testID={`${props.testID}-input`}
-            accessibilityLabel="新しいグループ名"
+            accessibilityLabel="新しいセクション名"
             value={name}
             onChangeText={(text) => setName(podGroupInputName(text))}
             onSubmitEditing={create}
             onFocus={() => setFocused(Platform.OS === 'web')}
             onBlur={() => setFocused(false)}
-            placeholder="新しいグループ名"
+            placeholder="セクション名"
             placeholderTextColor={theme.ink3}
             returnKeyType="done"
             editable={!full}
@@ -52,7 +52,7 @@ export function PodGroupCreate(props: {
         <Pressable
           testID={`${props.testID}-add`}
           accessibilityRole="button"
-          accessibilityLabel="グループを追加"
+          accessibilityLabel="セクションを追加"
           accessibilityState={{ disabled: problem !== null }}
           disabled={problem !== null}
           onPress={create}
@@ -73,7 +73,7 @@ export function PodGroupCreate(props: {
               key={preset}
               testID={`${props.testID}-preset-${preset}`}
               accessibilityRole="button"
-              accessibilityLabel={`グループ「${preset}」を作成`}
+              accessibilityLabel={`セクション「${preset}」を作成`}
               onPress={() => props.onCreate(preset)}
               style={({ pressed }) => [styles.preset, pressed && styles.presetPressed]}
             >

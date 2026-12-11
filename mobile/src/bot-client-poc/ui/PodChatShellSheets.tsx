@@ -1,15 +1,19 @@
-// The shell's sheets in one layer: the organize sheets (a bot's menu, avatar, groups) or the chat
-// sheets (a bot's chats, the host, the viewers), and over either the tidy-up sheet a long press on a
-// chat opened, so closing it goes back to the sheet it was opened from.
+// The shell's sheets in one layer: the ＋ sheets (新規作成 and every bot to pick from), the organize
+// sheets (a bot's menu, avatar, sections) or the chat sheets (a bot's chats, the host, the
+// viewers), and over any of them the tidy-up sheet a long press on a chat opened, so closing it
+// goes back to the sheet it was opened from.
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot, PodHostLink, PodThread } from '../core/pod-chat-model'
 import type { PodThemeChoice } from '../core/pod-bot-profile'
 import type { PodListFilter } from '../core/pod-bot-list'
 import type { PodThreadShelf } from '../core/pod-thread-shelves'
 import { PodChatSheets, type PodChatSheet } from './PodChatSheets'
+import { PodNewChatPickSheet } from './PodNewChatPickSheet'
+import { PodNewSheet, type PodNewBots } from './PodNewSheet'
 import { PodOrganizeSheets } from './PodOrganizeSheets'
 import type { PodFocusTarget } from './PodOverlay'
 import type { PodThreadHistoryData } from './PodThreadHistory'
+import { isPodNewSheet } from './pod-new-sheet'
 import { isPodOrganizeSheet } from './pod-organize-sheet'
 import type { PodThemeMode } from './pod-theme'
 import { PodChatTidySheet, type PodChatTidy } from './use-pod-chat-tidy'
@@ -36,8 +40,11 @@ export function PodChatShellSheets(props: {
   followingSystem: boolean
   insets: { top: number; bottom: number }
   origin: PodFocusTarget
+  /** The bots the ＋ sheets start a new chat with, and how their read went. */
+  newBots: PodNewBots
   onSheet: (sheet: PodChatSheet | null) => void
-  onNewThread: (botId?: string) => void
+  onNewThread: (botId: string) => void
+  onSectionMade: (groupId: string) => void
   onOpenThreads: (botId: string, origin?: PodFocusTarget) => void
   onOpenProfile: (botId: string) => void
   onPickThread: (botId: string, thread: PodThread, shelf: PodThreadShelf) => void
@@ -54,7 +61,30 @@ export function PodChatShellSheets(props: {
   const open = sheetBot !== null && sheetBot.id === props.bot?.id
   return (
     <>
-      {sheet === null ? null : isPodOrganizeSheet(sheet) ? (
+      {sheet === null ? null : isPodNewSheet(sheet) ? (
+        sheet.kind === 'new' ? (
+          <PodNewSheet
+            {...insets}
+            origin={props.origin}
+            onClose={() => props.onSheet(null)}
+            data={props.newBots}
+            groups={props.organize.groups}
+            groupsReady={props.organize.groupsReady}
+            onPickAll={() => props.onSheet({ kind: 'new-chat-pick' })}
+            onCreateSection={() => props.onSheet({ kind: 'group-create' })}
+            onManageSections={() => props.onSheet({ kind: 'groups' })}
+          />
+        ) : (
+          <PodNewChatPickSheet
+            {...insets}
+            origin={props.origin}
+            onClose={() => props.onSheet(null)}
+            onBack={() => props.onSheet({ kind: 'new' })}
+            data={props.newBots}
+            now={props.now}
+          />
+        )
+      ) : isPodOrganizeSheet(sheet) ? (
         <PodOrganizeSheets
           {...{ sheet, ...insets }}
           organize={props.organize}
@@ -68,6 +98,8 @@ export function PodChatShellSheets(props: {
           onNewThread={props.onNewThread}
           onOpenThreads={props.onOpenThreads}
           onOpenProfile={props.onOpenProfile}
+          onBackToNew={() => props.onSheet({ kind: 'new' })}
+          onSectionMade={props.onSectionMade}
         />
       ) : (
         <PodChatSheets
@@ -93,7 +125,7 @@ export function PodChatShellSheets(props: {
           onPickThread={(picked, shelf) =>
             sheetBot && props.onPickThread(sheetBot.id, picked, shelf)
           }
-          onNewThread={() => props.onNewThread(sheetBot?.id)}
+          onNewThread={() => sheetBot && props.onNewThread(sheetBot.id)}
           onThreadActions={(picked, _shelf, origin) =>
             sheetBot && tidy.open(sheetBot.id, picked, origin)
           }

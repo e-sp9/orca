@@ -70,7 +70,7 @@ export function PodChatMenu(props: {
     },
     {
       key: 'group',
-      label: 'グループを設定',
+      label: 'セクションを設定',
       icon: (color) => <GroupsIcon color={color} />,
       onPress: props.onOpenGroup
     },

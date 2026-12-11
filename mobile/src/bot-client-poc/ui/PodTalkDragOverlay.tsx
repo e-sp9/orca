@@ -39,7 +39,7 @@ export function podDropNote(
     return null
   }
   const into = (groupId: string | null) =>
-    groupId === null ? '「その他」へ移動' : `「${groupName(groupId) ?? 'グループ'}」へ移動`
+    groupId === null ? '「その他」へ移動' : `「${groupName(groupId) ?? 'セクション'}」へ移動`
   switch (drop.kind) {
     case 'place-pin':
       return drag.item.kind === 'row' ? 'ピン留めする' : null

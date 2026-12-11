@@ -1,6 +1,7 @@
 // The top of the talk list. Normally two floating circles: the host this phone talks to (its dot
-// says whether it is connected; a tap opens the host, theme and refresh sheet) and ＋. On the
-// search screen the filter chips take their place, in one row that scrolls sideways.
+// says whether it is connected; a tap opens the host, theme and refresh sheet) and ＋, which opens
+// the 新規作成 sheet (a new chat with a bot picked there, or a section). On the search screen the
+// filter chips take their place, in one row that scrolls sideways.
 import { useMemo } from 'react'
 import {
   type GestureResponderEvent,
@@ -22,8 +23,9 @@ export function PodTalkListTop(props: {
   canvas: string
   host: PodHostLink
   onOpenHost: (event: GestureResponderEvent) => void
-  creatingThread: boolean
-  onNewThread: () => void
+  /** The 新規作成 sheet (or one it led to) is open. */
+  newOpen: boolean
+  onOpenNew: (event: GestureResponderEvent) => void
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
@@ -53,11 +55,12 @@ export function PodTalkListTop(props: {
         <View style={styles.middle}>{props.host.path === 'mock' ? <PodDemoTag /> : null}</View>
       )}
       <Pressable
-        testID="pod-new-thread"
+        testID="pod-new-open"
         accessibilityRole="button"
-        accessibilityLabel="新しいチャット"
-        onPress={props.onNewThread}
-        disabled={props.creatingThread}
+        accessibilityLabel="新規作成"
+        accessibilityHint="新しいチャットやセクションを作ります"
+        accessibilityState={{ expanded: props.newOpen }}
+        onPress={props.onOpenNew}
         style={[styles.circle, podFloatShadow(theme)]}
       >
         <PlusIcon color={theme.ink} size={20} />

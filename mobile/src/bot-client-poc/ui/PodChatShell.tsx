@@ -19,12 +19,13 @@ import type { PodChatAppProps } from './PodChatApp'
 import { PodChatArea } from './PodChatArea'
 import { PodChatLayout } from './PodChatLayout'
 import { PodChatPane } from './PodChatPane'
+import type { PodChatSheet } from './PodChatSheets'
 import { PodChatShellSheets } from './PodChatShellSheets'
 import { podPressOrigin, type PodFocusTarget } from './PodOverlay'
 import { PodTalkList } from './PodTalkList'
 import { usePodToast } from './PodToast'
 import { podCopyText } from './pod-clipboard'
-import type { PodOrganizeSheet } from './pod-organize-sheet'
+import { podNewFlowOpen } from './pod-new-sheet'
 import { POD_TWO_PANE_MIN_WIDTH, type PodThemeMode } from './pod-theme'
 import { usePodChatActions } from './use-pod-chat-actions'
 import { usePodBots } from './use-pod-bots'
@@ -33,9 +34,9 @@ import { usePodChatReads } from './use-pod-chat-reads'
 import { usePodChatThreads } from './use-pod-chat-threads'
 import { usePodChatTidy } from './use-pod-chat-tidy'
 import { usePodConversationReload } from './use-pod-conversation-reload'
-import { usePodThreadCreation } from './use-pod-thread-creation'
 import { usePodChatOverlays } from './use-pod-chat-overlays'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
+import { usePodNewFlow } from './use-pod-new-flow'
 import { usePodNow } from './use-pod-now'
 import { podOrganizeListProps, usePodOrganize } from './use-pod-organize'
 import { usePodShownTranscript } from './use-pod-shown-transcript'
@@ -178,23 +179,19 @@ export function PodChatShell(
     setMobileView('chat')
   }
 
-  const { creatingThread, newThread } = usePodThreadCreation({
-    facade,
-    targetId: bot?.id ?? fallbackBot?.id ?? null,
-    selectedBotId,
-    screen,
-    reloadThreads,
-    showToast,
-    onCreated: (botId, created) => {
-      reloadBots()
-      selectBot(botId)
-      addCreated(botId, created)
-      // Made here: it stays open as this phone's tab until it is closed, hidden or deleted.
-      tidy.marks.keep(botId, [created])
-      setSheet(null)
-      tidy.close()
-    }
-  })
+  const onCreated = (botId: string, created: string) => {
+    reloadBots()
+    selectBot(botId)
+    addCreated(botId, created)
+    // Made here: it stays open as this phone's tab until it is closed, hidden or deleted.
+    tidy.marks.keep(botId, [created])
+    setSheet(null)
+    tidy.close()
+  }
+  const { creatingThread, newThread, newBots, showMadeSection } = usePodNewFlow(
+    { facade, host, botList, countedBots, organize, selectedBotId, screen },
+    { filter, setFilter, reloadThreads, showToast, onCreated }
+  )
 
   const showThreads = (botId: string, origin?: PodFocusTarget) => {
     if (origin !== undefined) {
@@ -216,7 +213,7 @@ export function PodChatShell(
       reads.reloadTranscript()
     }
   }
-  const openOrganize = (next: PodOrganizeSheet, origin: PodFocusTarget) => {
+  const openSheet = (next: PodChatSheet, origin: PodFocusTarget) => {
     prepareSheet(origin)
     setSheet(next)
   }
@@ -233,7 +230,7 @@ export function PodChatShell(
       {...{ wide, covered: sheet !== null || menu !== null }}
       bottomInset={props.insets.bottom}
       bots={countedBots}
-      {...podOrganizeListProps(organize, openOrganize)}
+      {...podOrganizeListProps(organize, openSheet)}
       selectedBotId={wide || mobileView === 'chat' ? selectedBotId : null}
       filter={filter}
       query={query}
@@ -253,9 +250,9 @@ export function PodChatShell(
         // 実行中 is a chip of the search screen only; 要確認 has its switch on the list too.
         setFilter((current) => (current === 'needs-you' ? current : 'all'))
       }}
-      onNewThread={() => void newThread()}
+      onOpenNew={(event) => openSheet({ kind: 'new' }, podPressOrigin(event))}
+      newOpen={podNewFlowOpen(sheet)}
       onOpenHost={(event) => openHost(podPressOrigin(event))}
-      creatingThread={creatingThread}
       onRefresh={() => {
         botList.refresh()
         reloadThreads()
@@ -331,8 +328,8 @@ export function PodChatShell(
       onOpenProfile={(origin) => openProfile(selectedBotId, origin)}
       pinned={bot !== null && organize.pinnedIds.includes(bot.id)}
       onTogglePin={() => bot && organize.togglePin(bot.id)}
-      onOpenGroup={(origin) => bot && openOrganize({ kind: 'group-pick', botId: bot.id }, origin)}
-      onNewThread={() => void newThread()}
+      onOpenGroup={(origin) => bot && openSheet({ kind: 'group-pick', botId: bot.id }, origin)}
+      onNewThread={() => bot && void newThread(bot.id)}
       onRefresh={() => {
         refresh()
         showToast('一覧を更新しています')
@@ -374,10 +371,10 @@ export function PodChatShell(
               onOpenHost: (event) => openHost(podPressOrigin(event)),
               onTogglePin: () => organize.togglePin(bot.id),
               onOpenAvatar: (event) =>
-                openOrganize({ kind: 'avatar', botId: bot.id }, podPressOrigin(event)),
+                openSheet({ kind: 'avatar', botId: bot.id }, podPressOrigin(event)),
               onOpenGroup: (event) =>
-                openOrganize({ kind: 'group-pick', botId: bot.id }, podPressOrigin(event)),
-              onNewThread: () => void newThread(),
+                openSheet({ kind: 'group-pick', botId: bot.id }, podPressOrigin(event)),
+              onNewThread: () => void newThread(bot.id),
               onTheme: setTheme,
               onCopyId: () =>
                 void podCopyText(bot.id).then((copied) =>
@@ -401,7 +398,9 @@ export function PodChatShell(
       insets={props.insets}
       origin={overlays.sheetOrigin.current}
       onSheet={setSheet}
+      newBots={newBots}
       onNewThread={(botId) => void newThread(botId)}
+      onSectionMade={showMadeSection}
       onOpenThreads={showThreads}
       onOpenProfile={openBotProfile}
       onPickThread={pickThread}

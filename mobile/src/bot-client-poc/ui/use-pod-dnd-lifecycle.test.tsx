@@ -194,7 +194,7 @@ it('suppresses the inner list presses for the duration of a pin landing', async 
     refreshing: false,
     error: null,
     now: Date.now(),
-    creatingThread: false,
+    newOpen: false,
     onSelectBot: ignore,
     onTogglePin: ignore,
     onDropBot: ignore,
@@ -208,7 +208,7 @@ it('suppresses the inner list presses for the duration of a pin landing', async 
     onQuery: ignore,
     onOpenSearch: ignore,
     onCloseSearch: ignore,
-    onNewThread: ignore,
+    onOpenNew: ignore,
     onOpenHost: ignore,
     onRefresh: ignore,
     onRetry: ignore

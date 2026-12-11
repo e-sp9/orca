@@ -7,22 +7,23 @@
 // &answer=reject|unknown (exercise the card's write and recovery states).
 // &threads=many (each bot lists 24 extra past chats, to show the chat sheet's history scrolling).
 // &attach=large|tall|broken (what the ＋ picks: a photo to shrink, a screenshot to cut, no image).
-// &pins=<0-9> (how many bots are pinned; three without it) &groups=1 (four demo groups)
-// &group=<group id> (the group pill picked) &collapsed=<section id,…> (folded sections)
+// &pins=<0-9> (how many bots are pinned; three without it) &groups=1 (four demo groups;
+// groups=12: the most sections there can be) &group=<group id> (the group pill picked)
+// &collapsed=<section id,…> (folded sections)
+// &host=offline (the host is away) &bots=0 (a host with no bots) &slowStart=1 (a new chat takes a
+// moment, to show the ＋ sheet's waiting face)
 // &avatars=1 (a few bots whose look was picked by hand) &fontScale=1.35 (the phone's text size setting: text
 // grows, the layout's own reading of the scale stays 1).
 // With any of pins / groups / avatars the three are kept in memory, so a preview never reads or
 // leaves anything in the browser's storage; without them they persist as the app's demo does.
 import { useMemo } from 'react'
 import { AppRegistry, ScrollView, Text, View } from 'react-native'
-import { createMockPodChat } from '../adapters/mock-pod-chat'
 import {
   POD_DEMO_PIN_ORDER,
   POD_DEMO_PINNED_IDS,
   podDemoAvatars,
   podDemoGroups
 } from '../adapters/mock-pod-chat-demo-organize'
-import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodPickedImages } from '../core/pod-chat-model'
 import { createPodImageCanvasBridge } from '../core/pod-image-canvas-bridge'
 import { podImageCanvasPage } from '../core/pod-image-canvas-page'
@@ -35,11 +36,11 @@ import {
 import { DEMO_BOT_AVATARS, demoBotAvatarPng } from '../adapters/mock-pod-chat-demo-avatars'
 import { preparePodAvatar } from '../core/pod-avatar-upload'
 import { POD_GLYPH_PALETTE, POD_SHAPE_LABELS, POD_SHAPES } from '../core/pod-shapes'
-import { POD_SWITCH_INTERRUPTED, PodReadError } from '../core/pod-read-recovery'
 import { createPodMemoryStore } from '../core/pod-stored'
 import { PodBotGlyph } from '../ui/PodBotGlyph'
 import { PodChatApp } from '../ui/PodChatApp'
 import { podTheme, PodThemeContext } from '../ui/pod-theme'
+import { previewFacade } from './preview-facade'
 
 const params = new URLSearchParams(window.location.search)
 const view = params.get('view')
@@ -169,99 +170,6 @@ async function pickDemoScreenshot(room: number): Promise<PodPickedImages> {
     }
   } catch (failure) {
     return { images: [], failure: podImageFailureText(failure) }
-  }
-}
-
-/** The demo host, with sends refused after a short wait when the preview asks for it. */
-function previewFacade(): PodChatFacade {
-  const mock = createMockPodChat()
-  const many: Partial<PodChatFacade> =
-    params.get('threads') === 'many'
-      ? {
-          listThreads: async (botId) => [
-            ...(await mock.listThreads(botId)),
-            ...Array.from({ length: 24 }, (_, index) => ({
-              chatId: `${botId}:extra-${index}`,
-              itemsChatId: `${botId}:extra-${index}`,
-              title: `過去のチャット ${index + 1}`,
-              home: false,
-              live: 'idle' as const,
-              lastActiveAt: Date.now() - (index + 2) * 86_400_000,
-              preview: 'プレビュー用の過去の会話',
-              closed: false,
-              // Past chats as a host lists them: their tabs closed, so they wait in the history.
-              origin: 'side' as const,
-              tab: false
-            }))
-          ]
-        }
-      : {}
-  const answer = params.get('answer')
-  if (answer === 'reject' || answer === 'unknown') {
-    let checking = false
-    return {
-      ...mock,
-      ...many,
-      answer: async () => {
-        await new Promise((resolve) => setTimeout(resolve, 1200))
-        checking = answer === 'unknown'
-        return checking
-          ? { status: 'unknown' }
-          : { status: 'rejected', message: 'ホストが回答を受け付けませんでした' }
-      },
-      openTranscript: (chatId, listener, onError) => {
-        if (!checking) {
-          return mock.openTranscript(chatId, listener, onError)
-        }
-        let unsubscribe: (() => void) | undefined
-        const timer = setTimeout(() => {
-          checking = false
-          unsubscribe = mock.openTranscript(chatId, listener, onError)
-        }, 2500)
-        return () => {
-          clearTimeout(timer)
-          unsubscribe?.()
-        }
-      }
-    }
-  }
-  const fail = params.get('fail')
-  if (fail === 'bots' || fail === 'bots-later') {
-    // The headless check flips this to let the next read answer (a retry, a pull).
-    const control = { botsFailing: fail === 'bots' }
-    Object.assign(window, { podPreview: control })
-    return {
-      ...mock,
-      ...many,
-      listBots: async () => {
-        await new Promise((resolve) => setTimeout(resolve, 300))
-        if (control.botsFailing) {
-          throw new PodReadError(POD_SWITCH_INTERRUPTED, 'RPC interrupted by connection migration')
-        }
-        const bots = await mock.listBots()
-        control.botsFailing = fail === 'bots-later'
-        return bots
-      }
-    }
-  }
-  if (fail !== 'send' && fail !== 'unknown') {
-    return { ...mock, ...many }
-  }
-  return {
-    ...mock,
-    ...many,
-    send: () =>
-      new Promise((resolve) =>
-        setTimeout(
-          () =>
-            resolve(
-              fail === 'unknown'
-                ? { status: 'unknown' }
-                : { status: 'rejected', message: 'ホストに接続できないため送れませんでした' }
-            ),
-          1500
-        )
-      )
   }
 }
 
@@ -395,6 +303,16 @@ function applyFontScale(scale: number): void {
   })
 }
 
+/** The four demo groups and eight more: as many sections as can be made. */
+function podDemoGroupsFull(collapsed: readonly string[]): ReturnType<typeof podDemoGroups> {
+  const demo = podDemoGroups(collapsed)
+  const more = ['調査', '運用', 'レビュー', '週次', '家計', '読書', '旅行', '学習']
+  return {
+    ...demo,
+    groups: [...demo.groups, ...more.map((name, index) => ({ id: `demo-more-${index}`, name }))]
+  }
+}
+
 /** The pins, groups and avatars a preview asked for, each kept in memory only. */
 function previewOrganize() {
   if (!['pins', 'groups', 'avatars', 'group', 'collapsed'].some((name) => params.has(name))) {
@@ -405,7 +323,12 @@ function previewOrganize() {
   return {
     initialPinnedIds: POD_DEMO_PIN_ORDER.slice(0, pins),
     pinnedStore: { load: async () => null, save: async () => {} },
-    initialGroups: params.get('groups') === '1' ? podDemoGroups(collapsed) : undefined,
+    initialGroups:
+      params.get('groups') === '12'
+        ? podDemoGroupsFull(collapsed)
+        : params.get('groups') === '1'
+          ? podDemoGroups(collapsed)
+          : undefined,
     groupStore: createPodMemoryStore<ReturnType<typeof podDemoGroups>>(),
     initialGroupId: params.get('group') ?? undefined,
     initialAvatars: params.get('avatars') === '1' ? podDemoAvatars() : undefined,
@@ -414,7 +337,7 @@ function previewOrganize() {
 }
 
 function Preview() {
-  const facade = useMemo(() => (view === 'welcome' ? null : previewFacade()), [])
+  const facade = useMemo(() => (view === 'welcome' ? null : previewFacade(params)), [])
   const organize = useMemo(() => previewOrganize(), [])
   const theme = params.get('theme')
   if (view === 'glyphs') {

@@ -1,9 +1,9 @@
 import type { GestureResponderEvent } from 'react-native'
-// The talk list: the host and ＋ as two floating circles at the top (PodTalkListTop), the person's
-// group pills once there are groups (PodGroupPills), the pinned bots large on their stage
-// (PodTalkListStage: only what the person pinned, and nothing when nothing is), every other bot in
-// a compact list under it (PodTalkListSections), and search at the bottom beside the quick switch
-// to what waits on you and the groups button (PodTalkListDock). No title bar, no bottom tab bar:
+// The talk list: the host and ＋ (the 新規作成 sheet) as two floating circles at the top
+// (PodTalkListTop), the person's section pills once there are sections (PodGroupPills), the pinned
+// bots large on their stage (PodTalkListStage: only what the person pinned, and nothing when
+// nothing is), every other bot in a compact list under it (PodTalkListSections), and search at the
+// bottom beside the quick switch to what waits on you (PodTalkListDock). No title bar, no bottom tab bar:
 // the canvas on a phone, a sidebar tone beside an open chat. Tapping search opens the search
 // screen: filter chips across the top and every bot in one list. Pull down to read the list again;
 // a failed read shows PodBotsFailure's card, or its slim row above a list it couldn't refresh.
@@ -81,9 +81,10 @@ export type PodTalkListProps = {
   onQuery: (query: string) => void
   onOpenSearch: () => void
   onCloseSearch: () => void
-  onNewThread: () => void
+  /** ＋: the 新規作成 sheet. Nothing is made until a bot or a section is picked there. */
+  onOpenNew: (event: GestureResponderEvent) => void
+  newOpen: boolean
   onOpenHost: (event: GestureResponderEvent) => void
-  creatingThread: boolean
   onRefresh: () => void
   onRetry: () => void
 }
@@ -221,8 +222,8 @@ export function PodTalkList(props: PodTalkListProps) {
           canvas={canvas}
           host={props.host}
           onOpenHost={props.onOpenHost}
-          onNewThread={props.onNewThread}
-          creatingThread={props.creatingThread}
+          onOpenNew={props.onOpenNew}
+          newOpen={props.newOpen}
         />
       )}
       {!props.searchOpen && pills.length > 0 ? (
@@ -295,14 +296,14 @@ export function PodTalkList(props: PodTalkListProps) {
           ) : null}
           {nothing && emptyGroupId !== null ? (
             <View style={styles.emptyGroup} testID="pod-group-empty">
-              <Text style={styles.emptyText}>このグループにはまだ Bot がありません</Text>
+              <Text style={styles.emptyText}>このセクションにはまだ Bot がありません</Text>
               <Pressable
                 testID="pod-group-add"
                 accessibilityRole="button"
                 onPress={(event) => props.onAddToGroup(emptyGroupId, podPressOrigin(event))}
                 style={styles.emptyButton}
               >
-                <Text style={styles.emptyButtonText}>このグループに Bot を追加</Text>
+                <Text style={styles.emptyButtonText}>このセクションに Bot を追加</Text>
               </Pressable>
             </View>
           ) : null}
@@ -349,7 +350,6 @@ export function PodTalkList(props: PodTalkListProps) {
         needsTotal={needsTotal}
         needsActive={needsActive}
         onToggleNeeds={() => props.onFilter(needsActive ? 'all' : 'needs-you')}
-        onOpenGroups={(event) => props.onManageGroups(podPressOrigin(event))}
         onQuery={props.onQuery}
         onOpenSearch={props.onOpenSearch}
         onCloseSearch={props.onCloseSearch}

@@ -1,7 +1,8 @@
 // Two small sheets about which bots are in which group: picking a bot's group (from its quick
 // menu, the chat's … menu or its profile; a new group can be made right there, and the bot goes
-// into it), and picking the bots of a group (from an empty group's own screen).
-import { StyleSheet, Text, View } from 'react-native'
+// into it), and picking the bots of a group (from an empty group's own screen, or right after the
+// section was made from ＋), ended by 完了.
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { podGroupOf, type PodBotGroups } from '../core/pod-bot-groups'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
 import { PodBotGlyph } from './PodBotGlyph'
@@ -10,7 +11,7 @@ import { CheckIcon, CloseIcon, PencilIcon } from './PodIcons'
 import { GroupsIcon } from './PodOrganizeIcons'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodSheet, PodSheetRow } from './PodSheet'
-import { usePodTheme } from './pod-theme'
+import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
 
 type SheetFrame = {
   bottomInset: number
@@ -34,7 +35,7 @@ export function PodGroupPickSheet(
   const mark = <CheckIcon color={theme.ink} size={17} />
   return (
     <PodSheet
-      title={`${props.bot.name} のグループ`}
+      title={`${props.bot.name} のセクション`}
       onClose={props.onClose}
       bottomInset={props.bottomInset}
       topInset={props.topInset}
@@ -45,7 +46,7 @@ export function PodGroupPickSheet(
           <PodSheetRow
             testID="pod-group-pick-manage"
             icon={(color) => <PencilIcon color={color} size={15} />}
-            label="グループを管理"
+            label="セクションを整理"
             onPress={props.onManage}
           />
         ) : undefined
@@ -70,7 +71,7 @@ export function PodGroupPickSheet(
           onPress={() => props.onAssign(group.id)}
         />
       ))}
-      <Text style={[styles.heading, { color: theme.ink3 }]}>新しいグループを作って入れる</Text>
+      <Text style={[styles.heading, { color: theme.ink3 }]}>新しいセクションを作って入れる</Text>
       <PodGroupCreate
         testID="pod-group-pick-create"
         groups={props.groups}
@@ -85,11 +86,22 @@ export function PodGroupAddSheet(
     group: { id: string; name: string }
     groups: PodBotGroups
     bots: readonly PodBot[]
+    /** Pinned bots stay on the stage above the sections, wherever they belong. */
+    pinnedIds: readonly string[]
     glyphOf: (bot: PodBot) => PodGlyph
     onAssign: (botId: string, groupId: string | null) => void
   }
 ) {
   const theme = usePodTheme()
+  const inside = props.bots.filter(
+    (bot) => podGroupOf(props.groups, bot.id)?.id === props.group.id
+  ).length
+  const doneLabel = inside > 0 ? `完了（${inside}件）` : '完了'
+  // Pinned bots stay on the stage whatever their section, so the ones a section shows come first.
+  const listed = [
+    ...props.bots.filter((bot) => !props.pinnedIds.includes(bot.id)),
+    ...props.bots.filter((bot) => props.pinnedIds.includes(bot.id))
+  ]
   return (
     <PodSheet
       title={`「${props.group.name}」に Bot を追加`}
@@ -98,13 +110,40 @@ export function PodGroupAddSheet(
       topInset={props.topInset}
       origin={props.origin}
       testID="pod-sheet-group-add"
+      footer={
+        <Pressable
+          testID="pod-group-add-done"
+          accessibilityRole="button"
+          accessibilityLabel={doneLabel}
+          onPress={props.onClose}
+          style={({ pressed }) => [
+            styles.done,
+            { backgroundColor: theme.pillButton },
+            pressed && styles.donePressed
+          ]}
+        >
+          <Text style={[styles.doneText, { color: theme.pillButtonText }]}>{doneLabel}</Text>
+        </Pressable>
+      }
     >
+      {props.bots.length > 0 ? (
+        <Text style={[styles.lead, { color: theme.ink3 }]}>
+          タップで入れたり外したりできます。1 つの Bot は 1 つのセクションに入ります。
+        </Text>
+      ) : null}
       {props.bots.length === 0 ? (
         <Text style={[styles.notice, { color: theme.ink3 }]}>Bot がまだありません</Text>
       ) : null}
-      {props.bots.map((bot) => {
+      {listed.map((bot) => {
         const current = podGroupOf(props.groups, bot.id)
         const inside = current?.id === props.group.id
+        const pinned = props.pinnedIds.includes(bot.id)
+        const detail = [
+          current && !inside ? `いまは「${current.name}」` : null,
+          pinned ? 'ピン留め中（上段に表示）' : null
+        ]
+          .filter((part) => part !== null)
+          .join(' · ')
         return (
           <PodSheetRow
             key={bot.id}
@@ -113,7 +152,8 @@ export function PodGroupAddSheet(
               <PodBotGlyph glyph={props.glyphOf(bot)} size={30} ringColor={theme.surfaceSoft} />
             )}
             label={bot.name}
-            detail={current && !inside ? `いまは「${current.name}」` : null}
+            detail={detail || null}
+            multiline
             current={inside}
             control={
               <View
@@ -136,6 +176,19 @@ export function PodGroupAddSheet(
 
 const styles = StyleSheet.create({
   heading: { fontSize: 13, paddingHorizontal: 10, paddingTop: 14 },
+  lead: { fontSize: 13, lineHeight: 19, paddingHorizontal: 10, paddingBottom: 4 },
+  done: {
+    minHeight: POD_MIN_TAP_TARGET,
+    borderRadius: POD_MIN_TAP_TARGET / 2,
+    marginHorizontal: 4,
+    marginTop: 4,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  donePressed: { opacity: 0.8 },
+  doneText: { fontSize: 15.5, fontWeight: '600', textAlign: 'center' },
   notice: { fontSize: 13, textAlign: 'center', paddingVertical: 24 },
   check: {
     width: 24,

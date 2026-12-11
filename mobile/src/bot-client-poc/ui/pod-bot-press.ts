@@ -37,7 +37,7 @@ export function podBotPress(
     state.push(`${bot.chatCount} チャット`)
   }
   if (groupName !== null) {
-    state.push(`グループ ${groupName}`)
+    state.push(`セクション ${groupName}`)
   }
   const openMenu = () => press.onMenu(bot.id, origin)
   return {

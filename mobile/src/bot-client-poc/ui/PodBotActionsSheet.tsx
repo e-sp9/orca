@@ -41,7 +41,7 @@ export function PodBotActionsSheet(props: {
     // The status already says it when workers are all there is to say.
     status.kind === 'workers' ? null : workers,
     pin ? `ピン留め ${pin.index + 1} / ${pin.count}` : null,
-    props.groupName ? `グループ: ${props.groupName}` : null
+    props.groupName ? `セクション: ${props.groupName}` : null
   ].filter((part) => part !== null)
   return (
     <PodSheet
@@ -102,7 +102,7 @@ export function PodBotActionsSheet(props: {
       <PodSheetRow
         testID="pod-bot-actions-group"
         icon={(color) => <GroupsIcon color={color} size={18} />}
-        label="グループを設定…"
+        label="セクションを設定…"
         trailing={props.groupName ?? 'なし'}
         onPress={props.onOpenGroup}
       />

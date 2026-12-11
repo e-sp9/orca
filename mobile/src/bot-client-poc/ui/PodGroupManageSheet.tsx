@@ -82,7 +82,7 @@ export function PodGroupManageSheet(props: {
   )
   return (
     <PodSheet
-      title="グループを管理"
+      title="セクションを整理"
       onClose={props.onClose}
       bottomInset={props.bottomInset}
       topInset={props.topInset}
@@ -96,7 +96,7 @@ export function PodGroupManageSheet(props: {
     >
       {groups.length === 0 ? (
         <Text style={styles.intro}>
-          グループを作ると、一覧の Bot
+          セクションを作ると、一覧の Bot
           を「仕事」「個人開発」のように分けて、絞り込んだり折りたたんだりできます。
         </Text>
       ) : null}
@@ -107,7 +107,7 @@ export function PodGroupManageSheet(props: {
               <View style={styles.field}>
                 <TextInput
                   testID="pod-group-edit-input"
-                  accessibilityLabel="グループ名"
+                  accessibilityLabel="セクション名"
                   autoFocus
                   value={editing.name}
                   onChangeText={(name) => setEditing({ ...editing, name: podGroupInputName(name) })}
@@ -140,7 +140,7 @@ export function PodGroupManageSheet(props: {
             {editing.deleting ? (
               <View style={styles.line}>
                 <Text style={styles.confirmText}>
-                  削除しますか？ 所属 {count(group)} 件の Bot は「グループなし」に戻ります。
+                  削除しますか？ 所属 {count(group)} 件の Bot は「セクションなし」に戻ります。
                 </Text>
                 <Pressable
                   testID="pod-group-delete-confirm"
@@ -162,7 +162,7 @@ export function PodGroupManageSheet(props: {
                 style={styles.delete}
               >
                 <TrashIcon color={theme.statusAccent} size={17} />
-                <Text style={styles.deleteText}>このグループを削除</Text>
+                <Text style={styles.deleteText}>このセクションを削除</Text>
               </Pressable>
             )}
           </View>
@@ -222,7 +222,7 @@ export function PodGroupManageSheet(props: {
           </PodSortHandleRow>
         )
       )}
-      <Text style={styles.heading}>新しいグループ</Text>
+      <Text style={styles.heading}>新しいセクション</Text>
       <PodGroupCreate testID="pod-groups-create" groups={props.groups} onCreate={props.onCreate} />
     </PodSheet>
   )

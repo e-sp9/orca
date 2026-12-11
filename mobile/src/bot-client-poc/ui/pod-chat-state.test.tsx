@@ -99,14 +99,13 @@ const ignore = () => {}
 it('reports a delayed chat creation error on the same host after navigation', async () => {
   const pending = deferred<string>()
   const facade = { ...createMockPodChat(), startThread: () => pending.promise }
-  let createThread: (() => Promise<void>) | undefined
+  let createThread: ((botId: string) => Promise<void>) | undefined
   let lastError: string | null = null
   function Screen({ screen }: { screen: string }) {
     const { toast, showToast } = usePodToast()
     lastError = toast
     createThread = usePodThreadCreation({
       facade,
-      targetId: 'notes',
       selectedBotId: 'notes',
       screen,
       reloadThreads: ignore,
@@ -120,7 +119,7 @@ it('reports a delayed chat creation error on the same host after navigation', as
   })
   let result: Promise<void> | undefined
   act(() => {
-    result = createThread?.()
+    result = createThread?.('notes')
   })
   act(() => tree?.update(<Screen screen="search" />))
   await act(async () => {
