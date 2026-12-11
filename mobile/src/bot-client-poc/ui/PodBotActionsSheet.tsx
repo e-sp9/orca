@@ -4,6 +4,7 @@
 import { StyleSheet, Text, View } from 'react-native'
 import { podBotStatus, podBotStatusLabel } from '../core/pod-bot-profile'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
+import { podBotWorkerSpoken } from '../core/pod-workers'
 import { PodBotGlyph } from './PodBotGlyph'
 import { ComposeIcon, SwitchIcon, PinIcon, ProfileIcon } from './PodMenuIcons'
 import { GroupsIcon, MoveEarlierIcon, MoveLaterIcon } from './PodOrganizeIcons'
@@ -34,8 +35,11 @@ export function PodBotActionsSheet(props: {
   const theme = usePodTheme()
   const { bot, pin } = props
   const status = podBotStatus(bot)
+  const workers = podBotWorkerSpoken(bot)
   const about = [
     podBotStatusLabel(status),
+    // The status already says it when workers are all there is to say.
+    status.kind === 'workers' ? null : workers,
     pin ? `ピン留め ${pin.index + 1} / ${pin.count}` : null,
     props.groupName ? `グループ: ${props.groupName}` : null
   ].filter((part) => part !== null)

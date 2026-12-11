@@ -1,7 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { POD_PINNED_MAX } from '../core/pod-bot-list'
-import type { PodBotsRead } from './use-pod-chat-data'
+import type { PodBotsRead } from './use-pod-bots'
 import { podGroupOf } from '../core/pod-bot-groups'
 import type { PodBot } from '../core/pod-chat-model'
 import { podReadFailure } from '../core/pod-read-recovery'

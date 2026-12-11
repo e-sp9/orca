@@ -27,7 +27,8 @@ import { podCopyText } from './pod-clipboard'
 import type { PodOrganizeSheet } from './pod-organize-sheet'
 import { POD_TWO_PANE_MIN_WIDTH, type PodThemeMode } from './pod-theme'
 import { usePodChatActions } from './use-pod-chat-actions'
-import { usePodBots, usePodHost } from './use-pod-chat-data'
+import { usePodBots } from './use-pod-bots'
+import { usePodHost } from './use-pod-chat-data'
 import { usePodChatReads } from './use-pod-chat-reads'
 import { usePodChatThreads } from './use-pod-chat-threads'
 import { usePodChatTidy } from './use-pod-chat-tidy'
@@ -111,7 +112,8 @@ export function PodChatShell(
     chatId,
     itemsChatId,
     bot,
-    bots,
+    botList,
+    reloadThreads,
     connected: host.state === 'connected'
   })
   const actions = usePodChatActions({

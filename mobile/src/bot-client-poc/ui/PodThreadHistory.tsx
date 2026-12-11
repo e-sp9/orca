@@ -110,8 +110,9 @@ export function PodThreadHistory(props: {
   }
   const showSearch = threads.length >= 4 || query.length > 0
   const matches = podFilteredThreads(shelves, counts, filter, query)
+  // A sweep waits for a good read of the chats: one that failed may not show a worker still out.
   const sweep =
-    filter === 'past' && !query
+    filter === 'past' && !query && loaded && !failed
       ? podBulkHideCandidates(shelves.past, countsReady ? counts : null, props.chatId)
       : []
   const toolbar =

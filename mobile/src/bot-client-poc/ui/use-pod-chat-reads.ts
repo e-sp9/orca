@@ -1,6 +1,8 @@
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot } from '../core/pod-chat-model'
+import type { PodBotsRead } from './use-pod-bots'
 import { usePodItemAsks, usePodTranscript } from './use-pod-chat-data'
+import { usePodLiveRefresh } from './use-pod-live-refresh'
 import { usePodNeedsYou } from './use-pod-needs-you'
 
 export function usePodChatReads({
@@ -9,7 +11,8 @@ export function usePodChatReads({
   chatId,
   itemsChatId,
   bot,
-  bots,
+  botList,
+  reloadThreads,
   connected
 }: {
   facade: PodChatFacade
@@ -17,9 +20,26 @@ export function usePodChatReads({
   chatId: string | null
   itemsChatId: string | null
   bot: PodBot | null
-  bots: readonly PodBot[]
+  botList: Pick<PodBotsRead, 'bots' | 'reload' | 'refreshBots'>
+  /** The open bot's chats. */
+  reloadThreads: () => void
   connected: boolean
 }) {
+  const { bots } = botList
+  // What the host announces besides the open chat: a worker starting or settling once the bot's
+  // turn is over, a reply in another chat.
+  usePodLiveRefresh({
+    facade,
+    connected,
+    selectedBotId,
+    bots,
+    readAll: () => {
+      botList.reload()
+      reloadThreads()
+    },
+    readBots: botList.refreshBots,
+    readSelected: reloadThreads
+  })
   const {
     transcript,
     read: transcriptRead,

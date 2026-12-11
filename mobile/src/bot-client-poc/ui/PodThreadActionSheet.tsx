@@ -15,6 +15,7 @@ import {
   type PodThreadShelf
 } from '../core/pod-thread-shelves'
 import { podThreadTitle } from '../core/pod-thread-switch'
+import { podThreadWorkerNotice, podThreadWorkers } from '../core/pod-workers'
 import { ComposeIcon, SwitchIcon } from './PodMenuIcons'
 import { TrashIcon } from './PodOrganizeIcons'
 import type { PodFocusTarget } from './PodOverlay'
@@ -69,6 +70,8 @@ export function PodThreadActionSheet(props: {
   const terminal = podThreadIsTerminalRun(thread)
   const offersDelete = props.deletion !== null && podThreadOffersDelete(thread)
   const time = podRelativeTime(thread.lastActiveAt, props.now)
+  const workers = podThreadWorkers(thread)
+  const workerNotice = podThreadWorkerNotice(workers)
   const state = [
     thread.home ? 'メインの会話' : shelf === 'open' ? '開いているチャット' : null,
     podThreadPastBadge(thread, shelf),
@@ -76,6 +79,11 @@ export function PodThreadActionSheet(props: {
     thread.live === 'replying' ? '実行中' : null,
     time || null
   ].filter((part) => part !== null)
+  const deleteDetail =
+    deletionProblem ??
+    (workerNotice
+      ? 'ワーカーが終わるまでは削除できない場合があります'
+      : '接続先のデスクトップからも削除します')
   // While a delete is out the sheet stays: the chat may still be there.
   const close = () => {
     if (!busy) {
@@ -120,6 +128,29 @@ export function PodThreadActionSheet(props: {
           </Text>
         ) : null}
       </View>
+      {workerNotice ? (
+        <View
+          style={styles.workers}
+          testID="pod-thread-actions-workers"
+          accessible
+          accessibilityLabel={[workerNotice, workers.lead?.title].filter(Boolean).join('、')}
+        >
+          <View
+            style={[
+              styles.workerDot,
+              { backgroundColor: workers.active > 0 ? theme.online : theme.ink3 }
+            ]}
+          />
+          <View style={styles.workerBody}>
+            <Text style={styles.workerHead}>{workerNotice}</Text>
+            {workers.lead?.title ? (
+              <Text numberOfLines={2} style={styles.workerTask}>
+                {workers.lead.title}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
       {thread.home ? (
         <>
           <Text style={styles.notice} testID="pod-thread-actions-home">
@@ -196,9 +227,7 @@ export function PodThreadActionSheet(props: {
               </View>
               <View style={styles.deleteBody}>
                 <Text style={styles.deleteLabel}>チャットを削除</Text>
-                <Text style={styles.deleteDetail}>
-                  {deletionProblem ?? '接続先のデスクトップからも削除します'}
-                </Text>
+                <Text style={styles.deleteDetail}>{deleteDetail}</Text>
               </View>
             </Pressable>
           ) : null}
@@ -206,7 +235,7 @@ export function PodThreadActionSheet(props: {
             <View style={styles.confirmBox} testID="pod-thread-actions-confirm">
               <Text style={styles.confirmText}>
                 {deletionProblem ??
-                  `${props.bot.name} のこのチャットをホストからも削除します。元に戻せません。`}
+                  `${workerNotice ? `${workerNotice}。` : ''}${props.bot.name} のこのチャットをホストからも削除します。元に戻せません。`}
               </Text>
               <View style={styles.confirmRow}>
                 <Pressable
@@ -251,6 +280,21 @@ export function PodThreadActionSheet(props: {
 function sheetStyles(theme: PodTheme) {
   return StyleSheet.create({
     about: { paddingHorizontal: 10, paddingTop: 2, paddingBottom: 10, gap: 4 },
+    workers: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 10,
+      marginHorizontal: 4,
+      marginBottom: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 14,
+      backgroundColor: theme.surfaceSoft
+    },
+    workerDot: { width: 8, height: 8, borderRadius: 4, marginTop: 6 },
+    workerBody: { flex: 1, minWidth: 0, gap: 2 },
+    workerHead: { fontSize: 13.5, lineHeight: 19, fontWeight: '600', color: theme.ink },
+    workerTask: { fontSize: 12.5, lineHeight: 17, color: theme.ink2 },
     state: { fontSize: 12.5, color: theme.ink3 },
     preview: { fontSize: 14, lineHeight: 20, color: theme.ink2 },
     notice: {

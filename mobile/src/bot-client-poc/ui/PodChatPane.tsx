@@ -7,7 +7,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -40,15 +39,8 @@ import { PodChatMenu } from './PodChatMenu'
 import { POD_CHAT_SEARCH_ROW, PodChatSearchBar } from './PodChatSearchBar'
 import { PodFade, podFadeStops } from './PodFade'
 import { PodComposer, type PodFailedSend } from './PodComposer'
-import { ChevronDownIcon } from './PodIcons'
 import { PodTimelineView, type PodMessageHandlers } from './PodMessageViews'
-import {
-  POD_LIST_PANE_WIDTH,
-  PodThemeContext,
-  podChatTheme,
-  podFloatShadow,
-  usePodTheme
-} from './pod-theme'
+import { POD_LIST_PANE_WIDTH, PodThemeContext, podChatTheme, usePodTheme } from './pod-theme'
 import { usePodChatFollow } from './use-pod-chat-follow'
 import { usePodChatSearch } from './use-pod-chat-search'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
@@ -57,6 +49,8 @@ import { POD_WAITING_CHIP_ROW, PodWaitingChip } from './PodWaitingChip'
 import { PodOverlayBackground, podPressOrigin, type PodFocusTarget } from './PodOverlay'
 import { podChatPaneStyles } from './pod-chat-pane-styles'
 import { PodWorking } from './PodWorking'
+import { PodWorkerBar, usePodWorkerDock } from './PodWorkerBar'
+import { PodJumpLatest } from './PodJumpLatest'
 
 export type PodChatPaneProps = {
   bot: PodBot | null
@@ -203,10 +197,10 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   }, [waiting, coveredTop])
   useEffect(measureAbove, [measureAbove])
 
-  // The dock: the waiting chip's row (when cards wait out of sight), the composer, and the room
-  // under it. Android (edge to edge) reports the keyboard without the navigation bar strip under
-  // it; iOS counts the home indicator in. Its height is worked out here rather than measured, so
-  // the chat's padding and fade move in the same pass as the chip.
+  // The dock: the waiting chip's row (when cards wait out of sight), the workers' line, the
+  // composer, and the room under it. Android (edge to edge) reports the keyboard without the
+  // navigation bar strip under it; iOS counts the home indicator in. The chip's row is worked out
+  // here rather than measured, so the chat's padding and fade move in the same pass as the chip.
   const chipShown = above.length > 0
   // The search row's keyboard is not the composer's: the dock stays put under it.
   const keyboardLift =
@@ -214,7 +208,10 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
       ? keyboard + (Platform.OS === 'android' ? props.bottomInset : 0)
       : 0
   const dockBottom = keyboardLift > 0 ? keyboardLift + 8 : props.bottomInset + 10
-  const dockHeight = DOCK_TOP + (chipShown ? POD_WAITING_CHIP_ROW : 0) + composerHeight + dockBottom
+  // The chat's workers: a line over the composer while any is out, opened to a list on a tap.
+  const workerDock = usePodWorkerDock(props.thread, keyboardLift + props.topInset)
+  const chipRow = chipShown ? POD_WAITING_CHIP_ROW : 0
+  const dockHeight = DOCK_TOP + chipRow + workerDock.height + composerHeight + dockBottom
 
   // Keep the composer in view when its keyboard opens without scrolling away from card inputs.
   useEffect(() => {
@@ -240,10 +237,12 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   }, [followEnd, dockHeight])
 
   const topStops = useMemo(() => podFadeStops(chromeBottom, 34), [chromeBottom])
-  // The waiting chip has a row of its own in the dock: the canvas stays solid behind it.
+  // The waiting chip and the workers' line have rows of their own in the dock: the canvas stays
+  // solid behind them.
+  const solidDock = chipShown || workerDock.shown
   const bottomStops = useMemo(
-    () => podFadeStops(chipShown ? dockHeight : dockHeight - 26, DOCK_FADE),
-    [chipShown, dockHeight]
+    () => podFadeStops(solidDock ? dockHeight : dockHeight - 26, DOCK_FADE),
+    [solidDock, dockHeight]
   )
 
   const jumpTo = (id: string | undefined): boolean => {
@@ -368,18 +367,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
 
         <PodFade id="pod-fade-chat-bottom" color={theme.bg} edge="bottom" stops={bottomStops} />
         {awayFromLatest ? (
-          <View pointerEvents="box-none" style={[styles.latestWrap, { bottom: dockHeight + 10 }]}>
-            <Pressable
-              testID="pod-jump-latest"
-              accessibilityRole="button"
-              accessibilityLabel="最新のメッセージへ"
-              hitSlop={8}
-              onPress={follow.jumpToLatest}
-              style={[styles.latest, podFloatShadow(theme)]}
-            >
-              <ChevronDownIcon color={theme.ink} size={16} />
-            </Pressable>
-          </View>
+          <PodJumpLatest bottom={dockHeight + 10} onPress={follow.jumpToLatest} />
         ) : null}
         <View style={[styles.dock, { paddingBottom: dockBottom }]}>
           {chipShown ? (
@@ -387,6 +375,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               <PodWaitingChip count={above.length} onPress={() => jumpTo(above[0])} />
             </View>
           ) : null}
+          {workerDock.shown ? <PodWorkerBar dock={workerDock} now={props.now} /> : null}
           <View onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}>
             <PodComposer
               botName={props.bot.name}

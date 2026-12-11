@@ -132,3 +132,12 @@ export function HomeIcon({ color, size = 20 }: IconProps) {
     </Svg>
   )
 }
+
+/** A bolt: workers at work. */
+export function WorkerIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M13.2 3 5.5 13.4h5.8L10.4 21l8.1-10.6h-5.9L13.2 3z" {...stroke(color)} />
+    </Svg>
+  )
+}

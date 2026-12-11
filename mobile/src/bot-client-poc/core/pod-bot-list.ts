@@ -1,9 +1,11 @@
 // The talk list's rules, kept pure so they are tested without a renderer: Needs you totals, the
-// pinned stage (only what the person pinned), the "要確認" and "実行中" filters and search. Each
+// pinned stage (only what the person pinned), the "要確認" and "実行中" filters (a bot replying or
+// with a worker at work) and search. Each
 // bot's shape and colour are handed out in pod-shapes; groups are in pod-bot-groups.
 import type { PodBot, PodThread } from './pod-chat-model'
 import { podMoved } from './pod-dnd'
 import { podValidTime } from './pod-time'
+import { podBotBusy } from './pod-workers'
 
 /** Three rows of three on the stage; a tenth pin is refused. */
 export const POD_PINNED_MAX = 9
@@ -14,8 +16,11 @@ export function podNeedsYouTotal(bots: readonly Pick<PodBot, 'needsYou'>[]): num
   return bots.reduce((sum, bot) => sum + Math.max(0, Math.floor(bot.needsYou)), 0)
 }
 
-export function podWorkingTotal(bots: readonly Pick<PodBot, 'working'>[]): number {
-  return bots.filter((bot) => bot.working).length
+/** The bots at work, each once: a chat replying, a worker at work, or both. */
+export function podWorkingTotal(
+  bots: readonly Pick<PodBot, 'working' | 'runningWorkerCount'>[]
+): number {
+  return bots.filter(podBotBusy).length
 }
 
 export function podNeedsYouInOtherChats(
@@ -203,7 +208,7 @@ export function podListedBots(
       .sort((a, b) => b.needsYou - a.needsYou || comparePodBots(a, b))
   }
   if (options.filter === 'working') {
-    return matching.filter((bot) => bot.working).sort(comparePodBots)
+    return matching.filter(podBotBusy).sort(comparePodBots)
   }
   return matching
     .filter((bot) => searching || options.flat === true || !pinnedIds.has(bot.id))

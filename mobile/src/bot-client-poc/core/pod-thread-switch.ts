@@ -1,5 +1,6 @@
 import type { PodThread } from './pod-chat-model'
 import { normalizePodQuery } from './pod-bot-list'
+import { podThreadWorkers } from './pod-workers'
 
 export type PodThreadFilter = 'open' | 'past' | 'run' | 'needs' | 'hidden'
 export type PodThreadCounts = ReadonlyMap<string, number> | null
@@ -77,7 +78,7 @@ export function podFilteredThreads(
 }
 
 /** The quick bar's chats: the open ones (and the one shown, even from the history), Home first,
- *  then the one shown, waiting, replying, newest. */
+ *  then the one shown, waiting, replying or with a worker at work, newest. */
 export function podQuickThreads(
   open: readonly PodThread[],
   current: PodThread | null,
@@ -93,7 +94,7 @@ export function podQuickThreads(
     if (podThreadNeeds(thread, counts)) {
       return 2
     }
-    if (thread.live === 'replying') {
+    if (thread.live === 'replying' || podThreadWorkers(thread).active > 0) {
       return 3
     }
     return 4

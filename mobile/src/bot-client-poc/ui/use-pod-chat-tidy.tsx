@@ -13,10 +13,11 @@ import {
   type PodThreadShelf
 } from '../core/pod-thread-shelves'
 import { podThreadNeeds, type PodThreadCounts } from '../core/pod-thread-switch'
+import { podBotWorkersOf } from '../core/pod-workers'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodThreadActionSheet, type PodThreadActionTarget } from './PodThreadActionSheet'
 import type { PodShowToast } from './PodToast'
-import type { PodBotsRead } from './use-pod-chat-data'
+import type { PodBotsRead } from './use-pod-bots'
 import { usePodChatMarks } from './use-pod-chat-marks'
 import type { usePodChatThreads } from './use-pod-chat-threads'
 import { usePodThreadActions } from './use-pod-thread-actions'
@@ -53,16 +54,24 @@ export function usePodChatTidy(input: {
   const shelves = podThreadShelves(history.threads, counts, marksOf(selectedBotId))
   const threadsRead = history.loaded && !history.failed
   const openCount = shelves.open.length
+  // The open bot's chats are read more often than the list's (each notice about it, the fallback):
+  // its line on the list takes their replies and workers as soon as they are read.
+  const selectedThreads = history.threads
   const countedBots = useMemo(
     () =>
       bots.map((each): PodBot => {
         if (each.id === selectedBotId && threadsRead) {
-          return { ...each, chatCount: openCount }
+          return {
+            ...each,
+            chatCount: openCount,
+            working: selectedThreads.some((thread) => thread.live === 'replying'),
+            ...podBotWorkersOf(selectedThreads)
+          }
         }
         const botMarks = podBotThreadMarks(marks.hidden, marks.kept, each.id)
         return each.chatIds ? { ...each, chatCount: podBotOpenCount(each.chatIds, botMarks) } : each
       }),
-    [bots, selectedBotId, threadsRead, openCount, marks.hidden, marks.kept]
+    [bots, selectedBotId, threadsRead, openCount, selectedThreads, marks.hidden, marks.kept]
   )
   const deleteAvailability = facade.deleteThread
     ? (input.deleteAvailability ?? facade.threadDeletion?.() ?? 'available')

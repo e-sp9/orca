@@ -19,6 +19,16 @@ import type {
 
 export type PodTranscriptListener = (transcript: PodTranscript, snapshot: boolean) => void
 
+/** What the host announces about its bots, for the screens' re-reads. */
+export type PodBotNotice =
+  /** A bot's work changed (its chats, a reply, a worker starting or settling): the bots it names,
+   *  null for any bot (an older host's notice names none). */
+  | { kind: 'changed'; botIds: readonly string[] | null }
+  /** Announcements flow; `replayed` after a gap in which some may have been missed. */
+  | { kind: 'ready'; replayed: boolean }
+  /** They stopped until the stream is back: the screens read on their own meanwhile. */
+  | { kind: 'lost' }
+
 export interface PodChatFacade {
   readonly source: 'rpc' | 'mock'
   getHost(): PodHostLink
@@ -28,6 +38,9 @@ export interface PodChatFacade {
   listBots(signal?: AbortSignal): Promise<PodBot[]>
   /** Home first, then needs-you, replying, newest; closed chats last. */
   listThreads(botId: string, signal?: AbortSignal): Promise<PodThread[]>
+  /** The host's announcements that its bots changed (chats, replies, workers). Absent where none
+   *  come (the demo host). Returns the unsubscribe. */
+  subscribeBotChanges?(listener: (notice: PodBotNotice) => void): () => void
   /** A new chat with the bot; resolves to its chat id. */
   startThread(botId: string): Promise<string>
   /** Whether `deleteThread` can reach the host now; absent where the host never deletes. */

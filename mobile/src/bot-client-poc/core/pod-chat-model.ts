@@ -62,9 +62,55 @@ export type PodBot = {
   workspaceId: string | null
   /** When the bot was made, so glyphs are handed out oldest first and stay put as bots are added. */
   createdAt: number | null
+  /** Its chats' workers by chat, from its chat tree: absent until the tree is read. The counts below
+   *  are worked out from them, so a chat deleted here leaves them too. */
+  workerChats?: readonly PodWorkerChat[]
+  /** Workers at work now in any of its chats (podWorkerActive), its replying turn aside. */
+  runningWorkerCount?: number
+  /** Workers not yet settled: at work, waiting on the person or the bot, or out of contact. */
+  unsettledWorkerCount?: number
+  /** The newest worker at work's task, for the list's line; null when none is at work. */
+  runningWorkerTitle?: string | null
 }
 
 export type PodBotChatIds = { open: readonly string[]; past: readonly string[] }
+
+/** How the host says a worker stands: `unreachable` is open but out of contact. */
+export type PodWorkerState =
+  | 'running'
+  | 'needs-you'
+  | 'asking-bot'
+  | 'unreachable'
+  | 'done'
+  | 'failed'
+
+/** One worker (a Dispatch, a handed-over agent or a run's terminal) under a chat, as its tree lists it. */
+export type PodThreadWorker = {
+  key: string
+  /** Its task. */
+  title: string
+  state: PodWorkerState
+  startedAt: number
+  /** The agent it runs on (`claude`, `codex`), when the host names it. */
+  agent?: string
+  dispatchId?: string
+  /** An open Dispatch whose agent finished its turn. */
+  idle?: true
+  /** Its turn is over and it waits on background tasks it started. */
+  waitsOnBackground?: true
+  note?: 'handed-over' | 'from-closed-chat' | 'automation-terminal'
+}
+
+/** One chat's unsettled workers, summed for the bot list. */
+export type PodWorkerChat = {
+  itemsChatId: string
+  /** At work now. */
+  active: number
+  /** Not settled, at work or not (the host's total, rows it left out included). */
+  unsettled: number
+  /** The newest worker at work, for the bot's line. */
+  lead: { title: string; startedAt: number } | null
+}
 
 export type PodThreadLive = 'replying' | 'needs-you' | 'idle'
 
@@ -95,6 +141,11 @@ export type PodThread = {
   homeOf?: string
   /** A group room member's chat: the room still uses it, so it is never deleted from here. */
   groupRoom?: true
+  /** Its unsettled workers, waiting on the person first, then newest; absent when it has none. */
+  running?: readonly PodThreadWorker[]
+  /** How many unsettled workers the host counts: at least `running`'s length, more when the host
+   *  pages them or rows it sent could not be read. Absent when it has none. */
+  runningTotal?: number
 }
 
 /** What the host said to a delete (`agentSession.delete`). */

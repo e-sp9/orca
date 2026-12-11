@@ -7,6 +7,7 @@ import { demoCardsBot } from './mock-pod-chat-demo-cards'
 import { demoBots, type MockBot } from './mock-pod-chat-demo-data'
 import { demoNoiseBot } from './mock-pod-chat-demo-noise'
 import { demoReportBot } from './mock-pod-chat-demo-report'
+import { addDemoWorkers } from './mock-pod-chat-demo-workers'
 
 /** Each demo bot's items waiting on the owner, by bot id. */
 export function demoItemAsks(now: number): Record<string, PodItemAskMessage[]> {
@@ -125,6 +126,7 @@ export function demoHostBots(now: number): MockBot[] {
     demoLongNameBot(now)
   ]
   bots.forEach(({ bot }) => dressDemoBot(bot))
+  addDemoWorkers(bots, now)
   return bots
 }
 

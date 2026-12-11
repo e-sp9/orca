@@ -1,10 +1,12 @@
 // Which of a bot's chats are open now and which are history, the same way on every screen: the
 // list's badge, the quick bar over a chat, the profile and the chat sheet all count `open`.
-// Open is what the desktop's sidebar lists (Home, and a chat whose tab is open), a chat replying or
-// waiting on the person, and a chat this phone made or opened as a tab. The rest (finished runs, mail
-// chats whose tab closed, ended chats) is history. A chat hidden on this phone leaves both.
+// Open is what the desktop's sidebar lists (Home, and a chat whose tab is open), a chat replying,
+// waiting on the person or with a worker not yet settled, and a chat this phone made or opened as a
+// tab. The rest (finished runs, mail chats whose tab closed, ended chats) is history. A chat hidden on
+// this phone leaves both.
 import type { PodBotChatIds, PodThread } from './pod-chat-model'
 import { podThreadIsRun, podThreadNeeds, type PodThreadCounts } from './pod-thread-switch'
+import { podThreadHasWorkers } from './pod-workers'
 
 /** This phone's marks on one bot's chats, by stable chat id: hidden from the lists, and kept open
  *  as tabs here (made here, or opened from the history). */
@@ -31,15 +33,22 @@ function marked(ids: ReadonlySet<string>, thread: PodThread): boolean {
 
 /**
  * Open on the host's own say: the current Home (even with no tab, as after a restart), a chat with
- * a desktop tab, or one replying or waiting on the person. A host that never says about tabs keeps
- * every open conversation, as the desktop's sidebar does for it; one that says `tab: false` has
- * its finished runs and mail chats in the history.
+ * a desktop tab, one replying or waiting on the person, or one whose worker hasn't settled (its tab
+ * closed or not: the work it started is still out). A host that never says about tabs keeps every
+ * open conversation, as the desktop's sidebar does for it; one that says `tab: false` has its
+ * finished runs and mail chats in the history.
  */
 export function podThreadHostOpen(thread: PodThread, needs = 0): boolean {
   if (thread.closed || podThreadIsTerminalRun(thread)) {
     return false
   }
-  if (thread.home || thread.tab === true || thread.live !== 'idle' || needs > 0) {
+  if (
+    thread.home ||
+    thread.tab === true ||
+    thread.live !== 'idle' ||
+    needs > 0 ||
+    podThreadHasWorkers(thread)
+  ) {
     return true
   }
   return thread.tab === undefined && thread.origin !== 'automation'
@@ -92,7 +101,8 @@ export function podBotOpenCount(ids: PodBotChatIds, marks: PodThreadMarks): numb
   )
 }
 
-/** Quiet history a sweep may hide: never Home, the open chat, nor one replying or waiting. */
+/** Quiet history a sweep may hide: never Home, the open chat, nor one replying, waiting or with a
+ *  worker not yet settled. */
 export function podBulkHideCandidates(
   past: readonly PodThread[],
   counts: PodThreadCounts,
@@ -107,6 +117,7 @@ export function podBulkHideCandidates(
       thread.chatId !== currentChatId &&
       thread.itemsChatId !== currentChatId &&
       thread.live === 'idle' &&
+      !podThreadHasWorkers(thread) &&
       podThreadNeeds(thread, counts) === 0
   )
 }

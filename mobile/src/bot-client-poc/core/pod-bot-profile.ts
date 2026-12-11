@@ -5,18 +5,27 @@ import type { PodBot, PodHostLink } from './pod-chat-model'
 export type PodBotStatus =
   | { kind: 'needs-you'; count: number }
   | { kind: 'working' }
+  /** Its chats are quiet, but workers it started are at work. */
+  | { kind: 'workers'; count: number }
   | { kind: 'paused' }
   | { kind: 'idle' }
   /** The host didn't say whether a chat of the bot is replying. */
   | { kind: 'unknown' }
 
-/** What waits on you comes first, then work in hand; a paused bot says so before "idle". */
-export function podBotStatus(bot: Pick<PodBot, 'needsYou' | 'working' | 'paused'>): PodBotStatus {
+/** What waits on you comes first, then work in hand (its own reply, then its workers'); a paused
+ *  bot says so before "idle". */
+export function podBotStatus(
+  bot: Pick<PodBot, 'needsYou' | 'working' | 'paused' | 'runningWorkerCount'>
+): PodBotStatus {
   if (bot.needsYou > 0) {
     return { kind: 'needs-you', count: bot.needsYou }
   }
   if (bot.working === true) {
     return { kind: 'working' }
+  }
+  const workers = bot.runningWorkerCount ?? 0
+  if (workers > 0) {
+    return { kind: 'workers', count: workers }
   }
   if (bot.paused) {
     return { kind: 'paused' }
@@ -30,6 +39,8 @@ export function podBotStatusLabel(status: PodBotStatus): string {
       return `要確認 ${status.count} 件`
     case 'working':
       return '取り組み中'
+    case 'workers':
+      return `ワーカー ${status.count} 件実行中`
     case 'paused':
       return '一時停止中'
     case 'idle':

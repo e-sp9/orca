@@ -2,7 +2,8 @@
 // floats on the canvas as it is; on a background of its own it is a rounded tile), an emoji the
 // desktop set, or else its shape in its colour (PodShapes draws the twelve). A near-white picture
 // in Light, or a near-black one in Dark, sits on a soft plate so it never melts into the canvas.
-// A quiet star sits on the lower corner when the person pinned the bot, a green dot while it works.
+// A quiet star sits on the lower corner when the person pinned the bot, a green dot while it works;
+// on the pinned stage the dot widens into a small green count of the workers it has at work.
 import { useMemo, useState, type ReactNode } from 'react'
 import { Image, Text, View } from 'react-native'
 import Svg from 'react-native-svg'
@@ -111,6 +112,7 @@ export function PodBotGlyph({
   size,
   starred,
   working,
+  workers = 0,
   ringColor
 }: {
   glyph: PodGlyph
@@ -118,6 +120,8 @@ export function PodBotGlyph({
   /** A quiet star on the glyph's lower corner: the person pinned this bot. */
   starred?: boolean
   working?: boolean
+  /** Workers at work: drawn as a count in the working dot's place. */
+  workers?: number
   /** The colour right behind the avatar: its marks ring themselves in it, a shape too close to it
    *  (black in Dark) flips to the canvas's ink, and a picture that would melt into it gets a plate. */
   ringColor: string
@@ -166,7 +170,39 @@ export function PodBotGlyph({
           <StarIcon color={theme.onStar} size={Math.round(star * 0.5)} />
         </View>
       ) : null}
-      {working ? (
+      {workers > 0 ? (
+        <View
+          testID="pod-glyph-workers"
+          style={{
+            position: 'absolute',
+            right: -4,
+            ...(starred ? { top: -2 } : { bottom: -2 }),
+            minWidth: dot + 6,
+            height: dot + 6,
+            paddingHorizontal: 3,
+            borderRadius: (dot + 6) / 2,
+            backgroundColor: theme.online,
+            borderWidth: 2,
+            borderColor: ringColor,
+            alignItems: 'center',
+            justifyContent: 'center'
+          }}
+        >
+          <Text
+            allowFontScaling={false}
+            style={{
+              color: theme.onOnline,
+              fontSize: dot - 3,
+              lineHeight: dot,
+              fontWeight: '700',
+              includeFontPadding: false,
+              fontVariant: ['tabular-nums']
+            }}
+          >
+            {workers > 9 ? '9+' : workers}
+          </Text>
+        </View>
+      ) : working ? (
         // The star keeps the lower corner; a starred bot at work shows its dot on the upper one.
         <View
           style={{

@@ -2,6 +2,7 @@
 // long press (a right click in the web preview) opens its quick menu, and a screen reader gets the
 // menu and the pin as actions of their own, with the bot's state read out in its label.
 import type { PodBot } from '../core/pod-chat-model'
+import { podBotWorkerSpoken } from '../core/pod-workers'
 import type { PodFocusTarget } from './PodOverlay'
 import { podContextMenu } from './pod-context-menu'
 
@@ -17,10 +18,18 @@ export function podBotPress(
   press: PodBotPress,
   origin: PodFocusTarget
 ) {
-  const state = [
-    pinned ? 'ピン留め済み' : 'ピン留めなし',
-    bot.working === null ? '実行状況を取得できません' : bot.working ? '実行中' : '実行していません'
-  ]
+  const workers = podBotWorkerSpoken(bot)
+  const state = [pinned ? 'ピン留め済み' : 'ピン留めなし']
+  if (bot.working === null) {
+    state.push('実行状況を取得できません')
+  } else if (bot.working) {
+    state.push('実行中')
+  } else if (!workers) {
+    state.push('実行していません')
+  }
+  if (workers) {
+    state.push(workers)
+  }
   if (bot.needsYou > 0) {
     state.push(`要確認 ${bot.needsYou} 件`)
   }

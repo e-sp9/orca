@@ -25,7 +25,7 @@ import {
 import type { PodPinnedStore } from '../core/pod-pinned-store'
 import type { PodTalkDrop } from '../core/pod-talk-dnd'
 import type { PodFocusTarget } from './PodOverlay'
-import type { PodBotsRead } from './use-pod-chat-data'
+import type { PodBotsRead } from './use-pod-bots'
 import type { PodOrganizeSheet } from './pod-organize-sheet'
 import {
   podAsyncAvatarStore,

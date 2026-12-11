@@ -22,12 +22,13 @@ import {
   type PodThemeChoice
 } from '../core/pod-bot-profile'
 import type { PodBot, PodGlyph, PodHostLink } from '../core/pod-chat-model'
+import { podProfileWorkers } from '../core/pod-workers'
 import { PodBotGlyph } from './PodBotGlyph'
 import { POD_CHAT_HEADER_ROW } from './PodChatHeader'
 import { PodDemoTag } from './PodDemoTag'
 import { PodFade, type PodFadeStop } from './PodFade'
 import { BackIcon, CopyIcon, DesktopIcon, MoreIcon } from './PodIcons'
-import { ChatIcon, ComposeIcon, PinIcon, PulseIcon, ThemeIcon } from './PodMenuIcons'
+import { ChatIcon, ComposeIcon, PinIcon, PulseIcon, ThemeIcon, WorkerIcon } from './PodMenuIcons'
 import { AvatarIcon, GroupsIcon } from './PodOrganizeIcons'
 import { podLookCaption, type PodAvatarChoice, type PodHostLook } from '../core/pod-shapes'
 import { PodToast, type PodToastAction } from './PodToast'
@@ -124,6 +125,7 @@ function Profile(props: PodBotProfileProps) {
   const headerTop = props.topInset + 8
   const headerBottom = headerTop + ROW
   const status = podBotStatus(bot)
+  const workerRow = podProfileWorkers(bot)
   const lookAction = props.hostLook ? 'テーマカラーを変更' : 'アバターとカラーを変更'
   // Solid behind the status bar and most of the two circles, then clear: the page dims away
   // under them as it scrolls instead of being cut at a line.
@@ -229,6 +231,14 @@ function Profile(props: PodBotProfileProps) {
               value={podBotStatusLabel(status)}
               valueAccent={status.kind === 'needs-you'}
             />
+            {workerRow ? (
+              <PodGroupRow
+                testID="pod-profile-workers"
+                icon={(color) => <WorkerIcon color={color} />}
+                label={workerRow.label}
+                value={workerRow.value}
+              />
+            ) : null}
           </PodGroup>
 
           <PodGroupHeading>Bot を設定</PodGroupHeading>

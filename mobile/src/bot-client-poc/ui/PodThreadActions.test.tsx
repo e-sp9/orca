@@ -125,7 +125,8 @@ describe('the bot list counts only open chats', () => {
     dimensions.width = 390
     await render(createMockPodChat({ streamDelayMs: 0 }), 'release', 'list')
     const label = (id: string) => String(pressable(`pod-bot-row-${id}`)?.props.accessibilityLabel)
-    // Release: Home, two desktop tabs and a run replying; its past runs and ended chat don't count.
+    // Release: Home, two desktop tabs and a chat whose workers are out; its past runs and ended
+    // chat don't count.
     expect(label('release')).toContain('4 チャット')
     // Inbox Triage: Home and one desktop tab, twelve finished runs and a mail chat in the history.
     expect(label('triage')).toContain('2 チャット')
@@ -161,7 +162,7 @@ describe('tidying chats from a long press', () => {
     expect(quickIds()).toEqual([
       'pod-quick-release:home',
       'pod-quick-release:notes',
-      'pod-quick-release:run-5',
+      'pod-quick-release:handoff',
       'pod-quick-release:t2'
     ])
     await press('pod-quick-release:t2')
@@ -202,9 +203,11 @@ describe('tidying chats from a long press', () => {
   it('says why the host refused, and keeps the chat where it was', async () => {
     await render(createMockPodChat({ streamDelayMs: 0 }), 'release')
     await press('pod-quick-all')
-    await press('pod-thread-filter-past')
+    // Its tab closed on the desktop, but its two workers are out: it stays among the open chats.
     expect(pressable('pod-thread-release:handoff')).toBeDefined()
     await press('pod-thread-more-release:handoff')
+    expect(texts()).toContain('実行中のワーカーが 2 件あります')
+    expect(texts()).toContain('ワーカーが終わるまでは削除できない場合があります')
     await press('pod-thread-actions-delete')
     await press('pod-thread-actions-delete-confirm')
     expect(texts()).toContain('このチャットの結果を待っている作業があるため、まだ削除できません')

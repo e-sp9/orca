@@ -6,6 +6,7 @@ import { podRelativeTime } from '../core/pod-bot-list'
 import type { PodThread } from '../core/pod-chat-model'
 import { podThreadPastBadge, type PodThreadShelf } from '../core/pod-thread-shelves'
 import { podThreadIsRun, podThreadTitle, type PodThreadFilter } from '../core/pod-thread-switch'
+import { podThreadWorkerMark, podThreadWorkers } from '../core/pod-workers'
 import { CheckIcon, MoreIcon } from './PodIcons'
 import { ChatIcon, HomeIcon, PulseIcon } from './PodMenuIcons'
 import { podPressOrigin, type PodFocusTarget } from './PodOverlay'
@@ -50,6 +51,15 @@ export function PodThreadRow({
   const time = podRelativeTime(thread.lastActiveAt, now)
   const running = thread.live === 'replying'
   const quiet = shelf !== 'open'
+  // Its workers on a line of their own: what they are doing, under the chat's last words.
+  const workers = podThreadWorkers(thread)
+  const workerMark = podThreadWorkerMark(workers)
+  const workerTone =
+    workers.active > 0
+      ? theme.online
+      : workers.rows.some((row) => row.state === 'needs-you')
+        ? theme.accent
+        : theme.ink3
   return (
     <View style={styles.rowLine}>
       <Pressable
@@ -83,6 +93,15 @@ export function PodThreadRow({
             <Text numberOfLines={1} style={[styles.detail, { color: theme.ink3 }]}>
               {thread.preview}
             </Text>
+          ) : null}
+          {workerMark ? (
+            <View style={styles.workerLine} testID={`pod-thread-workers-${thread.chatId}`}>
+              <View style={[styles.dot, styles.workerDot, { backgroundColor: workerTone }]} />
+              <Text numberOfLines={2} style={[styles.workerText, { color: theme.ink2 }]}>
+                <Text style={styles.workerHead}>{workerMark}</Text>
+                {workers.lead?.title ? ` · ${workers.lead.title}` : ''}
+              </Text>
+            </View>
           ) : null}
           <View style={styles.meta}>
             {current ? (
@@ -161,5 +180,9 @@ const styles = StyleSheet.create({
   small: { fontSize: 11.5 },
   badge: { fontWeight: '600', fontSize: 11.5, borderRadius: 6, paddingHorizontal: 5 },
   mark: { flexDirection: 'row', gap: 3, alignItems: 'center' },
-  dot: { width: 6, height: 6, borderRadius: 3 }
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  workerLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 5, minWidth: 0 },
+  workerText: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17 },
+  workerDot: { marginTop: 5.5 },
+  workerHead: { fontWeight: '600' }
 })

@@ -5,6 +5,7 @@ import { useMemo } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { podRelativeTime } from '../core/pod-bot-list'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
+import { podBotBusy, podBotWorkerLine } from '../core/pod-workers'
 import { PodBotGlyph } from './PodBotGlyph'
 import { usePodTheme, type PodTheme } from './pod-theme'
 
@@ -35,7 +36,8 @@ export function PodStageTileFace(props: {
         glyph={props.glyph}
         size={props.size}
         starred
-        working={bot.working === true}
+        working={podBotBusy(bot)}
+        workers={bot.runningWorkerCount ?? 0}
         ringColor={props.ringColor}
       />
       <View style={styles.label}>
@@ -61,12 +63,14 @@ export function PodBotRowFace(props: {
 }) {
   const { bot, look } = props
   const { styles } = look
+  // Workers out say so in the preview's place: what they do matters more than the last words.
+  const workerLine = podBotWorkerLine(bot)
   return (
     <>
       <PodBotGlyph
         glyph={props.glyph}
         size={props.wide ? 44 : 48}
-        working={bot.working === true}
+        working={podBotBusy(bot)}
         ringColor={props.ringColor}
       />
       <View style={styles.rowBody}>
@@ -79,9 +83,15 @@ export function PodBotRowFace(props: {
           </Text>
         </View>
         <View style={styles.rowLine}>
-          <Text numberOfLines={1} style={styles.rowPreview}>
-            {bot.preview ?? (bot.paused ? '一時停止中' : ' ')}
-          </Text>
+          {workerLine ? (
+            <Text numberOfLines={1} style={styles.rowWorkers} testID={`pod-bot-workers-${bot.id}`}>
+              {workerLine}
+            </Text>
+          ) : (
+            <Text numberOfLines={1} style={styles.rowPreview}>
+              {bot.preview ?? (bot.paused ? '一時停止中' : ' ')}
+            </Text>
+          )}
           {bot.chatCount && bot.chatCount > 1 ? (
             <Text style={styles.rowTime}>{bot.chatCount} チャット</Text>
           ) : null}
@@ -146,6 +156,7 @@ function createStyles(theme: PodTheme) {
     },
     rowName: { flex: 1, fontSize: 16, fontWeight: '500', color: theme.ink, letterSpacing: -0.1 },
     rowTime: { flexShrink: 0, fontSize: 12, color: theme.ink3, fontVariant: ['tabular-nums'] },
-    rowPreview: { flex: 1, fontSize: 14, lineHeight: 20, color: theme.ink3 }
+    rowPreview: { flex: 1, fontSize: 14, lineHeight: 20, color: theme.ink3 },
+    rowWorkers: { flex: 1, fontSize: 14, lineHeight: 20, color: theme.ink2, fontWeight: '500' }
   })
 }

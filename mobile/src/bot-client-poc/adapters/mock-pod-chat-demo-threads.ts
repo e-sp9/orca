@@ -1,5 +1,6 @@
 // The demo host's side chats, shaped as a desktop lists them: a few with their tab open, finished
-// runs and mail chats whose tab closed, an ended chat, and one whose delete the host refuses.
+// runs and mail chats whose tab closed, an ended chat, and one whose delete the host refuses while
+// the two workers it handed the checks to are still at work.
 import type { MockChat } from './mock-pod-chat-demo-data'
 import type { PodTextMessage, PodThreadDeleteRefusal } from '../core/pod-chat-model'
 
@@ -101,40 +102,48 @@ export function demoReleaseThreads(now: number): MockChat[] {
       const run = index + 1
       const minutes = 5 + (5 - run) * 24 * 60
       const chatId = `release:run-${run}`
-      const preview =
-        run === 5 ? 'チェックを実行しています' : `第 ${run} 回のチェックが完了しました`
+      const preview = `第 ${run} 回のチェックが完了しました`
       return {
         thread: {
           chatId,
           itemsChatId: chatId,
           title: `リリース確認 run ${run}`,
           home: false,
-          live: run === 5 ? 'replying' : 'idle',
+          live: 'idle',
           lastActiveAt: at(minutes),
           preview,
           closed: false,
           origin: 'automation',
           tab: false
         },
-        replying: run === 5,
+        replying: false,
         messages: [text(`result-${run}`, preview, minutes)]
       }
     }),
     {
+      // The bot's turn is over and its desktop tab closed, but the two workers it started are still
+      // at work: the chat stays open, and the host refuses its delete until they settle.
       thread: {
         chatId: 'release:handoff',
         itemsChatId: 'release:handoff',
         title: 'ワーカーへの引き継ぎ確認',
         home: false,
         live: 'idle',
-        lastActiveAt: at(60 * 30),
+        lastActiveAt: at(18),
         preview: '検証ワーカーの完了を待っています',
         closed: false,
         origin: 'side',
         tab: false
       },
       replying: false,
-      messages: [text('handoff-1', '検証ワーカーの完了を待っています', 60 * 30)]
+      messages: [
+        text(
+          'handoff-1',
+          'E2E テストと変更履歴の下書きを、それぞれワーカーに任せました。終わりしだいここで報告します。',
+          18
+        ),
+        text('handoff-2', '検証ワーカーの完了を待っています', 18)
+      ]
     },
     {
       thread: {

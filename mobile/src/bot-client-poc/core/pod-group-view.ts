@@ -4,6 +4,7 @@
 import { podListedBots, podNeedsYouTotal, type PodListFilter } from './pod-bot-list'
 import { POD_GROUP_OTHER, POD_GROUP_OTHER_NAME, type PodBotGroups } from './pod-bot-groups'
 import type { PodBot } from './pod-chat-model'
+import { podBotBusy } from './pod-workers'
 
 /** What a pill or a folded section says about the bots inside it. */
 export type PodGroupMark = 'needs-you' | 'working' | null
@@ -33,11 +34,13 @@ export type PodTalkListView = {
   emptyGroup: boolean
 }
 
-function markOf(bots: readonly Pick<PodBot, 'needsYou' | 'working'>[]): PodGroupMark {
+function markOf(
+  bots: readonly Pick<PodBot, 'needsYou' | 'working' | 'runningWorkerCount'>[]
+): PodGroupMark {
   if (bots.some((bot) => bot.needsYou > 0)) {
     return 'needs-you'
   }
-  return bots.some((bot) => bot.working === true) ? 'working' : null
+  return bots.some(podBotBusy) ? 'working' : null
 }
 
 /** One pill per group, in the person's order, counting pinned bots too. */

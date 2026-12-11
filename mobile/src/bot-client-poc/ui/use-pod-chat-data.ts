@@ -2,13 +2,11 @@
 // the screen moved on, so a slow host never paints a stale bot or chat. A newer read, a new scope
 // or leaving the screen aborts the older read's repeats; each read starts again when the host link
 // comes back (reconnected, or switched between Direct and Relay).
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { recomputeOn } from '../../hooks/recompute-on'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodBot, PodHostLink, PodItemAskMessage, PodTranscript } from '../core/pod-chat-model'
+import type { PodHostLink, PodItemAskMessage, PodTranscript } from '../core/pod-chat-model'
 import { nextPodSequence, type PodHostCardRead } from '../core/pod-answer-state'
-import { podLinkRenewed, podReadFailure, type PodReadFailure } from '../core/pod-read-recovery'
-
+import { podLinkRenewed } from '../core/pod-read-recovery'
 import {
   beginPodRead,
   deferPodReload,
@@ -43,133 +41,6 @@ export function usePodLinkRenewal(facade: PodChatFacade, onRenew: () => void): v
       }
     })
   }, [facade])
-}
-
-export type PodBotsRead = {
-  bots: PodBot[]
-  loaded: boolean
-  /** A read is out: the first, one after a reconnect, or a retry. */
-  loading: boolean
-  /** A pull to refresh is out. */
-  pictureRetry: number
-  refreshing: boolean
-  /** The newest read failed after its repeats; `bots` stay the last ones read. */
-  error: PodReadFailure | null
-  /** Reads again quietly after an answer or a conversation update. */
-  reload: () => void
-  forgetThread: (botId: string, itemsChatId: string) => void
-  /** The 再試行 button: clears the failure and reads again. */
-  retry: () => void
-  /** Pull to refresh: a retry that shows the pull's spinner. */
-  refresh: () => void
-}
-
-type PodBotsState = Omit<PodBotsRead, 'reload' | 'retry' | 'refresh' | 'forgetThread'> & {
-  facade: PodChatFacade
-}
-
-function initialBots(facade: PodChatFacade): PodBotsState {
-  return {
-    facade,
-    pictureRetry: 0,
-    bots: [],
-    loaded: false,
-    loading: true,
-    refreshing: false,
-    error: null
-  }
-}
-
-function withoutDeletedChats(bots: PodBot[], goneByBot: ReadonlyMap<string, ReadonlySet<string>>) {
-  return bots.map((bot) => {
-    const gone = goneByBot.get(bot.id)
-    if (!gone || !bot.chatIds) {
-      return bot
-    }
-    const open = bot.chatIds.open.filter((id) => !gone.has(id))
-    const past = bot.chatIds.past.filter((id) => !gone.has(id))
-    return { ...bot, chatIds: { open, past }, chatCount: open.length }
-  })
-}
-
-export function usePodBots(facade: PodChatFacade): PodBotsRead {
-  const [stored, setState] = useState(() => initialBots(facade))
-  const state = stored.facade === facade ? stored : initialBots(facade)
-  const target = usePodReadTarget(facade, null)
-  const goneByBot = useMemo(
-    () => recomputeOn([target], () => new Map<string, Set<string>>()),
-    [target]
-  )
-  const readBots = useCallback(
-    function read(how: 'quiet' | 'retry' | 'pull' | 'renew' | 'invalidate') {
-      if (!target.active || (how === 'quiet' && deferPodReload(target))) {
-        return
-      }
-      const { mine, signal } = beginPodRead(target)
-      setState((stored) => {
-        const previous = stored.facade === facade ? stored : initialBots(facade)
-        return {
-          ...previous,
-          loading: true,
-          refreshing: how === 'pull' || (how === 'renew' && previous.refreshing),
-          error:
-            how === 'quiet' || (how === 'renew' && previous.bots.length > 0) ? previous.error : null
-        }
-      })
-      void facade
-        .listBots(signal)
-        .then(
-          (bots) => {
-            if (target.request === mine) {
-              setState((previous) => ({
-                facade,
-                pictureRetry:
-                  previous.pictureRetry + (how === 'quiet' || how === 'invalidate' ? 0 : 1),
-                bots: withoutDeletedChats(bots, goneByBot),
-                loaded: true,
-                loading: false,
-                refreshing: false,
-                error: null
-              }))
-            }
-          },
-          (error: unknown) => {
-            if (target.request === mine) {
-              setState((previous) => ({
-                ...previous,
-                loading: false,
-                refreshing: false,
-                error: podReadFailure(error)
-              }))
-            }
-          }
-        )
-        .then(() => {
-          if (finishPodRead(target, mine)) {
-            read('quiet')
-          }
-        })
-    },
-    [facade, target, goneByBot]
-  )
-  const reload = useCallback(() => readBots('quiet'), [readBots])
-  const retry = useCallback(() => readBots('retry'), [readBots])
-  const refresh = useCallback(() => readBots('pull'), [readBots])
-  const renew = useCallback(() => readBots('renew'), [readBots])
-  useEffect(() => {
-    reload()
-  }, [reload])
-  usePodLinkRenewal(facade, renew)
-  const forgetThread = (botId: string, itemsChatId: string) => {
-    if (!target.active) {
-      return
-    }
-    const gone = new Set(goneByBot.get(botId)).add(itemsChatId)
-    goneByBot.set(botId, gone)
-    setState((previous) => ({ ...previous, bots: withoutDeletedChats(previous.bots, goneByBot) }))
-    readBots('invalidate')
-  }
-  return { ...state, reload, retry, refresh, forgetThread }
 }
 
 export function usePodTranscript(

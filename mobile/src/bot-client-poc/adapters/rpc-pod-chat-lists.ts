@@ -3,16 +3,26 @@
 // come here. A list that still fails rejects with a PodReadError worded for the list's failure card.
 import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
 import { botItemStaleDays } from '../../../../src/shared/bots/bot-item-groups'
-import { orderBotChats, type BotChatTreeChat } from '../../../../src/shared/bots/bot-chat-tree'
+import {
+  orderBotChats,
+  type BotChatTreeChat,
+  type BotChatTreeWorker
+} from '../../../../src/shared/bots/bot-chat-tree'
 import { isBotGroupMemberSession } from '../../../../src/shared/bots/bot-group'
 import { botAvatarRead, botsListRead, type PhoneBot } from '../../bots/host-bots-operations'
 import { botChatTreeRead } from '../../bots/use-phone-bot-chat-tree'
 import { readHostMethodReply } from '../../host-screen/sidebar-feed/host-sidebar-feed-operations'
 import { isLogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
-import type { PodBot, PodMessage, PodThread } from '../core/pod-chat-model'
+import { podBotWithThreads } from '../core/pod-bot-activity'
+import type {
+  PodBot,
+  PodMessage,
+  PodThread,
+  PodThreadWorker,
+  PodWorkerState
+} from '../core/pod-chat-model'
 import { POD_SWITCH_INTERRUPTED, PodReadError, podRetryRead } from '../core/pod-read-recovery'
-import { podBotChatIds } from '../core/pod-thread-shelves'
 import type { PodTranscriptState } from '../core/pod-transcript'
 import { podShownPreview } from '../core/pod-transcript-noise'
 
@@ -91,6 +101,64 @@ function wireString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
+const WORKER_STATES: readonly PodWorkerState[] = [
+  'running',
+  'needs-you',
+  'asking-bot',
+  'unreachable',
+  'done',
+  'failed'
+]
+const WORKER_NOTES: readonly NonNullable<PodThreadWorker['note']>[] = [
+  'handed-over',
+  'from-closed-chat',
+  'automation-terminal'
+]
+
+function workerState(value: unknown): PodWorkerState | null {
+  return WORKER_STATES.find((state) => state === value) ?? null
+}
+
+/** One row of a chat's unsettled workers, read field by field: the schema passes fields it doesn't
+ *  check through untyped, and a row missing what the screens need is left out (still counted). */
+export function podWorkerFromWire(worker: BotChatTreeWorker): PodThreadWorker | null {
+  const key = wireString(worker.key)
+  const state = workerState(worker.state)
+  const { startedAt } = worker
+  if (!key || !state || !Number.isFinite(startedAt)) {
+    return null
+  }
+  const agent = wireString(worker.agent)
+  const dispatchId = wireString(worker.dispatchId)
+  const note = WORKER_NOTES.find((each) => each === worker.note)
+  return {
+    key,
+    title: wireString(worker.title)?.trim() ?? '',
+    state,
+    startedAt,
+    ...(agent ? { agent } : {}),
+    ...(dispatchId ? { dispatchId } : {}),
+    ...(worker.idle === true ? { idle: true as const } : {}),
+    ...(worker.waitsOnBackground === true ? { waitsOnBackground: true as const } : {}),
+    ...(note ? { note } : {})
+  }
+}
+
+/** A chat's unsettled workers and their total; nothing when it has none. A total above the rows
+ *  read keeps the rows the host paged out, or that could not be read, counted. */
+export function podThreadWorkersFromChat(
+  chat: Pick<BotChatTreeChat, 'running' | 'runningTotal'>
+): Pick<PodThread, 'running' | 'runningTotal'> {
+  const rows = Array.isArray(chat.running) ? chat.running : []
+  const running = rows.flatMap((row) => {
+    const worker = podWorkerFromWire(row)
+    return worker ? [worker] : []
+  })
+  const total = Number.isFinite(chat.runningTotal) ? Math.max(0, Math.floor(chat.runningTotal)) : 0
+  const runningTotal = Math.max(total, rows.length, running.length)
+  return runningTotal > 0 ? { running, runningTotal } : {}
+}
+
 export function podThreadFromChat(chat: BotChatTreeChat, seenPreview?: SeenPodPreview): PodThread {
   const liveSessionId = wireString(chat.liveSessionId)
   const homeOf = wireString(chat.homeOf)
@@ -114,7 +182,8 @@ export function podThreadFromChat(chat: BotChatTreeChat, seenPreview?: SeenPodPr
     ...(chat.closedAt === undefined ? {} : { closedAt: chat.closedAt }),
     ...(chat.run ? { run: { automationId: chat.run.automationId, runId: chat.run.runId } } : {}),
     ...(homeOf ? { homeOf } : {}),
-    ...(isBotGroupMemberSession(chat.chatId) ? { groupRoom: true as const } : {})
+    ...(isBotGroupMemberSession(chat.chatId) ? { groupRoom: true as const } : {}),
+    ...podThreadWorkersFromChat(chat)
   }
 }
 
@@ -180,23 +249,11 @@ export function createRpcPodChatLists(
           if (!threads || signal?.aborted) {
             return
           }
-          const home =
+          bots[start + offset] = podBotWithThreads(
+            bot,
+            threads,
             start + offset < RPC_POD_CHAT_PREVIEW_READS
-              ? (threads.find((thread) => thread.home) ?? threads[0])
-              : undefined
-          const chatIds = podBotChatIds(threads)
-          bots[start + offset] = {
-            ...bot,
-            chatIds,
-            chatCount: chatIds.open.length,
-            working: threads.some((thread) => thread.live === 'replying'),
-            preview: home?.preview ?? bot.preview,
-            lastActiveAt:
-              threads.reduce(
-                (last, thread) => Math.max(last, thread.lastActiveAt),
-                bot.lastActiveAt ?? 0
-              ) || null
-          }
+          )
         })
       )
     }

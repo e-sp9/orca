@@ -38,6 +38,7 @@ import {
   type SeenPodPreview
 } from './rpc-pod-chat-lists'
 import { createRpcPodChatSessions, podThreadDeletion } from './rpc-pod-chat-sessions'
+import { subscribeRpcPodBotChanges } from './rpc-pod-bot-changes'
 import {
   emptyPodTranscriptState,
   isPodTranscriptSnapshot,
@@ -125,6 +126,7 @@ export function createRpcPodChat(deps: {
     listBots: lists.listBots,
     readBotAvatar: lists.readBotAvatar,
     listThreads: lists.listThreads,
+    subscribeBotChanges: (listener) => subscribeRpcPodBotChanges(client, listener),
     async startThread(botId) {
       const started = botSessionStart.interpret(await botSessionStart.request(client, { botId }))
       return started.sessionId

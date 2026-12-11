@@ -15,6 +15,7 @@ import {
   podThreadTitle,
   type PodThreadCounts
 } from '../core/pod-thread-switch'
+import { podThreadWorkers } from '../core/pod-workers'
 import { ChatIcon, HomeIcon } from './PodMenuIcons'
 import { podPressOrigin, type PodFocusTarget } from './PodOverlay'
 import { podContextMenu } from './pod-context-menu'
@@ -76,7 +77,15 @@ export function PodQuickThreads(props: PodQuickThreadsProps) {
             const selected = thread.chatId === current
             const needs = podThreadNeeds(thread, counts)
             const label = podThreadTitle(thread)
-            const status = needs ? `要確認 ${needs} 件` : thread.live === 'replying' ? '実行中' : ''
+            // Workers at work light the tab as a reply does; two or more add their count.
+            const workers = podThreadWorkers(thread).active
+            const status = [
+              needs ? `要確認 ${needs} 件` : null,
+              thread.live === 'replying' ? '実行中' : null,
+              workers > 0 ? `ワーカー ${workers} 件実行中` : null
+            ]
+              .filter(Boolean)
+              .join('、')
             const actions = (origin: PodFocusTarget) => props.onActions(thread, origin)
             return (
               <Pressable
@@ -105,6 +114,23 @@ export function PodQuickThreads(props: PodQuickThreadsProps) {
                     { backgroundColor: selected ? theme.pillButton : theme.surfaceSoft }
                   ]}
                 >
+                  {/* The mark leads, so a long title cut by the bar's edge never hides it. */}
+                  {status ? (
+                    <View
+                      testID={workers > 0 ? `pod-quick-workers-${thread.chatId}` : undefined}
+                      style={[styles.dot, { backgroundColor: needs ? theme.accent : theme.online }]}
+                    />
+                  ) : null}
+                  {workers > 1 && !needs ? (
+                    <Text
+                      style={[
+                        styles.count,
+                        { color: selected ? theme.pillButtonText : theme.ink2 }
+                      ]}
+                    >
+                      {workers}
+                    </Text>
+                  ) : null}
                   {thread.home && props.compact ? (
                     <HomeIcon size={16} color={selected ? theme.pillButtonText : theme.ink2} />
                   ) : (
@@ -118,11 +144,6 @@ export function PodQuickThreads(props: PodQuickThreadsProps) {
                       {podQuickTitle(thread)}
                     </Text>
                   )}
-                  {status ? (
-                    <View
-                      style={[styles.dot, { backgroundColor: needs ? theme.accent : theme.online }]}
-                    />
-                  ) : null}
                 </View>
               </Pressable>
             )
@@ -203,6 +224,13 @@ const styles = StyleSheet.create({
   },
   label: { fontSize: 12, fontWeight: '600', maxWidth: 140, flexShrink: 1 },
   dot: { width: 7, height: 7, borderRadius: 4, flexShrink: 0 },
+  count: {
+    fontSize: 11,
+    fontWeight: '700',
+    marginLeft: -1,
+    marginRight: 1,
+    fontVariant: ['tabular-nums']
+  },
   add: {
     width: POD_MIN_TAP_TARGET,
     height: POD_QUICK_HEIGHT,
