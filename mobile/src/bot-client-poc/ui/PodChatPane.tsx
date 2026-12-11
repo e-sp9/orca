@@ -35,8 +35,7 @@ import {
 } from '../core/pod-waiting-jump'
 import { PodBotGlyph } from './PodBotGlyph'
 import { POD_CHAT_HEADER_ROW, PodChatHeader } from './PodChatHeader'
-import { PodQuickThreads, POD_QUICK_HEIGHT } from './PodQuickThreads'
-import type { PodThreadCounts } from '../core/pod-thread-switch'
+import { PodQuickThreads, POD_QUICK_HEIGHT, type PodQuickThreadsProps } from './PodQuickThreads'
 import { PodChatMenu } from './PodChatMenu'
 import { POD_CHAT_SEARCH_ROW, PodChatSearchBar } from './PodChatSearchBar'
 import { PodFade, podFadeStops } from './PodFade'
@@ -69,10 +68,12 @@ export type PodChatPaneProps = {
   sidebar: { open: boolean; onToggle: () => void } | null
   /** What waits on the person outside this chat; the lead pill carries the count. */
   needsElsewhere: number
-  threads: readonly PodThread[]
+  /** Its open chats (the open ones once read; the list's count until then): over one, or with
+   *  another chat shown, the quick bar shows. */
   chatCount: number
-  counts: PodThreadCounts
-  onPickThread: (thread: PodThread) => void
+  /** The quick bar's open chats and counts, and what a tap or a long press on a tab does (a long
+   *  press opens the chat's tidy-up sheet, the … menu's too). */
+  quick: Pick<PodQuickThreadsProps, 'threads' | 'pastCount' | 'counts' | 'onPick' | 'onActions'>
   now: number
   topInset: number
   bottomInset: number
@@ -185,6 +186,8 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   usePodDismiss(search.open ? closeSearch : null, POD_LAYER.search)
   // What the header (and the search row under it) covers: the solid part of the top fade.
   const quickShown = props.chatCount > 1 || props.thread?.home === false
+  // Home is never closed or deleted, so the menu offers it only for another chat.
+  const organizable = props.thread && !props.thread.home ? props.thread : null
   const quickBottom = headerBottom + (quickShown ? POD_QUICK_HEIGHT : 0)
   const chromeBottom = quickBottom + (search.open ? SEARCH_BAND : 0)
   // Content under the header and its fade can't be read: a card counts as seen below this line.
@@ -343,11 +346,8 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           <PodQuickThreads
             compact={compact}
             top={headerBottom}
-            threads={props.threads}
-            chatCount={props.chatCount}
-            current={props.thread?.chatId ?? null}
-            counts={props.counts}
-            onPick={props.onPickThread}
+            {...props.quick}
+            current={props.thread}
             onAll={(event) => props.onOpenThreads(podPressOrigin(event))}
             onNew={props.onNewThread}
             creating={props.creatingThread}
@@ -429,6 +429,11 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
             props.onSearchOpen(true)
           }}
           onOpenThreads={() => props.onOpenThreads(props.menu?.origin ?? null)}
+          onThreadActions={
+            organizable
+              ? () => props.quick.onActions(organizable, props.menu?.origin ?? null)
+              : undefined
+          }
           pinned={props.pinned}
           onTogglePin={props.onTogglePin}
           onOpenGroup={() => props.onOpenGroup(props.menu?.origin ?? null)}

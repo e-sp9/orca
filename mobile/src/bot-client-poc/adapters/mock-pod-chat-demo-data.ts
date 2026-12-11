@@ -1,6 +1,6 @@
 // The demo host's bots and chats. Generic on purpose: no real people, projects or products.
 import type { PodBot, PodMessage, PodThread } from '../core/pod-chat-model'
-import { demoReleaseThreads } from './mock-pod-chat-demo-threads'
+import { demoPastRuns, demoReleaseThreads } from './mock-pod-chat-demo-threads'
 
 export type MockChat = { thread: PodThread; messages: PodMessage[]; replying: boolean }
 export type MockBot = { bot: PodBot; chats: MockChat[] }
@@ -23,7 +23,8 @@ export function demoBots(now: number): MockBot[] {
     live: 'idle',
     lastActiveAt: at(minutesAgo),
     preview,
-    closed: false
+    closed: false,
+    origin: 'home'
   })
   const bot = (
     id: string,
@@ -131,7 +132,9 @@ export function demoBots(now: number): MockBot[] {
             live: 'idle',
             lastActiveAt: at(60 * 20),
             preview: '影響のあるパッケージは 3 件でした',
-            closed: false
+            closed: false,
+            origin: 'side',
+            tab: true
           },
           replying: false,
           messages: [
@@ -237,7 +240,9 @@ export function demoBots(now: number): MockBot[] {
               at: at(60 * 9)
             }
           ]
-        }
+        },
+        // Only history besides Home: the list shows no chat count for this bot.
+        ...demoPastRuns('research', '競合リサーチ', 3, now, 60 * 24)
       ]
     },
     {

@@ -135,10 +135,9 @@ describe('createMockPodChat', () => {
     expect((await pod.listBots()).find((bot) => bot.id === 'triage')?.preview).toBe(
       '完了しました。'
     )
-    expect((await pod.listThreads('triage')).map((thread) => thread.preview)).toEqual([
-      '完了しました。',
-      null
-    ])
+    const triage = await pod.listThreads('triage')
+    expect(triage.find((thread) => thread.home)?.preview).toBe('完了しました。')
+    expect(triage.find((thread) => thread.chatId === 'triage:mail')?.preview).toBeNull()
   })
 
   it('keeps an uploaded picture under the type its bytes are', async () => {

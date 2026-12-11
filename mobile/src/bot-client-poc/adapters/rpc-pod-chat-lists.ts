@@ -3,6 +3,7 @@
 // come here. A list that still fails rejects with a PodReadError worded for the list's failure card.
 import { botItemStaleDays } from '../../../../src/shared/bots/bot-item-groups'
 import { orderBotChats, type BotChatTreeChat } from '../../../../src/shared/bots/bot-chat-tree'
+import { isBotGroupMemberSession } from '../../../../src/shared/bots/bot-group'
 import { botAvatarRead, botsListRead, type PhoneBot } from '../../bots/host-bots-operations'
 import { botChatTreeRead } from '../../bots/use-phone-bot-chat-tree'
 import { readHostMethodReply } from '../../host-screen/sidebar-feed/host-sidebar-feed-operations'
@@ -10,6 +11,7 @@ import { isLogicalClientCutoverError } from '../../transport/connection/logical-
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { PodBot, PodThread } from '../core/pod-chat-model'
 import { POD_SWITCH_INTERRUPTED, PodReadError, podRetryRead } from '../core/pod-read-recovery'
+import { podBotChatIds } from '../core/pod-thread-shelves'
 import { podShownPreview } from '../core/pod-transcript-noise'
 
 /** Bots whose Home Chat is read for the list's preview line; the rest list without one. */
@@ -39,12 +41,20 @@ export function podBotFromListing(
 
 export type SeenPodPreview = { text: string | null; lastActiveAt: number }
 
+/** A field the schema passes through untyped (`liveSessionId`, `homeOf`): kept only as a string. */
+function wireString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined
+}
+
 export function podThreadFromChat(chat: BotChatTreeChat, seenPreview?: SeenPodPreview): PodThread {
+  const liveSessionId = wireString(chat.liveSessionId)
+  const homeOf = wireString(chat.homeOf)
   return {
-    chatId: chat.liveSessionId ?? chat.chatId,
+    chatId: liveSessionId ?? chat.chatId,
     itemsChatId: chat.chatId,
     title: chat.title,
-    home: chat.origin === 'home',
+    // An ended Home (one a reset replaced) is history like any ended chat.
+    home: chat.origin === 'home' && !chat.closed,
     live: chat.live,
     lastActiveAt: chat.lastActiveAt,
     // The host's line is the chat's last words as its agent read them: never Orca's own or the
@@ -53,7 +63,13 @@ export function podThreadFromChat(chat: BotChatTreeChat, seenPreview?: SeenPodPr
       seenPreview && seenPreview.lastActiveAt >= chat.lastActiveAt
         ? seenPreview.text
         : podShownPreview(chat.preview),
-    closed: chat.closed
+    closed: chat.closed,
+    origin: chat.origin,
+    ...(chat.tab === undefined ? {} : { tab: chat.tab }),
+    ...(chat.closedAt === undefined ? {} : { closedAt: chat.closedAt }),
+    ...(chat.run ? { run: { automationId: chat.run.automationId, runId: chat.run.runId } } : {}),
+    ...(homeOf ? { homeOf } : {}),
+    ...(isBotGroupMemberSession(chat.chatId) ? { groupRoom: true as const } : {})
   }
 }
 
@@ -123,9 +139,11 @@ export function createRpcPodChatLists(
             start + offset < RPC_POD_CHAT_PREVIEW_READS
               ? (threads.find((thread) => thread.home) ?? threads[0])
               : undefined
+          const chatIds = podBotChatIds(threads)
           bots[start + offset] = {
             ...bot,
-            chatCount: threads.length,
+            chatIds,
+            chatCount: chatIds.open.length,
             working: threads.some((thread) => thread.live === 'replying'),
             preview: home?.preview ?? bot.preview,
             lastActiveAt:

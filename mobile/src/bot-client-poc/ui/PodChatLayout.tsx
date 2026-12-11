@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { PodOverlayBackground } from './PodOverlay'
-import { PodToast } from './PodToast'
+import { PodToast, type PodToastAction } from './PodToast'
 import { POD_LIST_PANE_WIDTH, usePodTheme } from './pod-theme'
 
 export function PodChatLayout({
@@ -14,6 +14,7 @@ export function PodChatLayout({
   chat,
   sheet,
   toast,
+  toastAction = null,
   onCloseMenu
 }: {
   wide: boolean
@@ -25,6 +26,7 @@ export function PodChatLayout({
   chat: ReactNode
   sheet: ReactNode
   toast: string | null
+  toastAction?: PodToastAction | null
   onCloseMenu: (() => void) | null
 }) {
   const theme = usePodTheme()
@@ -66,10 +68,10 @@ export function PodChatLayout({
         ) : (
           chat
         )}
-
-        {toast ? <PodToast message={toast} bottom={96 + bottomInset} /> : null}
       </PodOverlayBackground>
       {sheet}
+      {/* Over the sheets: an undo stays in reach from the chat sheet a sweep was made in. */}
+      {toast ? <PodToast message={toast} action={toastAction} bottom={96 + bottomInset} /> : null}
     </View>
   )
 }

@@ -10,6 +10,8 @@ import type {
   PodPromptMessage,
   PodPromptPick,
   PodThread,
+  PodThreadDeleteOutcome,
+  PodThreadDeletion,
   PodTranscript,
   PodVisualRead,
   PodWriteOutcome
@@ -28,6 +30,13 @@ export interface PodChatFacade {
   listThreads(botId: string, signal?: AbortSignal): Promise<PodThread[]>
   /** A new chat with the bot; resolves to its chat id. */
   startThread(botId: string): Promise<string>
+  /** Whether `deleteThread` can reach the host now; absent where the host never deletes. */
+  threadDeletion?(): PodThreadDeletion
+  /** Deletes a chat on the host for good (its record, journal and tabs), by its stable chat id.
+   *  Rejects when the request itself failed (offline, timed out): the chat may still be there. */
+  deleteThread?(itemsChatId: string): Promise<PodThreadDeleteOutcome>
+  /** Closes the chat's desktop tab; its conversation stays and keeps working in the background. */
+  closeThreadTab?(chatId: string): Promise<void>
   /** Streams one chat: a snapshot first, then each change. Returns the unsubscribe. */
   openTranscript(
     chatId: string,

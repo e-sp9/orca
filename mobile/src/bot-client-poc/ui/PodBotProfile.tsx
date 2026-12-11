@@ -30,7 +30,7 @@ import { BackIcon, CopyIcon, DesktopIcon, MoreIcon } from './PodIcons'
 import { ChatIcon, ComposeIcon, PinIcon, PulseIcon, ThemeIcon } from './PodMenuIcons'
 import { AvatarIcon, GroupsIcon } from './PodOrganizeIcons'
 import { podLookCaption, type PodAvatarChoice, type PodHostLook } from '../core/pod-shapes'
-import { PodToast } from './PodToast'
+import { PodToast, type PodToastAction } from './PodToast'
 import {
   PodOverlayBackground,
   podPressOrigin,
@@ -84,6 +84,7 @@ export type PodBotProfileProps = {
   onCloseMenu: () => void
   creatingThread: boolean
   toast: string | null
+  toastAction?: PodToastAction | null
   onBack: () => void
   onOpenThreads: (event: GestureResponderEvent) => void
   onOpenHost: (event: GestureResponderEvent) => void
@@ -209,7 +210,7 @@ function Profile(props: PodBotProfileProps) {
               testID="pod-profile-threads"
               icon={(color) => <ChatIcon color={color} />}
               label="チャット履歴"
-              value={props.chatCount === null ? null : `${props.chatCount} 件`}
+              value={props.chatCount === null ? null : `開いている ${props.chatCount} 件`}
               chevron
               onPress={props.onOpenThreads}
             />
@@ -313,7 +314,12 @@ function Profile(props: PodBotProfileProps) {
             </Pressable>
           </View>
         </View>
-        <PodToast message={props.toast} bottom={props.bottomInset} docked />
+        <PodToast
+          message={props.toast}
+          action={props.toastAction ?? null}
+          bottom={props.bottomInset}
+          docked
+        />
       </PodOverlayBackground>
       {props.menu ? (
         <PodPopover

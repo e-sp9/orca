@@ -16,6 +16,8 @@ import {
   type PodThreadCounts
 } from '../core/pod-thread-switch'
 import { ChatIcon, HomeIcon } from './PodMenuIcons'
+import { podPressOrigin, type PodFocusTarget } from './PodOverlay'
+import { podContextMenu } from './pod-context-menu'
 import { PodFade, podFadeStops } from './PodFade'
 import { ChevronDownIcon, PlusIcon } from './PodIcons'
 import { usePodTheme, POD_MIN_TAP_TARGET } from './pod-theme'
@@ -27,24 +29,32 @@ const EDGE_INSET = (POD_QUICK_HEIGHT - PILL_HEIGHT) / 2
 const EDGE_STOPS = podFadeStops(0, EDGE_FADE)
 const SCROLL_THRESHOLD = 2
 
-export function PodQuickThreads(props: {
+export type PodQuickThreadsProps = {
   compact: boolean
   top: number
+  /** The chats open now (podThreadShelves' `open`). */
   threads: readonly PodThread[]
-  chatCount: number
-  current: string | null
+  /** How many chats wait in the history (past, not hidden), for the history button's label. */
+  pastCount: number
+  /** The chat shown, which keeps its tab even when it was opened from the history. */
+  current: PodThread | null
   counts: PodThreadCounts
   creating: boolean
   onPick: (thread: PodThread) => void
+  /** A long press (a right click on the web) on a tab: its tidy-up sheet. */
+  onActions: (thread: PodThread, origin: PodFocusTarget) => void
   onAll: (event: GestureResponderEvent) => void
   onNew: () => void
-}) {
+}
+
+export function PodQuickThreads(props: PodQuickThreadsProps) {
   const theme = usePodTheme()
   const [viewportWidth, setViewportWidth] = useState(0)
   const [contentWidth, setContentWidth] = useState(0)
   const [offsetX, setOffsetX] = useState(0)
   const maxOffset = contentWidth - viewportWidth
-  const { threads, current, counts } = props
+  const { threads, counts } = props
+  const current = props.current?.chatId ?? null
   const waiting = threads.some(
     (thread) => thread.chatId !== current && podThreadNeeds(thread, counts) > 0
   )
@@ -62,11 +72,12 @@ export function PodQuickThreads(props: {
           onScroll={({ nativeEvent }) => setOffsetX(nativeEvent.contentOffset.x)}
           scrollEventThrottle={16}
         >
-          {podQuickThreads(threads, current, counts).map((thread) => {
+          {podQuickThreads(threads, props.current, counts).map((thread) => {
             const selected = thread.chatId === current
             const needs = podThreadNeeds(thread, counts)
             const label = podThreadTitle(thread)
             const status = needs ? `要確認 ${needs} 件` : thread.live === 'replying' ? '実行中' : ''
+            const actions = (origin: PodFocusTarget) => props.onActions(thread, origin)
             return (
               <Pressable
                 key={thread.chatId}
@@ -75,7 +86,17 @@ export function PodQuickThreads(props: {
                 aria-selected={selected}
                 accessibilityState={{ selected }}
                 accessibilityLabel={[label, status].filter(Boolean).join('、')}
+                accessibilityHint="長押しでチャットを整理できます"
+                accessibilityActions={[{ name: 'longpress', label: 'チャットを整理' }]}
+                onAccessibilityAction={(event) => {
+                  if (event.nativeEvent.actionName === 'longpress') {
+                    actions(null)
+                  }
+                }}
                 onPress={() => props.onPick(thread)}
+                delayLongPress={380}
+                onLongPress={(event) => actions(podPressOrigin(event))}
+                {...podContextMenu(actions)}
                 style={styles.target}
               >
                 <View
@@ -129,7 +150,7 @@ export function PodQuickThreads(props: {
       <Pressable
         testID="pod-quick-all"
         accessibilityRole="button"
-        accessibilityLabel={`すべてのチャット（${props.chatCount} 件）${waiting ? '、別のチャットに要確認あり' : ''}`}
+        accessibilityLabel={`チャット履歴（開いているチャット ${threads.length} 件、過去の履歴 ${props.pastCount} 件）${waiting ? '、別のチャットに要確認あり' : ''}`}
         onPress={props.onAll}
         style={styles.target}
       >
@@ -141,9 +162,7 @@ export function PodQuickThreads(props: {
         >
           {waiting ? <View style={[styles.dot, { backgroundColor: theme.accent }]} /> : null}
           {props.compact ? <ChatIcon size={15} color={theme.ink2} /> : null}
-          <Text style={[styles.label, { color: theme.ink }]}>
-            {props.compact ? props.chatCount : `すべて (${props.chatCount})`}
-          </Text>
+          <Text style={[styles.label, { color: theme.ink }]}>履歴</Text>
           <ChevronDownIcon size={12} color={theme.ink2} />
         </View>
       </Pressable>

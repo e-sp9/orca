@@ -17,6 +17,7 @@ import {
   podThemeChoice,
   type PodThemeChoice
 } from '../core/pod-bot-profile'
+import type { PodThreadMarks, PodThreadShelf } from '../core/pod-thread-shelves'
 import { PodThreadHistory, type PodThreadHistoryData } from './PodThreadHistory'
 import { PodImageFrame } from './PodHostImage'
 import type { PodFocusTarget } from './PodOverlay'
@@ -59,8 +60,13 @@ export function PodChatSheets(props: {
   creatingThread: boolean
   onClose: () => void
   sharedThreads?: PodThreadHistoryData
-  onPickThread: (thread: PodThread) => void
+  /** This phone's hidden and kept chats of the sheet's bot. */
+  marks: PodThreadMarks
+  gone: ReadonlySet<string>
+  onPickThread: (thread: PodThread, shelf: PodThreadShelf) => void
   onNewThread: () => void
+  onThreadActions: (thread: PodThread, shelf: PodThreadShelf, origin: PodFocusTarget) => void
+  onHideMany: (threads: readonly PodThread[]) => void
   onTheme: (choice: PodThemeChoice) => void
   onRefresh: () => void
   onRepair: () => void

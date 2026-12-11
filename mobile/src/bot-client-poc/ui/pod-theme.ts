@@ -52,6 +52,10 @@ export type PodTheme = {
   statusAccent: string
   accentSoft: string
   onAccent: string
+  /** A step that can't be undone (delete a chat): its words, and the fill of its confirm button
+   *  with `onDanger` on it. */
+  danger: string
+  onDanger: string
   online: string
   badgeBg: string
   badgeText: string
@@ -118,6 +122,8 @@ export const POD_LIGHT: PodTheme = {
   statusAccent: '#A23E00',
   accentSoft: '#FDEFE5',
   onAccent: '#FFFFFF',
+  danger: '#C62828',
+  onDanger: '#FFFFFF',
   online: '#16A34A',
   badgeBg: '#F2F2F2',
   badgeText: '#3C3C3C',
@@ -180,6 +186,8 @@ export const POD_DARK: PodTheme = {
   statusAccent: '#FF8A3D',
   accentSoft: '#3B2414',
   onAccent: '#140A03',
+  danger: '#FF6B61',
+  onDanger: '#1A0503',
   online: '#22C55E',
   badgeBg: '#2E2E33',
   badgeText: '#E4E4E4',

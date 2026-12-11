@@ -10,9 +10,12 @@ import {
 import type { PodHostLink, PodTranscript } from '../core/pod-chat-model'
 import type { MockBot, MockChat } from './mock-pod-chat-demo-data'
 import { podImageFormat } from '../core/pod-image-fit'
+import { podBotChatIds } from '../core/pod-thread-shelves'
 import { podShownPreview } from '../core/pod-transcript-noise'
 import { demoReadBotAvatar } from './mock-pod-chat-demo-avatars'
 import { DEMO_HOST_IMAGES } from './mock-pod-chat-demo-images'
+import { demoNewThread } from './mock-pod-chat-demo-threads'
+import { mockPodChatTidy } from './mock-pod-chat-tidy'
 import {
   DEMO_ITEM_CHATS,
   DEMO_VISUAL,
@@ -158,7 +161,10 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     getHost: () => host,
     subscribeHost: () => () => {},
     async listBots() {
-      return bots.map((each) => ({ ...each.bot, chatCount: each.chats.length }))
+      return bots.map((each) => {
+        const chatIds = podBotChatIds(each.chats.map((chat) => chat.thread))
+        return { ...each.bot, chatIds, chatCount: chatIds.open.length }
+      })
     },
     async listThreads(botId) {
       const bot = bots.find((each) => each.bot.id === botId)
@@ -170,22 +176,16 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
         throw new Error('Bot が見つかりません')
       }
       const chatId = `${botId}:new-${nextId++}`
-      bot.chats.push({
-        thread: {
-          chatId,
-          itemsChatId: chatId,
-          title: '新しいチャット',
-          home: false,
-          live: 'idle',
-          lastActiveAt: now(),
-          preview: null,
-          closed: false
-        },
-        replying: false,
-        messages: []
-      })
+      bot.chats.push(demoNewThread(chatId, now()))
       return chatId
     },
+    ...mockPodChatTidy({
+      findChat,
+      onDeleted: (bot, chatId) => {
+        listeners.delete(chatId)
+        recount(bot)
+      }
+    }),
     openTranscript(chatId, listener, onError) {
       const found = findChat(chatId)
       if (!found) {

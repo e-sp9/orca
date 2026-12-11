@@ -1,101 +1,42 @@
+// A bot's chats in one sheet. It opens on the chats open now (Home, desktop tabs, what replies or
+// waits, what this phone opened); finished runs, mail chats whose tab closed and ended chats wait
+// under 過去の履歴, and a search looks through both. Each chat but Home has its tidy-up sheet on a
+// long press and on its ⋯; the history can be hidden in one sweep and brought back from 非表示.
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot, PodThread } from '../core/pod-chat-model'
-import { podRelativeTime } from '../core/pod-bot-list'
+import {
+  podBulkHideCandidates,
+  podThreadIsTerminalRun,
+  podThreadShelves,
+  type PodThreadMarks,
+  type PodThreadShelf
+} from '../core/pod-thread-shelves'
 import {
   podFilteredThreads,
   podThreadNeeds,
   podThreadIsRun,
-  podThreadTitle,
   type PodThreadCounts,
   type PodThreadFilter
 } from '../core/pod-thread-switch'
-import { CheckIcon, CloseIcon, SearchIcon } from './PodIcons'
-import { ComposeIcon, HomeIcon, ChatIcon, PulseIcon } from './PodMenuIcons'
+import { CloseIcon, SearchIcon } from './PodIcons'
+import { ComposeIcon } from './PodMenuIcons'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodSheet, PodSheetRow } from './PodSheet'
+import { SweepIcon } from './PodThreadIcons'
+import { PodThreadRow, podThreadRowBadge } from './PodThreadRow'
 import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
 import { usePodThreads } from './use-pod-chat-data'
+import { podLocallySettled } from './use-pod-chat-threads'
 import { usePodThreadCounts } from './use-pod-needs-you'
 
 const FILTERS: Record<PodThreadFilter, string> = {
-  all: 'すべて',
-  conversation: '会話',
+  open: '開いている',
+  past: '過去の履歴',
   run: '定期実行',
-  needs: '要確認'
-}
-
-function ThreadRow({
-  thread,
-  needs,
-  current,
-  now,
-  onPick
-}: {
-  thread: PodThread
-  needs: number
-  current: boolean
-  now: number
-  onPick: (thread: PodThread) => void
-}) {
-  const theme = usePodTheme()
-  const Icon = thread.home ? HomeIcon : podThreadIsRun(thread) ? PulseIcon : ChatIcon
-  const title = podThreadTitle(thread)
-  const time = podRelativeTime(thread.lastActiveAt, now)
-  const running = thread.live === 'replying'
-  return (
-    <Pressable
-      testID={`pod-thread-${thread.chatId}`}
-      accessibilityRole="radio"
-      aria-checked={current}
-      accessibilityState={{ checked: current }}
-      onPress={() => onPick(thread)}
-      style={({ pressed }) => [
-        styles.row,
-        (pressed || current) && { backgroundColor: theme.surfaceSoft }
-      ]}
-    >
-      <View
-        style={[styles.icon, { backgroundColor: current ? theme.surfaceHover : theme.surfaceSoft }]}
-      >
-        <Icon size={17} color={theme.ink2} />
-      </View>
-      <View style={styles.body}>
-        <Text style={[styles.title, { color: theme.ink }]}>{title}</Text>
-        {thread.preview ? (
-          <Text numberOfLines={1} style={[styles.detail, { color: theme.ink3 }]}>
-            {thread.preview}
-          </Text>
-        ) : null}
-        <View style={styles.meta}>
-          {current ? (
-            <View style={styles.mark}>
-              <CheckIcon size={12} color={theme.ink} />
-              <Text style={[styles.small, { color: theme.ink }]}>表示中</Text>
-            </View>
-          ) : null}
-          {needs > 0 ? (
-            <Text
-              style={[
-                styles.badge,
-                { color: theme.statusAccent, backgroundColor: theme.accentSoft }
-              ]}
-            >
-              要確認 {needs}
-            </Text>
-          ) : null}
-          {running ? (
-            <View style={styles.mark}>
-              <View style={[styles.dot, { backgroundColor: theme.online }]} />
-              <Text style={[styles.small, { color: theme.ink2 }]}>実行中</Text>
-            </View>
-          ) : null}
-          {time ? <Text style={[styles.small, { color: theme.ink3 }]}>{time}</Text> : null}
-        </View>
-      </View>
-    </Pressable>
-  )
+  needs: '要確認',
+  hidden: '非表示'
 }
 
 export type PodThreadHistoryData = {
@@ -115,10 +56,16 @@ export function PodThreadHistory(props: {
   topInset: number
   bottomInset: number
   creatingThread: boolean
+  /** This phone's hidden and kept chats of this bot. */
+  marks: PodThreadMarks
+  /** Chats deleted from here while the sheet's own read was out. */
+  gone: ReadonlySet<string>
   onClose: () => void
   sharedThreads?: PodThreadHistoryData
-  onPickThread: (thread: PodThread) => void
+  onPickThread: (thread: PodThread, shelf: PodThreadShelf) => void
   onNewThread: () => void
+  onThreadActions: (thread: PodThread, shelf: PodThreadShelf, origin: PodFocusTarget) => void
+  onHideMany: (threads: readonly PodThread[]) => void
 }) {
   const theme = usePodTheme()
   const readBotId = props.sharedThreads ? null : props.bot.id
@@ -133,23 +80,39 @@ export function PodThreadHistory(props: {
   }, [reloadCounts])
   const { threads, counts, loaded, failed, reload } = props.sharedThreads ?? {
     ...threadRead,
+    threads: podLocallySettled(threadRead.threads, props.gone, new Set()),
     counts: readCounts
   }
-  const [choice, setChoice] = useState<PodThreadFilter>('all')
+  const shelves = podThreadShelves(threads, counts, props.marks)
+  const [choice, setChoice] = useState<PodThreadFilter>('open')
   const [query, setQuery] = useState('')
-  const tabs: PodThreadFilter[] = ['all', 'conversation']
-  if (threads.some(podThreadIsRun)) {
+  const tabs: PodThreadFilter[] = ['open']
+  if (shelves.past.length > 0) {
+    tabs.push('past')
+  }
+  const listed = [...shelves.open, ...shelves.past]
+  if (listed.some(podThreadIsRun)) {
     tabs.push('run')
   }
-  if (threads.some((thread) => podThreadNeeds(thread, counts) > 0)) {
+  if (listed.some((thread) => podThreadNeeds(thread, counts) > 0)) {
     tabs.push('needs')
   }
-  const filter = tabs.includes(choice) ? choice : 'all'
+  if (shelves.hidden.length > 0) {
+    tabs.push('hidden')
+  }
+  const filter = tabs.includes(choice) ? choice : 'open'
   if (filter !== choice) {
     setChoice(filter)
   }
+  const tabCount: Partial<Record<PodThreadFilter, number>> = {
+    open: shelves.open.length,
+    past: shelves.past.length,
+    hidden: shelves.hidden.length
+  }
   const showSearch = threads.length >= 4 || query.length > 0
-  const matches = podFilteredThreads(threads, counts, filter, query)
+  const matches = podFilteredThreads(shelves, counts, filter, query)
+  const sweep =
+    filter === 'past' && !query ? podBulkHideCandidates(shelves.past, counts, props.chatId) : []
   const toolbar =
     threads.length > 1 || showSearch ? (
       <View style={styles.toolbar}>
@@ -159,7 +122,7 @@ export function PodThreadHistory(props: {
             <TextInput
               testID="pod-thread-search"
               accessibilityLabel="チャットを検索"
-              placeholder="タイトル・プレビューで検索"
+              placeholder="開いているチャットと履歴を検索"
               placeholderTextColor={theme.ink3}
               value={query}
               onChangeText={setQuery}
@@ -178,37 +141,48 @@ export function PodThreadHistory(props: {
             ) : null}
           </View>
         ) : null}
-        <View accessibilityRole="tablist" style={styles.tabs}>
-          {tabs.map((tab) => (
-            <Pressable
-              key={tab}
-              testID={`pod-thread-filter-${tab}`}
-              accessibilityRole="tab"
-              aria-selected={tab === filter}
-              accessibilityState={{ selected: tab === filter }}
-              onPress={() => setChoice(tab)}
-              style={styles.tabTarget}
-            >
-              <View
-                style={[
-                  styles.tab,
-                  { backgroundColor: tab === filter ? theme.pillButton : theme.surfaceSoft }
-                ]}
+        {tabs.length > 1 ? (
+          <View accessibilityRole="tablist" style={styles.tabs}>
+            {tabs.map((tab) => (
+              <Pressable
+                key={tab}
+                testID={`pod-thread-filter-${tab}`}
+                accessibilityRole="tab"
+                aria-selected={tab === filter}
+                accessibilityState={{ selected: tab === filter }}
+                onPress={() => setChoice(tab)}
+                style={styles.tabTarget}
               >
-                <Text
+                <View
                   style={[
-                    styles.tabText,
-                    { color: tab === filter ? theme.pillButtonText : theme.ink2 }
+                    styles.tab,
+                    { backgroundColor: tab === filter ? theme.pillButton : theme.surfaceSoft }
                   ]}
                 >
-                  {FILTERS[tab]}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
-        </View>
+                  <Text
+                    style={[
+                      styles.tabText,
+                      { color: tab === filter ? theme.pillButtonText : theme.ink2 }
+                    ]}
+                  >
+                    {tabCount[tab] === undefined
+                      ? FILTERS[tab]
+                      : `${FILTERS[tab]} (${tabCount[tab]})`}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
       </View>
     ) : null
+  const empty = query
+    ? '一致するチャットはありません'
+    : filter === 'past'
+      ? '過去の履歴はありません'
+      : filter === 'hidden'
+        ? '非表示のチャットはありません'
+        : '一致するチャットはありません'
   return (
     <PodSheet
       title={`${props.bot.name} のチャット`}
@@ -236,42 +210,45 @@ export function PodThreadHistory(props: {
           onPress={reload}
         />
       ) : null}
-      {matches.map((thread) => (
-        <ThreadRow
+      {sweep.length > 0 ? (
+        <PodSheetRow
+          testID="pod-thread-sweep"
+          icon={(color) => <SweepIcon color={color} size={18} />}
+          label={`過去の履歴をまとめて非表示 (${sweep.length}件)`}
+          detail="この端末だけで隠します。非表示からいつでも戻せます"
+          onPress={() => props.onHideMany(sweep)}
+        />
+      ) : null}
+      {filter === 'hidden' && !query ? (
+        <Text style={[styles.note, { color: theme.ink3 }]}>
+          この端末で隠したチャットです。タップすると再表示して開きます。
+        </Text>
+      ) : null}
+      {matches.map(({ thread, shelf }) => (
+        <PodThreadRow
           key={thread.chatId}
           thread={thread}
+          shelf={shelf}
+          badge={podThreadRowBadge(thread, shelf, filter)}
           needs={podThreadNeeds(thread, counts)}
           current={thread.chatId === props.chatId}
           now={props.now}
-          onPick={props.onPickThread}
+          onPick={(picked, from, origin) =>
+            // A terminal run has no conversation to open: its sheet says where it opens.
+            podThreadIsTerminalRun(picked)
+              ? props.onThreadActions(picked, from, origin)
+              : props.onPickThread(picked, from)
+          }
+          onActions={thread.home ? null : (origin) => props.onThreadActions(thread, shelf, origin)}
         />
       ))}
       {!matches.length && !failed ? (
-        <Text style={[styles.empty, { color: theme.ink3 }]}>
-          {loaded ? '一致するチャットはありません' : '読み込み中…'}
-        </Text>
+        <Text style={[styles.empty, { color: theme.ink3 }]}>{loaded ? empty : '読み込み中…'}</Text>
       ) : null}
     </PodSheet>
   )
 }
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    paddingVertical: 9,
-    paddingHorizontal: 10,
-    borderRadius: 14
-  },
-  icon: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  body: { flex: 1, minWidth: 0, gap: 3 },
-  title: { fontSize: 15, fontWeight: '600' },
-  detail: { fontSize: 13 },
-  meta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  small: { fontSize: 11.5 },
-  badge: { fontWeight: '600', fontSize: 11.5, borderRadius: 6, paddingHorizontal: 5 },
-  mark: { flexDirection: 'row', gap: 3, alignItems: 'center' },
-  dot: { width: 6, height: 6, borderRadius: 3 },
   toolbar: { gap: 6, paddingBottom: 6 },
   search: {
     flexDirection: 'row',
@@ -302,5 +279,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10
   },
   tabText: { fontSize: 12, fontWeight: '600' },
+  note: { fontSize: 12.5, paddingHorizontal: 10, paddingBottom: 6 },
   empty: { textAlign: 'center', padding: 18, fontSize: 14 }
 })

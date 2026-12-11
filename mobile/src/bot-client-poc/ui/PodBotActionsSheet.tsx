@@ -60,12 +60,13 @@ export function PodBotActionsSheet(props: {
           {about.join(' · ')}
         </Text>
       </View>
-      {bot.chatCount && bot.chatCount > 1 ? (
+      {/* Only Home open: still here while the bot has history to look back on. */}
+      {(bot.chatCount ?? 0) > 1 || (bot.chatIds?.past.length ?? 0) > 0 ? (
         <PodSheetRow
           testID="pod-bot-actions-threads"
           icon={(color) => <SwitchIcon color={color} size={18} />}
           label="チャットを切り替え"
-          trailing={String(bot.chatCount)}
+          trailing={bot.chatCount ? `開いている ${bot.chatCount}` : null}
           onPress={props.onOpenThreads}
         />
       ) : null}

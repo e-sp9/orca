@@ -39,7 +39,11 @@ export type PodBot = {
   name: string
   /** The Home Chat's session; null until the host has made one. */
   homeChatId: string | null
+  /** The chats open now (podThreadShelves' `open`): what the badge and the quick bar count. */
   chatCount?: number
+  /** The chats the host listed, by stable chat id: open ones, and the rest kept as history. The
+   *  list counts each bot's open chats from them with what this phone hid or opened. */
+  chatIds?: PodBotChatIds
   /** Visible Needs you count, as the host's `bots.list` reports it. */
   needsYou: number
   /** A chat of the bot is replying right now. */
@@ -60,7 +64,13 @@ export type PodBot = {
   createdAt: number | null
 }
 
+export type PodBotChatIds = { open: readonly string[]; past: readonly string[] }
+
 export type PodThreadLive = 'replying' | 'needs-you' | 'idle'
+
+/** Where a chat came from, as the host's chat tree says: its Home, a side chat, an automation's
+ *  run or an outside thread. */
+export type PodThreadOrigin = 'home' | 'side' | 'automation' | 'slack' | 'linear' | 'github'
 
 export type PodThread = {
   /** The session to open: the chat's live session when a /clear moved it past the chat's id. */
@@ -68,12 +78,34 @@ export type PodThread = {
   /** The chat's own id in the bot's chat tree, which its Bot items name. */
   itemsChatId: string
   title: string
+  /** The bot's current Home Chat (an ended Home is history, not this). */
   home: boolean
   live: PodThreadLive
   lastActiveAt: number
   preview: string | null
   closed: boolean
+  /** Absent on a chat this phone made and the host hasn't listed yet. */
+  origin?: PodThreadOrigin
+  /** Its tab is open on the desktop; absent when the host doesn't say (an older host). */
+  tab?: boolean
+  closedAt?: number
+  /** A run that only has a terminal: there is no conversation to open, send to or delete. */
+  run?: { automationId: string; runId: string }
+  /** Another person's Home Chat, by their name. */
+  homeOf?: string
+  /** A group room member's chat: the room still uses it, so it is never deleted from here. */
+  groupRoom?: true
 }
+
+/** What the host said to a delete (`agentSession.delete`). */
+export type PodThreadDeleteRefusal = 'workers' | 'group' | 'home' | 'not-found' | 'unavailable'
+export type PodThreadDeleteOutcome =
+  | { outcome: 'deleted' }
+  | { outcome: 'refused'; reason: PodThreadDeleteRefusal }
+
+/** Whether this host can delete a chat now: `unsupported` for one too old to take a phone's
+ *  delete, `offline` while the link is down. */
+export type PodThreadDeletion = 'available' | 'unsupported' | 'offline'
 
 export type PodAskOptionIntent = 'allow' | 'deny' | 'neutral'
 

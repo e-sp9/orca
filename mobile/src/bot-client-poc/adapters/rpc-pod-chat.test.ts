@@ -210,6 +210,69 @@ describe('createRpcPodChat', () => {
     })
   })
 
+  it("keeps the tree's open-chat facts and counts only open chats for the list", async () => {
+    const runs = Array.from({ length: 100 }, (_, index) =>
+      chat(`run-${index}`, { origin: 'automation', title: `Digest run ${index}`, tab: false })
+    )
+    const { client } = fakeClient({
+      'bots.list': () => ({
+        bots: [bot('b1', 'Release', 'home-1')],
+        botsEnabled: true,
+        hideBotCreatedWorkspaces: false,
+        needsYou: {}
+      }),
+      'bots.chatTree': () => ({
+        chats: [
+          chat('home-1', { tab: false }),
+          chat('old-home', { closed: true, closedAt: 50, tab: false }),
+          chat('side-1', {
+            origin: 'side',
+            tab: true,
+            liveSessionId: 'side-1-live',
+            homeOf: 'Aki'
+          }),
+          chat('run:r1', {
+            origin: 'automation',
+            tab: false,
+            live: 'replying',
+            run: { automationId: 'a1', runId: 'r1', paneKey: 'p' }
+          }),
+          chat('bot-group-member-x', { origin: 'side', tab: false, liveSessionId: 7 }),
+          ...runs
+        ],
+        workspaceChats: {}
+      })
+    })
+    const pod = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+    const [listed] = await pod.listBots()
+    // Home without a tab and the side chat's tab: not the hundred runs nor the terminal run.
+    expect(listed?.chatCount).toBe(2)
+    expect(listed?.chatIds?.open).toEqual(['home-1', 'side-1'])
+    expect(listed?.chatIds?.past).toHaveLength(102)
+    const threads = await pod.listThreads('b1')
+    const byId = (id: string) => threads.find((each) => each.itemsChatId === id)
+    expect(byId('home-1')).toMatchObject({ home: true, origin: 'home', tab: false })
+    expect(byId('old-home')).toMatchObject({
+      home: false,
+      origin: 'home',
+      closed: true,
+      closedAt: 50
+    })
+    expect(byId('side-1')).toMatchObject({
+      chatId: 'side-1-live',
+      tab: true,
+      homeOf: 'Aki',
+      origin: 'side'
+    })
+    expect(byId('run:r1')).toMatchObject({ run: { automationId: 'a1', runId: 'r1' } })
+    // A non-string live session from the wire is not taken as an id.
+    expect(byId('bot-group-member-x')).toMatchObject({
+      chatId: 'bot-group-member-x',
+      groupRoom: true
+    })
+    expect(byId('run-0')).toMatchObject({ origin: 'automation', tab: false })
+  })
+
   it('finds working bots beyond the preview limit and distinguishes unread trees', async () => {
     const { client } = fakeClient({
       'bots.list': () => ({

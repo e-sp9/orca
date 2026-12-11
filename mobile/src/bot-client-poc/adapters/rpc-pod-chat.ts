@@ -34,6 +34,7 @@ import {
   readPodNeedsYouByChat
 } from './rpc-pod-chat-items'
 import { createRpcPodChatLists, type SeenPodPreview } from './rpc-pod-chat-lists'
+import { createRpcPodChatSessions, podThreadDeletion } from './rpc-pod-chat-sessions'
 import {
   emptyPodTranscriptState,
   isPodTranscriptSnapshot,
@@ -95,6 +96,7 @@ export function createRpcPodChat(deps: {
   const delaysMs = deps.retryDelaysMs
   const seenPreviews = new Map<string, SeenPodPreview>()
   const lists = createRpcPodChatLists(client, delaysMs, seenPreviews)
+  const sessions = createRpcPodChatSessions(client)
 
   return {
     source: 'rpc',
@@ -124,6 +126,9 @@ export function createRpcPodChat(deps: {
       const started = botSessionStart.interpret(await botSessionStart.request(client, { botId }))
       return started.sessionId
     },
+    threadDeletion: () => podThreadDeletion(capabilities(), podHostState(client.getState())),
+    deleteThread: sessions.deleteThread,
+    closeThreadTab: sessions.closeThreadTab,
     openTranscript(chatId, listener, onError) {
       const holderId = structuredAgentSessionHolderId('pod-chat')
       const held = callAgentSession(client, 'agentSession.hold', { sessionId: chatId, holderId })

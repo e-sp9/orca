@@ -5,7 +5,7 @@
 // &fail=bots (the bot list fails as a connection switch leaves it) &fail=bots-later (the first list
 // answers, later ones fail), both until `window.podPreview.botsFailing` is set false
 // &answer=reject|unknown (exercise the card's write and recovery states).
-// &threads=many (each bot lists 24 extra chats, to show the chat sheet scrolling).
+// &threads=many (each bot lists 24 extra past chats, to show the chat sheet's history scrolling).
 // &attach=large|tall|broken (what the ＋ picks: a photo to shrink, a screenshot to cut, no image).
 // &pins=<0-9> (how many bots are pinned; three without it) &groups=1 (four demo groups)
 // &group=<group id> (the group pill picked) &collapsed=<section id,…> (folded sections)
@@ -188,7 +188,10 @@ function previewFacade(): PodChatFacade {
               live: 'idle' as const,
               lastActiveAt: Date.now() - (index + 2) * 86_400_000,
               preview: 'プレビュー用の過去の会話',
-              closed: false
+              closed: false,
+              // Past chats as a host lists them: their tabs closed, so they wait in the history.
+              origin: 'side' as const,
+              tab: false
             }))
           ]
         }

@@ -44,6 +44,15 @@ describe('pod theme', () => {
     expect(podContrastRatio(theme.switchOff, theme.switchKnob)).toBeGreaterThanOrEqual(3)
   })
 
+  it('keeps a delete readable as words on a sheet and as its confirm button', () => {
+    for (const theme of [POD_LIGHT, POD_DARK]) {
+      for (const background of [theme.surface, theme.surfaceSoft, theme.popover]) {
+        expect(podContrastRatio(theme.danger, background)!).toBeGreaterThanOrEqual(4.5)
+      }
+      expect(podContrastRatio(theme.onDanger, theme.danger)!).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
   it('keeps the settled pill and the choice key readable on their own fills', () => {
     for (const theme of [POD_LIGHT, POD_DARK]) {
       expect(podContrastRatio(theme.answeredText, theme.answeredBg)!).toBeGreaterThanOrEqual(4.5)

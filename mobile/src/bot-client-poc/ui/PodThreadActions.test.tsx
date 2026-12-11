@@ -1,0 +1,288 @@
+// @vitest-environment happy-dom
+
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
+import { Pressable, Text } from 'react-native'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMockPodChat } from '../adapters/mock-pod-chat'
+import type { PodChatFacade } from '../core/pod-chat-facade'
+import type { PodThread } from '../core/pod-chat-model'
+import { PodChatShell } from './PodChatShell'
+
+const dimensions = vi.hoisted(() => ({ width: 390, height: 844, scale: 1, fontScale: 1 }))
+vi.mock('react-native', async () => {
+  const web = await vi.importActual<typeof import('react-native')>('react-native-web')
+  return {
+    ...web,
+    Keyboard: { ...web.Keyboard, metrics: () => undefined },
+    useWindowDimensions: () => dimensions
+  }
+})
+vi.mock('react-native-svg', () => import('../web-preview/react-native-svg-preview-shim'))
+vi.mock('react-native-webview', () => ({ WebView: 'WebView' }))
+vi.mock('expo-clipboard', () => ({}))
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: { getItem: async () => null }
+}))
+
+const ignore = () => {}
+let tree: ReactTestRenderer | undefined
+
+afterEach(async () => {
+  await act(async () => tree?.unmount())
+  tree = undefined
+})
+
+async function render(facade: PodChatFacade, initialBotId: string, initialView = 'chat') {
+  await act(async () => {
+    tree = create(
+      <PodChatShell
+        facade={facade}
+        initialBotId={initialBotId}
+        initialView={initialView === 'chat' ? 'chat' : 'list'}
+        insets={{ top: 0, bottom: 0 }}
+        mode="light"
+        followingSystem
+        onMode={ignore}
+        onPairScan={ignore}
+        onPairPaste={ignore}
+      />
+    )
+  })
+}
+
+function pressable(testID: string): ReactTestInstance | undefined {
+  return tree?.root.findAllByType(Pressable).find((node) => node.props.testID === testID)
+}
+
+function shown(testID: string): boolean {
+  return (tree?.root.findAllByProps({ testID }).length ?? 0) > 0
+}
+
+async function press(testID: string, how: 'press' | 'long' = 'press') {
+  const button = pressable(testID)
+  if (!button) {
+    throw new Error(`Missing ${testID}`)
+  }
+  await act(async () => {
+    const handler = how === 'long' ? button.props.onLongPress : button.props.onPress
+    handler({ nativeEvent: {}, currentTarget: null })
+  })
+}
+
+/** Opens the chat's … menu and lays it out, as a screen would before its rows draw. */
+async function openMenu() {
+  await press('pod-chat-menu')
+  const popover = tree?.root
+    .findAllByProps({ testID: 'pod-chat-popover' })
+    .find((node) => typeof node.props.onLayout === 'function')
+  await act(async () =>
+    popover?.props.onLayout({ nativeEvent: { layout: { width: 390, height: 844 } } })
+  )
+}
+
+function texts(): string[] {
+  return (tree?.root.findAllByType(Text) ?? []).flatMap((node) => {
+    const children: unknown[] = [node.props.children].flat()
+    return [
+      children.filter((child) => typeof child === 'string' || typeof child === 'number').join('')
+    ]
+  })
+}
+
+function quickIds(): string[] {
+  return (tree?.root.findAllByType(Pressable) ?? [])
+    .map((node) => String(node.props.testID ?? ''))
+    .filter((id) => id.startsWith('pod-quick-') && id.includes(':'))
+}
+
+function selectedQuick(): string | undefined {
+  return (tree?.root.findAllByType(Pressable) ?? []).find(
+    (node) =>
+      String(node.props.testID ?? '').startsWith('pod-quick-') &&
+      node.props.accessibilityState?.selected === true
+  )?.props.testID
+}
+
+describe('the bot list counts only open chats', () => {
+  it('badges a bot only for chats open beyond Home', async () => {
+    dimensions.width = 390
+    await render(createMockPodChat({ streamDelayMs: 0 }), 'release', 'list')
+    const label = (id: string) => String(pressable(`pod-bot-row-${id}`)?.props.accessibilityLabel)
+    // Release: Home, two desktop tabs and a run replying; its past runs and ended chat don't count.
+    expect(label('release')).toContain('4 チャット')
+    // Inbox Triage: Home and one desktop tab, twelve finished runs and a mail chat in the history.
+    expect(label('triage')).toContain('2 チャット')
+    // Research has only history beside Home: no count at all.
+    expect(label('research')).not.toContain('チャット')
+  })
+})
+
+describe('tidying chats from a long press', () => {
+  it("deletes a tab's chat in two taps and moves to Home when it was the chat shown", async () => {
+    const mock = createMockPodChat({ streamDelayMs: 0 })
+    const deleted: string[] = []
+    // A read that left before the delete still lists the chat: it must not come back.
+    let stale: PodThread[] | null = null
+    const facade: PodChatFacade = {
+      ...mock,
+      listThreads: async (botId, signal) => {
+        const fresh = await mock.listThreads(botId, signal)
+        if (stale && botId === 'release') {
+          const old = stale
+          stale = null
+          return old
+        }
+        return fresh
+      },
+      deleteThread: async (id) => {
+        stale = await mock.listThreads('release')
+        deleted.push(id)
+        return mock.deleteThread?.(id) ?? { outcome: 'deleted' }
+      }
+    }
+    await render(facade, 'release')
+    expect(quickIds()).toEqual([
+      'pod-quick-release:home',
+      'pod-quick-release:notes',
+      'pod-quick-release:run-5',
+      'pod-quick-release:t2'
+    ])
+    await press('pod-quick-release:t2')
+    expect(selectedQuick()).toBe('pod-quick-release:t2')
+    await press('pod-quick-release:t2', 'long')
+    expect(shown('pod-sheet-thread-actions')).toBe(true)
+    expect(texts()).toContain('タブから閉じる')
+    expect(texts()).toContain('一覧から非表示')
+    await press('pod-thread-actions-delete')
+    expect(shown('pod-thread-actions-confirm')).toBe(true)
+    expect(deleted).toEqual([])
+    await press('pod-thread-actions-delete-confirm')
+    expect(deleted).toEqual(['release:t2'])
+    expect(shown('pod-sheet-thread-actions')).toBe(false)
+    expect(selectedQuick()).toBe('pod-quick-release:home')
+    expect(quickIds()).not.toContain('pod-quick-release:t2')
+    expect(texts()).toContain('チャットを削除しました')
+    // The stale read arrives: the chat stays gone.
+    await openMenu()
+    await press('pod-chat-popover-refresh')
+    expect(quickIds()).not.toContain('pod-quick-release:t2')
+    expect(selectedQuick()).toBe('pod-quick-release:home')
+  })
+
+  it('shows Home its note instead of a delete, with a new chat and the history in reach', async () => {
+    await render(createMockPodChat({ streamDelayMs: 0 }), 'release')
+    await press('pod-quick-release:home', 'long')
+    expect(shown('pod-thread-actions-home')).toBe(true)
+    expect(pressable('pod-thread-actions-delete')).toBeUndefined()
+    expect(pressable('pod-thread-actions-hide')).toBeUndefined()
+    await press('pod-thread-actions-history')
+    expect(shown('pod-sheet-thread-actions')).toBe(false)
+    expect(shown('pod-sheet-threads')).toBe(true)
+  })
+
+  it('says why the host refused, and keeps the chat where it was', async () => {
+    await render(createMockPodChat({ streamDelayMs: 0 }), 'release')
+    await press('pod-quick-all')
+    await press('pod-thread-filter-past')
+    expect(pressable('pod-thread-release:handoff')).toBeDefined()
+    await press('pod-thread-more-release:handoff')
+    await press('pod-thread-actions-delete')
+    await press('pod-thread-actions-delete-confirm')
+    expect(texts()).toContain('このチャットの結果を待っている作業があるため、まだ削除できません')
+    expect(shown('pod-sheet-thread-actions')).toBe(true)
+    await press('pod-sheet-thread-actions-close')
+    expect(pressable('pod-thread-release:handoff')).toBeDefined()
+    expect(pressable('pod-thread-filter-hidden')).toBeUndefined()
+  })
+
+  it('closes a desktop tab from the chat menu, keeping the conversation in the history', async () => {
+    const mock = createMockPodChat({ streamDelayMs: 0 })
+    const closed: string[] = []
+    const facade: PodChatFacade = {
+      ...mock,
+      closeThreadTab: async (chatId) => {
+        closed.push(chatId)
+        await mock.closeThreadTab?.(chatId)
+      }
+    }
+    await render(facade, 'triage')
+    await press('pod-quick-triage:followup')
+    await openMenu()
+    await press('pod-chat-popover-organize')
+    await press('pod-thread-actions-close-tab')
+    expect(closed).toEqual(['triage:followup'])
+    // Only Home is open now: the quick bar steps aside, and the chat shown is Home.
+    expect(shown('pod-quick-threads')).toBe(false)
+    await openMenu()
+    expect(pressable('pod-chat-popover-organize')).toBeUndefined()
+    await press('pod-chat-popover-threads')
+    await press('pod-thread-filter-past')
+    expect(pressable('pod-thread-triage:followup')).toBeDefined()
+  })
+
+  it('offers no tidy-up for Home in the chat menu', async () => {
+    await render(createMockPodChat({ streamDelayMs: 0 }), 'release')
+    await openMenu()
+    expect(pressable('pod-chat-popover-threads')).toBeDefined()
+    expect(pressable('pod-chat-popover-organize')).toBeUndefined()
+  })
+})
+
+describe('the chat sheet', () => {
+  it('opens on the open chats, finds past ones by search and marks them', async () => {
+    await render(createMockPodChat({ streamDelayMs: 0 }), 'triage')
+    await press('pod-quick-all')
+    expect(pressable('pod-thread-filter-open')?.props.accessibilityState.selected).toBe(true)
+    expect(texts()).toContain('開いている (2)')
+    expect(texts()).toContain('過去の履歴 (13)')
+    expect(pressable('pod-thread-triage:run-3')).toBeUndefined()
+    const search = tree?.root.findAllByProps({ testID: 'pod-thread-search' })[0]
+    await act(async () => search?.props.onChangeText('仕分け run 3'))
+    expect(pressable('pod-thread-triage:run-3')).toBeDefined()
+    expect(texts()).toContain('定期実行')
+  })
+
+  it('hides one chat with an undo, then sweeps the quiet history and brings it back', async () => {
+    await render(createMockPodChat({ streamDelayMs: 0 }), 'triage')
+    await press('pod-quick-all')
+    await press('pod-thread-filter-past')
+    await press('pod-thread-triage:run-1', 'long')
+    await press('pod-thread-actions-hide')
+    expect(pressable('pod-thread-triage:run-1')).toBeUndefined()
+    expect(texts()).toContain('非表示 (1)')
+    await press('pod-toast-action')
+    expect(pressable('pod-thread-triage:run-1')).toBeDefined()
+    expect(pressable('pod-thread-filter-hidden')).toBeUndefined()
+
+    expect(texts()).toContain('過去の履歴をまとめて非表示 (13件)')
+    await press('pod-thread-sweep')
+    expect(texts()).toContain('過去の履歴 13 件を非表示にしました')
+    expect(pressable('pod-thread-filter-past')).toBeUndefined()
+    await press('pod-thread-filter-hidden')
+    expect(pressable('pod-thread-triage:run-12')).toBeDefined()
+    // Home and the open tab were never part of the sweep.
+    await press('pod-thread-filter-open')
+    expect(pressable('pod-thread-triage:home')).toBeDefined()
+    expect(pressable('pod-thread-triage:followup')).toBeDefined()
+    await press('pod-thread-filter-hidden')
+    await press('pod-thread-more-triage:run-12')
+    await press('pod-thread-actions-unhide')
+    expect(pressable('pod-thread-filter-past')).toBeDefined()
+  })
+
+  it('opens a past chat as a tab of its own, kept until it is closed', async () => {
+    await render(createMockPodChat({ streamDelayMs: 0 }), 'research')
+    expect(shown('pod-quick-threads')).toBe(false)
+    await openMenu()
+    await press('pod-chat-popover-threads')
+    await press('pod-thread-filter-past')
+    await press('pod-thread-research:run-2')
+    expect(selectedQuick()).toBe('pod-quick-research:run-2')
+    await press('pod-quick-research:home')
+    // Still open: the phone keeps it as a tab.
+    expect(quickIds()).toEqual(['pod-quick-research:home', 'pod-quick-research:run-2'])
+    await press('pod-quick-research:run-2', 'long')
+    await press('pod-thread-actions-close-tab')
+    expect(shown('pod-quick-threads')).toBe(false)
+  })
+})

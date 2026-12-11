@@ -1,16 +1,55 @@
+// The demo host's side chats, shaped as a desktop lists them: a few with their tab open, finished
+// runs and mail chats whose tab closed, an ended chat, and one whose delete the host refuses.
 import type { MockChat } from './mock-pod-chat-demo-data'
-import type { PodTextMessage } from '../core/pod-chat-model'
+import type { PodTextMessage, PodThreadDeleteRefusal } from '../core/pod-chat-model'
+
+const MINUTE = 60_000
+
+/** Chats the demo host won't delete, and why: an orchestration still waits on this one. */
+export const DEMO_DELETE_REFUSALS: Readonly<Record<string, PodThreadDeleteRefusal>> = {
+  'release:handoff': 'workers'
+}
+
+function said(id: string, body: string, at: number): PodTextMessage {
+  return { kind: 'text', id, role: 'assistant', text: body, at, streaming: false }
+}
+
+/** Finished runs of an automation, newest last: each in a chat of its own whose tab has closed. */
+export function demoPastRuns(
+  botId: string,
+  title: string,
+  count: number,
+  now: number,
+  everyMinutes: number
+): MockChat[] {
+  return Array.from({ length: count }, (_, index): MockChat => {
+    const run = index + 1
+    const at = now - (count - index) * everyMinutes * MINUTE
+    const chatId = `${botId}:run-${run}`
+    const preview = `第 ${run} 回の実行が完了しました`
+    return {
+      thread: {
+        chatId,
+        itemsChatId: chatId,
+        title: `${title} run ${run}`,
+        home: false,
+        live: 'idle',
+        lastActiveAt: at,
+        preview,
+        closed: false,
+        origin: 'automation',
+        tab: false
+      },
+      replying: false,
+      messages: [said(`${chatId}-1`, preview, at)]
+    }
+  })
+}
 
 export function demoReleaseThreads(now: number): MockChat[] {
-  const at = (minutes: number) => now - minutes * 60_000
-  const text = (id: string, body: string, minutes: number): PodTextMessage => ({
-    kind: 'text',
-    id,
-    role: 'assistant',
-    text: body,
-    at: at(minutes),
-    streaming: false
-  })
+  const at = (minutes: number) => now - minutes * MINUTE
+  const text = (id: string, body: string, minutes: number): PodTextMessage =>
+    said(id, body, at(minutes))
   return [
     {
       thread: {
@@ -21,7 +60,9 @@ export function demoReleaseThreads(now: number): MockChat[] {
         itemsChatId: 'release:notes',
         home: false,
         title: '公開ノート',
-        live: 'needs-you'
+        live: 'needs-you',
+        origin: 'side',
+        tab: true
       },
       replying: false,
       messages: [
@@ -71,11 +112,92 @@ export function demoReleaseThreads(now: number): MockChat[] {
           live: run === 5 ? 'replying' : 'idle',
           lastActiveAt: at(minutes),
           preview,
-          closed: false
+          closed: false,
+          origin: 'automation',
+          tab: false
         },
         replying: run === 5,
         messages: [text(`result-${run}`, preview, minutes)]
       }
-    })
+    }),
+    {
+      thread: {
+        chatId: 'release:handoff',
+        itemsChatId: 'release:handoff',
+        title: 'ワーカーへの引き継ぎ確認',
+        home: false,
+        live: 'idle',
+        lastActiveAt: at(60 * 30),
+        preview: '検証ワーカーの完了を待っています',
+        closed: false,
+        origin: 'side',
+        tab: false
+      },
+      replying: false,
+      messages: [text('handoff-1', '検証ワーカーの完了を待っています', 60 * 30)]
+    },
+    {
+      thread: {
+        chatId: 'release:legacy',
+        itemsChatId: 'release:legacy',
+        title: '旧リリース手順の相談',
+        home: false,
+        live: 'idle',
+        lastActiveAt: at(60 * 24 * 9),
+        preview: '新しい手順に移行しました',
+        closed: true,
+        closedAt: at(60 * 24 * 9),
+        origin: 'side',
+        tab: false
+      },
+      replying: false,
+      messages: [text('legacy-1', '新しい手順に移行しました', 60 * 24 * 9)]
+    }
   ]
+}
+
+/** Inbox Triage's side chats besides its mail chat: one with its tab open, and its finished runs. */
+export function demoTriageThreads(now: number): MockChat[] {
+  const at = now - 20 * MINUTE
+  return [
+    {
+      thread: {
+        chatId: 'triage:followup',
+        itemsChatId: 'triage:followup',
+        title: '返信待ちの整理',
+        home: false,
+        live: 'idle',
+        lastActiveAt: at,
+        preview: '返信待ちを 4 件に絞りました',
+        closed: false,
+        origin: 'side',
+        tab: true
+      },
+      replying: false,
+      messages: [
+        said('followup-1', '返信待ちを 4 件に絞りました。期限の近い順に並べています。', at)
+      ]
+    },
+    ...demoPastRuns('triage', '受信箱の仕分け', 12, now, 60 * 6)
+  ]
+}
+
+/** A chat the phone starts: no desktop tab, so the phone keeps it open as a tab of its own. */
+export function demoNewThread(chatId: string, at: number): MockChat {
+  return {
+    thread: {
+      chatId,
+      itemsChatId: chatId,
+      title: '新しいチャット',
+      home: false,
+      live: 'idle',
+      lastActiveAt: at,
+      preview: null,
+      closed: false,
+      origin: 'side',
+      tab: false
+    },
+    replying: false,
+    messages: []
+  }
 }

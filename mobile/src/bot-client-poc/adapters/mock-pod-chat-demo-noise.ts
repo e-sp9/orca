@@ -8,6 +8,7 @@ import type {
   AgentJournalRenderItem
 } from '../../../../src/shared/agent-session/journal/agent-session-journal-types'
 import { projectPodMessages } from '../core/pod-transcript'
+import { demoTriageThreads } from './mock-pod-chat-demo-threads'
 import type { MockBot } from './mock-pod-chat-demo-data'
 
 const MINUTE = 60_000
@@ -267,7 +268,9 @@ export function demoNoiseBot(now: number): MockBot {
           live: 'idle',
           lastActiveAt: at(2),
           preview: '完了しました。 NO_REPLY',
-          closed: false
+          closed: false,
+          origin: 'home',
+          tab: true
         },
         replying: false,
         messages
@@ -282,10 +285,14 @@ export function demoNoiseBot(now: number): MockBot {
           lastActiveAt: at(33),
           // The host's line for a chat whose last message was mail.
           preview: `──── From: STRUCTWORKER_DEMO (structworker_demo) (worker_done) ──── Subject: Done: 週次レポートの集計`,
-          closed: false
+          closed: false,
+          // A mail chat that finished: its tab closed, so it is history.
+          origin: 'side',
+          tab: false
         },
         ...hiddenTurn
-      }
+      },
+      ...demoTriageThreads(now)
     ]
   }
 }

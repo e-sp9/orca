@@ -1,11 +1,12 @@
 import type { PodFocusTarget } from './PodOverlay'
 // The chat's … menu: things that all work from here. The bot's profile, a search inside this chat,
-// the bot's other chats, a new chat, pinning the bot and putting it in a group, and reading the
-// lists again.
+// the bot's other chats, closing or deleting this one (not Home), a new chat, pinning the bot and
+// putting it in a group, and reading the lists again.
 import { SearchIcon } from './PodIcons'
 import { ComposeIcon, PinIcon, ProfileIcon, RefreshIcon, SwitchIcon } from './PodMenuIcons'
 import { GroupsIcon } from './PodOrganizeIcons'
 import { PodPopover, type PodPopoverItem } from './PodPopover'
+import { TabCloseIcon } from './PodThreadIcons'
 
 export function PodChatMenu(props: {
   top: number
@@ -20,6 +21,8 @@ export function PodChatMenu(props: {
   onOpenProfile: () => void
   onSearch: () => void
   onOpenThreads: () => void
+  /** The open chat's tidy-up sheet; absent on Home, which is never closed or deleted. */
+  onThreadActions?: () => void
   onNewThread: () => void
   onRefresh: () => void
 }) {
@@ -42,6 +45,16 @@ export function PodChatMenu(props: {
       icon: (color) => <SwitchIcon color={color} />,
       onPress: props.onOpenThreads
     },
+    ...(props.onThreadActions
+      ? [
+          {
+            key: 'organize',
+            label: 'このチャットを閉じる・削除…',
+            icon: (color: string) => <TabCloseIcon color={color} />,
+            onPress: props.onThreadActions
+          }
+        ]
+      : []),
     {
       key: 'new',
       label: '新しいチャット',
