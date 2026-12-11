@@ -68,10 +68,12 @@ const FACE_MIN = 64
  */
 export function podNewFaceLayout(
   bodyWidth: number,
-  count: number
-): { width: number; scrolls: boolean } {
+  count: number,
+  more = false
+): { width: number; scrolls: boolean; showAll: boolean } {
   const body = Math.max(0, bodyWidth)
   const shown = Math.max(3, Math.floor(body / FACE_TARGET)) + 0.5
   const width = Math.max(FACE_MIN, Math.floor((body / shown) * 10) / 10)
-  return { width, scrolls: count * width > body + 0.5 }
+  const showAll = more || count * width > body + 0.5
+  return { width, scrolls: (count + Number(showAll)) * width > body + 0.5, showAll }
 }

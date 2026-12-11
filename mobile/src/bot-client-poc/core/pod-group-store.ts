@@ -88,8 +88,13 @@ export function createPodGroupStore(
   storage: PodKeyValueStorage,
   key: string = POD_GROUPS_STORAGE_KEY
 ): PodStore<PodBotGroups> {
-  return createPodJsonStore<PodBotGroups>(storage, key, {
-    parse: parsePodBotGroups,
-    serialize: serializePodBotGroups
-  })
+  return createPodJsonStore<PodBotGroups>(
+    storage,
+    key,
+    {
+      parse: parsePodBotGroups,
+      serialize: serializePodBotGroups
+    },
+    { reportWriteFailure: true }
+  )
 }

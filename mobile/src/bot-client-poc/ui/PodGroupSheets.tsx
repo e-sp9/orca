@@ -2,6 +2,7 @@
 // menu, the chat's … menu or its profile; a new group can be made right there, and the bot goes
 // into it), and picking the bots of a group (from an empty group's own screen, or right after the
 // section was made from ＋), ended by 完了.
+import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { podGroupOf, type PodBotGroups } from '../core/pod-bot-groups'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
@@ -18,6 +19,7 @@ type SheetFrame = {
   topInset: number
   origin: PodFocusTarget
   onClose: () => void
+  storageNotice?: ReactNode
 }
 
 export function PodGroupPickSheet(
@@ -52,6 +54,7 @@ export function PodGroupPickSheet(
         ) : undefined
       }
     >
+      {props.storageNotice}
       <PodSheetRow
         testID="pod-group-pick-none"
         icon={(color) => <CloseIcon color={color} size={14} />}
@@ -90,6 +93,8 @@ export function PodGroupAddSheet(
     pinnedIds: readonly string[]
     glyphOf: (bot: PodBot) => PodGlyph
     onAssign: (botId: string, groupId: string | null) => void
+    onDone: () => void
+    saving: boolean
   }
 ) {
   const theme = usePodTheme()
@@ -104,7 +109,8 @@ export function PodGroupAddSheet(
   ]
   return (
     <PodSheet
-      title={`「${props.group.name}」に Bot を追加`}
+      title="Bot を追加"
+      subtitle={props.group.name}
       onClose={props.onClose}
       bottomInset={props.bottomInset}
       topInset={props.topInset}
@@ -115,17 +121,20 @@ export function PodGroupAddSheet(
           testID="pod-group-add-done"
           accessibilityRole="button"
           accessibilityLabel={doneLabel}
-          onPress={props.onClose}
+          disabled={props.saving}
+          accessibilityState={{ disabled: props.saving }}
+          onPress={props.onDone}
           style={({ pressed }) => [
             styles.done,
             { backgroundColor: theme.pillButton },
-            pressed && styles.donePressed
+            (pressed || props.saving) && styles.donePressed
           ]}
         >
           <Text style={[styles.doneText, { color: theme.pillButtonText }]}>{doneLabel}</Text>
         </Pressable>
       }
     >
+      {props.storageNotice}
       {props.bots.length > 0 ? (
         <Text style={[styles.lead, { color: theme.ink3 }]}>
           タップで入れたり外したりできます。1 つの Bot は 1 つのセクションに入ります。
@@ -155,11 +164,12 @@ export function PodGroupAddSheet(
             detail={detail || null}
             multiline
             current={inside}
+            checked={inside}
             control={
               <View
                 style={[
                   styles.check,
-                  { borderColor: inside ? theme.ink : theme.borderStrong },
+                  { borderColor: inside ? theme.ink : theme.ink3 },
                   inside && { backgroundColor: theme.ink }
                 ]}
               >

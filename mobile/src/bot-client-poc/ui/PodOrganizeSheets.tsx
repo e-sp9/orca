@@ -10,6 +10,7 @@ import type { PodBot } from '../core/pod-chat-model'
 import { PodAvatarSheet } from './PodAvatarSheet'
 import { PodBotActionsSheet } from './PodBotActionsSheet'
 import { PodGroupManageSheet } from './PodGroupManageSheet'
+import { PodGroupStorageNotice } from './PodGroupStorageNotice'
 import { PodGroupCreate } from './PodGroupCreate'
 import { PodGroupAddSheet, PodGroupPickSheet } from './PodGroupSheets'
 import type { PodFocusTarget } from './PodOverlay'
@@ -42,6 +43,7 @@ export function PodOrganizeSheets(props: {
   const theme = usePodTheme()
   const { sheet, organize, bots } = props
   const close = () => props.onSheet(null)
+  const storageNotice = <PodGroupStorageNotice storage={organize} />
   const frame = {
     bottomInset: props.bottomInset,
     topInset: props.topInset,
@@ -64,8 +66,12 @@ export function PodOrganizeSheets(props: {
       sheet.kind === 'group-add')
   ) {
     return (
-      <PodSheet title="セクションを読み込み中…" {...frame}>
-        {null}
+      <PodSheet
+        title={organize.groupsReadFailed ? 'セクション' : 'セクションを読み込み中…'}
+        {...frame}
+        onBack={sheet.kind === 'group-create' ? props.onBackToNew : undefined}
+      >
+        {storageNotice}
       </PodSheet>
     )
   }
@@ -119,6 +125,7 @@ export function PodOrganizeSheets(props: {
           {...frame}
           bot={bot}
           groups={organize.groups}
+          storageNotice={storageNotice}
           onAssign={(groupId) => {
             if (organize.assignGroup(bot.id, groupId)) {
               close()
@@ -142,6 +149,7 @@ export function PodOrganizeSheets(props: {
           {...frame}
           groups={organize.groups}
           bots={bots}
+          storageNotice={storageNotice}
           onChange={organize.changeGroup}
           onCreate={(name) => organize.createGroup(name) !== null}
         />
@@ -154,6 +162,7 @@ export function PodOrganizeSheets(props: {
           onBack={props.onBackToNew}
           testID="pod-sheet-group-create"
         >
+          {storageNotice}
           <Text style={[styles.lead, { color: theme.ink3 }]}>{SECTION_LEAD}</Text>
           <PodGroupCreate
             testID="pod-group-create"
@@ -170,16 +179,24 @@ export function PodOrganizeSheets(props: {
       )
     case 'group-add': {
       const group = organize.groups.groups.find((each) => each.id === sheet.groupId)
-      const done = sheet.fresh
-        ? () => {
-            props.onSectionMade(sheet.groupId)
-            close()
-          }
-        : close
+      const finish = () => {
+        if (sheet.fresh) {
+          props.onSectionMade(sheet.groupId)
+        }
+        close()
+      }
+      const saved = organize.groupsSaveStatus === 'saved'
       return group ? (
         <PodGroupAddSheet
           {...frame}
-          onClose={done}
+          onClose={saved ? finish : close}
+          onDone={() => {
+            if (saved) {
+              finish()
+            }
+          }}
+          saving={!saved}
+          storageNotice={storageNotice}
           group={group}
           groups={organize.groups}
           bots={bots}

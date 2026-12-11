@@ -19,7 +19,8 @@ const storageIdentities = new WeakMap<PodKeyValueStorage, Map<string, object>>()
 export function createPodJsonStore<T>(
   storage: PodKeyValueStorage,
   key: string,
-  codec: { parse: (raw: string | null) => T | null; serialize: (value: T) => string }
+  codec: { parse: (raw: string | null) => T | null; serialize: (value: T) => string },
+  options?: { reportWriteFailure: boolean }
 ): PodStore<T> {
   let keys = storageIdentities.get(storage)
   if (!keys) {
@@ -31,11 +32,13 @@ export function createPodJsonStore<T>(
   return {
     identity,
     load: async () => codec.parse(await storage.getItem(key)),
-    async save(value: T): Promise<void> {
+    async save(value) {
       try {
         await storage.setItem(key, codec.serialize(value))
-      } catch {
-        // A change that fails to save stays for this session only.
+      } catch (error) {
+        if (options?.reportWriteFailure) {
+          throw error
+        }
       }
     }
   }

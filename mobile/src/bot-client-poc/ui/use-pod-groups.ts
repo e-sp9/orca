@@ -12,7 +12,7 @@ import {
   podHostGroupsKey
 } from '../core/pod-group-store'
 import type { PodStore } from '../core/pod-stored'
-import { usePodStored } from './use-pod-stored'
+import { usePodStored, type PodStoredChange } from './use-pod-stored'
 
 export type PodGroupStore = PodStore<PodBotGroups>
 
@@ -23,10 +23,18 @@ export function podAsyncGroupStore(hostId: string): PodGroupStore {
 export const podDemoGroupStore = createPodGroupStore(AsyncStorage, POD_GROUPS_DEMO_STORAGE_KEY)
 
 export function usePodGroups(store: PodGroupStore, initial: PodBotGroups = POD_GROUPS_EMPTY) {
-  const { value, ready, change } = usePodStored<PodBotGroups, PodGroupOp>(
-    store,
-    initial,
-    applyPodGroupOp
-  )
-  return { groups: value, groupsReady: ready, changeGroups: change }
+  const { value, status, saveStatus, change, reload, retrySave, whenSaved } = usePodStored<
+    PodBotGroups,
+    PodGroupOp
+  >(store, initial, applyPodGroupOp)
+  return {
+    groups: value,
+    groupsReady: status === 'loaded',
+    groupsReadFailed: status === 'failed',
+    groupsSaveStatus: saveStatus,
+    reloadGroups: reload,
+    retryGroupsSave: retrySave,
+    whenGroupsSaved: whenSaved,
+    changeGroups: (next: PodStoredChange<PodBotGroups, PodGroupOp>) => change(next, 'loaded')
+  }
 }

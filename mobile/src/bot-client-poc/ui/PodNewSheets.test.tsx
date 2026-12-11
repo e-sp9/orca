@@ -1,12 +1,20 @@
 // @vitest-environment happy-dom
 
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { Pressable, Text, TextInput } from 'react-native'
+import { Pressable, StyleSheet, Text, TextInput } from 'react-native'
 import { afterEach, expect, it, vi } from 'vitest'
+import { LogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
+import { RpcRefusedError } from '../../transport/rpc/rpc-refused-error'
+import { fakeRpcClient } from '../adapters/pod-fake-rpc-client.test-fixture'
+import { createRpcPodChat } from '../adapters/rpc-pod-chat'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { POD_GROUP_MAX, type PodBotGroups } from '../core/pod-bot-groups'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import { createPodMemoryStore } from '../core/pod-stored'
+import { createPodGroupStore } from '../core/pod-group-store'
+import { createPodMemoryStore, type PodStore } from '../core/pod-stored'
+import { PodChatPane } from './PodChatPane'
+import { PodGroupAddSheet } from './PodGroupSheets'
+import { PodTalkList } from './PodTalkList'
 import { PodChatShell } from './PodChatShell'
 
 const dimensions = vi.hoisted(() => ({ width: 390, height: 844, scale: 1, fontScale: 1 }))
@@ -31,18 +39,20 @@ let tree: ReactTestRenderer | undefined
 afterEach(async () => {
   await act(async () => tree?.unmount())
   tree = undefined
+  dimensions.width = 390
+  dimensions.fontScale = 1
 })
 
 function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
+  return Promise.withResolvers<T>()
 }
 
 /** The shell on a phone after the person looked at `design` and came back to the list. */
-async function mountShell(facade: PodChatFacade, initialGroups?: PodBotGroups) {
+async function mountShell(
+  facade: PodChatFacade,
+  initialGroups?: PodBotGroups,
+  groupStore: PodStore<PodBotGroups> = createPodMemoryStore()
+) {
   await act(async () => {
     tree = create(
       <PodChatShell
@@ -52,7 +62,7 @@ async function mountShell(facade: PodChatFacade, initialGroups?: PodBotGroups) {
         initialPinnedIds={['release', 'research']}
         pinnedStore={{ load: async () => null, save: async () => {} }}
         initialGroups={initialGroups}
-        groupStore={createPodMemoryStore<PodBotGroups>()}
+        groupStore={groupStore}
         insets={{ top: 0, bottom: 0 }}
         mode="light"
         followingSystem
@@ -62,7 +72,9 @@ async function mountShell(facade: PodChatFacade, initialGroups?: PodBotGroups) {
       />
     )
   })
-  await press('pod-back')
+  if (dimensions.width < 600) {
+    await press('pod-back')
+  }
 }
 
 const button = (testID: string) =>
@@ -95,6 +107,11 @@ function words(): string[] {
     .findAll((node) => typeof node.props.accessibilityHint === 'string')
     .map((node) => String(node.props.accessibilityHint))
   return [...texts, ...labels, ...hints]
+}
+
+function openChat() {
+  const pane = tree?.root.findByType(PodChatPane).props
+  return { botId: pane?.bot?.id, chatId: pane?.thread?.chatId }
 }
 
 function expectNoDesktopAppName() {
@@ -132,7 +149,7 @@ it('opens 新規作成 from ＋ without starting a chat, then starts one with th
 
   await act(async () => started.resolve('ops:made'))
   expect(shown('pod-sheet-new')).toBe(false)
-  expect(shown('pod-chat-pane')).toBe(true)
+  expect(openChat()).toEqual({ botId: 'ops', chatId: 'ops:made' })
   expect(startThread).toHaveBeenCalledTimes(1)
 })
 
@@ -176,7 +193,7 @@ it('closing 新規作成 makes nothing, and every bot can be searched and picked
   await press(`pod-new-pick-${hidden.id}`)
   expect(startThread.mock.calls).toEqual([[hidden.id]])
   expect(shown('pod-sheet-new-pick')).toBe(false)
-  expect(shown('pod-chat-pane')).toBe(true)
+  expect(openChat()).toEqual({ botId: hidden.id, chatId: await startThread.mock.results[0]?.value })
 })
 
 it('makes a section from ＋, picks its bots in the same sheet and shows it on the list', async () => {
@@ -238,4 +255,188 @@ it('says a section made empty can take bots later, and offers no thirteenth sect
   expect(words()).toContain(`${POD_GROUP_MAX} 個まで作れます。整理から減らせます`)
   expect(words()).not.toContain(`${POD_GROUP_MAX} / ${POD_GROUP_MAX}`)
   expect(shown('pod-new-section-manage')).toBe(true)
+})
+
+it('words the host refusal in Japanese before it can reach the toast', async () => {
+  const fake = fakeRpcClient({
+    'bots.session.start': () => {
+      throw new RpcRefusedError('internal_error', "Orca can't run this agent in a chat here.", {
+        refusal: {
+          code: 'structured_agent_session_unsupported',
+          details: { reason: 'hostUnsupported' }
+        }
+      })
+    }
+  })
+  const rpc = createRpcPodChat({ client: fake.client, host: { id: 'host', name: 'テスト' } })
+  await mountShell({ ...createMockPodChat(), startThread: rpc.startThread })
+  await press('pod-new-open')
+  await press('pod-new-face-ops')
+  expect(shown('pod-sheet-new')).toBe(true)
+  expect(words()).toContain('この接続先では、この Bot と新しいチャットを始められません')
+  expectNoDesktopAppName()
+})
+
+it('leaves Fold on its current Bot when a different Bot disappears before its new chat returns', async () => {
+  dimensions.width = 840
+  const mock = createMockPodChat()
+  const started = deferred<string>()
+  let removed = false
+  await mountShell({
+    ...mock,
+    listBots: async () => (await mock.listBots()).filter((bot) => !removed || bot.id !== 'ops'),
+    startThread: () => started.promise
+  })
+  // The current Bot is design, the requested Bot is ops and the fallback is the first pin, release.
+  const initial = openChat()
+  expect(initial.botId).toBe('design')
+  await press('pod-new-open')
+  await press('pod-new-face-ops')
+  removed = true
+  await act(async () => tree?.root.findByType(PodTalkList).props.onRefresh())
+  expect(shown('pod-new-face-ops')).toBe(false)
+  await act(async () => started.resolve('ops:made'))
+  expect(openChat()).toEqual(initial)
+  expect(shown('pod-sheet-new')).toBe(true)
+  expect(words()).toContain('この Bot が見つかりません。一覧を確認してください')
+})
+
+it.each([
+  ['same', 'success', '新しいチャットを作りました'],
+  ['same', 'unknown', 'チャットを作成できたか確認できませんでした。履歴を確認してください'],
+  ['other', 'success', null],
+  ['other', 'unknown', null]
+])('keeps the screen when the %s host changes route before %s', async (host, result, notice) => {
+  dimensions.width = 840
+  const mock = createMockPodChat()
+  const started = deferred<string>()
+  const original = { ...mock.getHost(), epoch: 1 }
+  let current = original
+  await mountShell({ ...mock, getHost: () => current, startThread: () => started.promise })
+  const initial = openChat()
+  await press('pod-new-open')
+  await press('pod-new-face-ops')
+  // The transport has changed even if React's host subscription has not heard yet.
+  current = { ...original, hostId: host === 'same' ? original.hostId : 'other', epoch: 2 }
+  await act(async () => {
+    if (result === 'success') {
+      started.resolve('ops:made')
+    } else {
+      started.reject(new LogicalClientCutoverError())
+    }
+  })
+  expect(openChat()).toEqual(initial)
+  expect(shown('pod-sheet-new')).toBe(true)
+  expect(
+    words().filter(
+      (word) => word === '新しいチャットを作りました' || word.includes('履歴を確認してください')
+    )
+  ).toEqual(notice === null ? [] : [notice])
+})
+
+it('blocks edits after a failed section read and loads the old data before accepting edits', async () => {
+  const getItem = vi
+    .fn<() => Promise<string | null>>()
+    .mockRejectedValueOnce(new Error('read failed'))
+    .mockResolvedValue('{"groups":[{"id":"old","name":"既存"}]}')
+  const setItem = vi.fn(async () => {})
+  const store = createPodGroupStore({ getItem, setItem })
+  await mountShell(createMockPodChat(), undefined, store)
+  await press('pod-new-open')
+  expect(words()).toContain('セクションを読み込めませんでした')
+  expect(button('pod-new-section-create')?.props.disabled).toBe(true)
+  expect(setItem).not.toHaveBeenCalled()
+  await press('pod-groups-reload')
+  expect(button('pod-new-section-create')?.props.disabled).toBe(false)
+  await press('pod-new-section-create')
+  await press('pod-group-create-preset-仕事')
+  const saved = await store.load()
+  expect(saved?.groups[0]).toEqual({ id: 'old', name: '既存' })
+  expect(setItem).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('既存'))
+})
+
+it('does not report a section saved until its failed write can be retried', async () => {
+  let persisted: string | null = null
+  let failSave = true
+  const store = createPodGroupStore({
+    getItem: async () => persisted,
+    setItem: async (_key, value) => {
+      if (failSave) {
+        throw new Error('disk full')
+      }
+      persisted = value
+    }
+  })
+  await mountShell(createMockPodChat(), undefined, store)
+  await press('pod-new-open')
+  await press('pod-new-section-create')
+  await press('pod-group-create-preset-仕事')
+  await press('pod-group-add-ops')
+  expect(button('pod-group-add-ops')?.props.accessibilityState).toMatchObject({ checked: true })
+  expect(words()).toContain('セクションを保存できませんでした')
+  expect(button('pod-group-add-done')?.props.disabled).toBe(true)
+  await press('pod-group-add-done')
+  expect(shown('pod-sheet-group-add')).toBe(true)
+  expect(words()).not.toContain('「仕事」に Bot を 1 件入れました')
+  expect(await store.load()).toBeNull()
+  failSave = false
+  await press('pod-groups-retry-save')
+  await press('pod-group-add-done')
+  expect(shown('pod-sheet-group-add')).toBe(false)
+  expect(words()).toContain('「仕事」に Bot を 1 件入れました')
+  const saved = await store.load()
+  expect(saved?.groups.find((group) => group.id === saved.memberOf.get('ops'))?.name).toBe('仕事')
+})
+
+it('selects a new section when its only Bot already appears among the pins', async () => {
+  await mountShell(createMockPodChat())
+  await press('pod-new-open')
+  await press('pod-new-section-create')
+  await press('pod-group-create-preset-仕事')
+  expect(button('pod-group-add-release')?.props.accessibilityState).toMatchObject({
+    checked: false
+  })
+  await press('pod-group-add-release')
+  await press('pod-group-add-done')
+  const list = tree?.root.findByType(PodTalkList).props
+  expect(list?.groups.groups.find((group: { id: string }) => group.id === list.groupId)?.name).toBe(
+    '仕事'
+  )
+  expect(list?.groups.memberOf.get('release')).toBe(list?.groupId)
+})
+
+it('keeps the creation controls at least 48dp and the full long section title readable', async () => {
+  dimensions.width = 320
+  dimensions.fontScale = 1.35
+  await mountShell(createMockPodChat())
+  function target(id: string) {
+    const style = button(id)?.props.style
+    const box = StyleSheet.flatten(typeof style === 'function' ? style({ pressed: false }) : style)
+    expect(box.minWidth ?? box.width).toBeGreaterThanOrEqual(48)
+    expect(box.minHeight ?? box.height).toBeGreaterThanOrEqual(48)
+  }
+  target('pod-new-open')
+  await press('pod-new-open')
+  target('pod-sheet-new-close')
+  await press('pod-new-all')
+  target('pod-sheet-new-pick-back')
+  target('pod-sheet-new-pick-close')
+  await press('pod-sheet-new-pick-back')
+  await press('pod-new-section-create')
+  target('pod-group-create-add')
+  target('pod-group-create-preset-仕事')
+  const name = '研究開発企画運用技術資料連絡調査分析改善'
+  const input = tree?.root
+    .findAllByType(TextInput)
+    .find((node) => node.props.testID === 'pod-group-create-input')
+  await act(async () => input?.props.onChangeText(name))
+  await press('pod-group-create-add')
+  const texts = tree?.root.findByType(PodGroupAddSheet).findAllByType(Text)
+  expect(texts?.find((node) => node.props.children === 'Bot を追加')?.props.accessibilityRole).toBe(
+    'header'
+  )
+  const subtitle = texts?.find((node) => node.props.children === name)
+  expect(subtitle).toBeDefined()
+  expect(subtitle?.props.numberOfLines).toBeUndefined()
+  expect(shown('pod-group-add-done')).toBe(true)
 })

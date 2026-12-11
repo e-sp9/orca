@@ -107,6 +107,7 @@ it('reports a delayed chat creation error on the same host after navigation', as
     createThread = usePodThreadCreation({
       facade,
       selectedBotId: 'notes',
+      hasBot: () => true,
       screen,
       reloadThreads: ignore,
       showToast,
@@ -126,7 +127,7 @@ it('reports a delayed chat creation error on the same host after navigation', as
     pending.reject(new Error('作成に失敗しました'))
     await result
   })
-  expect(lastError).toBe('作成に失敗しました')
+  expect(lastError).toBe('新しいチャットを作れませんでした')
 })
 
 function mountChat(

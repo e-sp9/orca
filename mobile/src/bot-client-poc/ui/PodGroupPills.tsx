@@ -3,7 +3,7 @@
 // chip at the end that opens the groups for editing. One row that scrolls sideways. With two
 // groups or more a pill can be dragged along the row to change the order; a bot dragged over a
 // pill lights it up, and letting go there puts the bot in that group.
-import { useMemo, type Ref } from 'react'
+import { useLayoutEffect, useMemo, type Ref, type RefObject } from 'react'
 import {
   type GestureResponderEvent,
   Pressable,
@@ -16,6 +16,8 @@ import type { PodGroupPill } from '../core/pod-group-view'
 import { PodDragItem } from './PodDragItem'
 import type { PodView } from './PodOverlay'
 import { PencilIcon } from './PodIcons'
+import { podMeasure } from './pod-dnd-measure'
+import { podPillRevealOffset } from '../core/pod-group-view'
 import { usePodTheme, type PodTheme } from './pod-theme'
 import type { usePodSortable } from './use-pod-sortable'
 import type { PodTalkDragView } from './use-pod-talk-dnd'
@@ -26,7 +28,7 @@ export function PodGroupPills(props: {
   pills: readonly PodGroupPill[]
   /** The pill picked, or null for "すべて". */
   groupId: string | null
-  activeRef: Ref<PodView>
+  activeRef: RefObject<PodView | null>
   /** A bot being dragged on the talk list: the pill it would land on lights up. */
   drag: PodTalkDragView | null
   /** The row of pills, and each group's pill, for that drag to measure. */
@@ -41,7 +43,7 @@ export function PodGroupPills(props: {
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
-  const { sortable } = props
+  const { sortable, activeRef, groupId } = props
   const sorting = sortable.drag
   const disabled = props.disabled || sorting?.landing === true || props.drag?.landing === true
   const target = props.drag?.target
@@ -66,7 +68,41 @@ export function PodGroupPills(props: {
       </Text>
     </>
   )
-  const allActive = props.groupId === null
+  const allActive = groupId === null
+  const { scroller } = sortable
+  const dragging = sortable.locked || props.dragLocked
+  useLayoutEffect(() => {
+    if (dragging) {
+      return
+    }
+    const controller = new AbortController()
+    let frame = 0
+    const schedule = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        void Promise.all([
+          podMeasure(activeRef.current, controller.signal),
+          podMeasure(scroller.node.current, controller.signal)
+        ]).then(([pill, viewport]) => {
+          if (controller.signal.aborted || !pill || !viewport) {
+            return
+          }
+          const { offset } = scroller.state
+          const next = podPillRevealOffset(pill, viewport, offset, scroller.max())
+          if (next !== offset) {
+            scroller.scrollTo(next)
+          }
+        })
+      })
+    }
+    const unsubscribe = scroller.subscribeBounds(schedule)
+    schedule()
+    return () => {
+      cancelAnimationFrame(frame)
+      controller.abort()
+      unsubscribe()
+    }
+  }, [activeRef, dragging, groupId, scroller])
   return (
     <View ref={props.rowRef} style={styles.strip}>
       <ScrollView
@@ -84,6 +120,7 @@ export function PodGroupPills(props: {
           testID="pod-group-pill-all"
           disabled={disabled}
           accessibilityRole="button"
+          aria-selected={allActive}
           accessibilityState={{ selected: allActive }}
           accessibilityLabel="すべて"
           hitSlop={6}
@@ -127,6 +164,7 @@ export function PodGroupPills(props: {
                     testID={`pod-group-pill-${pill.id}`}
                     accessibilityRole="button"
                     disabled={disabled}
+                    aria-selected={active}
                     accessibilityState={{ selected: active }}
                     accessibilityLabel={label(pill)}
                     hitSlop={6}

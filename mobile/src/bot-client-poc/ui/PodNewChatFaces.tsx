@@ -32,8 +32,11 @@ export function PodNewChatFaces(props: {
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
-  const count = props.faces.length + (props.more ? 1 : 0)
-  const { width, scrolls } = podNewFaceLayout(props.bodyWidth, count)
+  const { width, scrolls, showAll } = podNewFaceLayout(
+    props.bodyWidth,
+    props.faces.length,
+    props.more
+  )
   const busy = props.creatingBotId !== null
   return (
     <ScrollView
@@ -83,7 +86,7 @@ export function PodNewChatFaces(props: {
           </Pressable>
         )
       })}
-      {props.more ? (
+      {showAll ? (
         <Pressable
           testID="pod-new-face-all"
           accessibilityRole="button"
@@ -101,7 +104,7 @@ export function PodNewChatFaces(props: {
           <View style={[styles.allCircle, { backgroundColor: theme.surfaceSoft }]}>
             <AllBotsIcon color={theme.ink2} size={22} />
           </View>
-          <Text numberOfLines={1} style={[styles.name, { color: theme.ink2 }]}>
+          <Text numberOfLines={2} style={[styles.name, { color: theme.ink2 }]}>
             すべての Bot
           </Text>
         </Pressable>

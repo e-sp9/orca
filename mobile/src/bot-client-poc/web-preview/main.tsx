@@ -10,7 +10,7 @@
 // &pins=<0-9> (how many bots are pinned; three without it) &groups=1 (four demo groups;
 // groups=12: the most sections there can be) &group=<group id> (the group pill picked)
 // &collapsed=<section id,…> (folded sections)
-// &host=offline (the host is away) &bots=0 (a host with no bots) &slowStart=1 (a new chat takes a
+// &host=offline (the host is away) &bots=<count> (limit the number of demo bots) &slowStart=1 (a new chat takes a
 // moment, to show the ＋ sheet's waiting face)
 // &avatars=1 (a few bots whose look was picked by hand) &fontScale=1.35 (the phone's text size setting: text
 // grows, the layout's own reading of the scale stays 1).

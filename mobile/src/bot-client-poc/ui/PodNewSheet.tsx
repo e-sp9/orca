@@ -9,6 +9,7 @@ import { POD_GROUP_MAX, type PodBotGroups } from '../core/pod-bot-groups'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
 import { podNewChatFaces } from '../core/pod-new-menu'
 import type { PodReadFailure } from '../core/pod-read-recovery'
+import { PodGroupStorageNotice, type PodGroupStorage } from './PodGroupStorageNotice'
 import { PencilIcon } from './PodIcons'
 import { ChevronRightIcon } from './PodMenuIcons'
 import { PodNewChatFaces } from './PodNewChatFaces'
@@ -16,7 +17,7 @@ import { SectionAddIcon } from './PodOrganizeIcons'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodSheet, PodSheetRow, podSheetBodyWidth } from './PodSheet'
 import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
-import { POD_NEW_CHAT_OFFLINE } from './use-pod-thread-creation'
+import { POD_NEW_CHAT_OFFLINE } from '../core/pod-thread-start-failure'
 
 export type PodNewBots = {
   bots: readonly PodBot[]
@@ -57,7 +58,7 @@ export function PodNewSheet(
   props: SheetFrame & {
     data: PodNewBots
     groups: PodBotGroups
-    groupsReady: boolean
+    groupStorage: PodGroupStorage
     onPickAll: () => void
     onCreateSection: () => void
     onManageSections: () => void
@@ -156,6 +157,7 @@ export function PodNewSheet(
       )}
 
       <View style={styles.rule} />
+      <PodGroupStorageNotice storage={props.groupStorage} />
       <PodSheetRow
         testID="pod-new-section-create"
         icon={(color) => <SectionAddIcon color={color} size={19} />}
@@ -170,7 +172,7 @@ export function PodNewSheet(
         multiline
         // At the limit the detail says the count, and the label keeps its line at 135% text.
         trailing={sectionCount > 0 && !full ? `${sectionCount} / ${POD_GROUP_MAX}` : null}
-        disabled={full || !props.groupsReady}
+        disabled={full || !props.groupStorage.groupsReady}
         onPress={props.onCreateSection}
       />
       {sectionCount > 0 ? (
@@ -179,7 +181,7 @@ export function PodNewSheet(
           icon={(color) => <PencilIcon color={color} size={15} />}
           label="セクションを整理"
           control={<ChevronRightIcon color={theme.ink3} size={16} />}
-          disabled={!props.groupsReady}
+          disabled={!props.groupStorage.groupsReady}
           onPress={props.onManageSections}
         />
       ) : null}

@@ -117,7 +117,7 @@ describe('the group store', () => {
     expect(await createPodGroupStore(storage, POD_GROUPS_DEMO_STORAGE_KEY).load()).toBeNull()
   })
 
-  it('rejects a failed read and swallows a failed write', async () => {
+  it('rejects storage read and write failures', async () => {
     const store = createPodGroupStore({
       getItem: async () => {
         throw new Error('locked')
@@ -127,6 +127,6 @@ describe('the group store', () => {
       }
     })
     await expect(store.load()).rejects.toThrow('locked')
-    await expect(store.save(state)).resolves.toBeUndefined()
+    await expect(store.save(state)).rejects.toThrow('locked')
   })
 })

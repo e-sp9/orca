@@ -10,7 +10,7 @@ import {
   type PodBotGroups
 } from '../core/pod-bot-groups'
 import { PlusIcon } from './PodIcons'
-import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
+import { POD_MIN_TAP_TARGET, POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
 
 export function PodGroupCreate(props: {
   groups: PodBotGroups
@@ -111,8 +111,9 @@ function createStyles(theme: PodTheme) {
       outlineWidth: 0
     },
     add: {
-      minHeight: POD_TOUCH,
-      borderRadius: POD_TOUCH / 2,
+      minHeight: POD_MIN_TAP_TARGET,
+      minWidth: POD_MIN_TAP_TARGET,
+      borderRadius: POD_MIN_TAP_TARGET / 2,
       paddingHorizontal: 18,
       alignItems: 'center',
       justifyContent: 'center',
@@ -126,8 +127,9 @@ function createStyles(theme: PodTheme) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      minHeight: 36,
-      borderRadius: 18,
+      minHeight: POD_MIN_TAP_TARGET,
+      minWidth: POD_MIN_TAP_TARGET,
+      borderRadius: POD_MIN_TAP_TARGET / 2,
       paddingHorizontal: 13,
       paddingVertical: 6,
       borderWidth: 1,

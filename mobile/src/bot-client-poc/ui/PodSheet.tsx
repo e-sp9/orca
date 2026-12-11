@@ -47,6 +47,7 @@ const SHEET_CENTRED_MARGIN = 24
 
 export function PodSheet({
   title,
+  subtitle,
   onClose,
   children,
   full,
@@ -61,6 +62,7 @@ export function PodSheet({
   testID
 }: {
   title: string
+  subtitle?: string
   onClose: () => void
   /** Back to the sheet this one was opened from. */
   onBack?: () => void
@@ -94,11 +96,12 @@ export function PodSheet({
       testID={testID ? `${testID}-close` : undefined}
       accessibilityRole="button"
       accessibilityLabel="閉じる"
-      hitSlop={6}
       onPress={onClose}
-      style={[styles.close, { backgroundColor: theme.surfaceSoft }]}
+      style={styles.close}
     >
-      <CloseIcon color={theme.ink} size={15} />
+      <View style={[styles.closeFace, { backgroundColor: theme.surfaceSoft }]}>
+        <CloseIcon color={theme.ink} size={15} />
+      </View>
     </Pressable>
   )
   usePodOverlayFocus(() => close.current, origin)
@@ -130,7 +133,7 @@ export function PodSheet({
           accessibilityRole={Platform.OS === 'web' ? 'dialog' : undefined}
           aria-modal
           accessibilityViewIsModal
-          accessibilityLabel={title}
+          accessibilityLabel={subtitle ? `${title}：${subtitle}` : title}
           style={[
             styles.sheet,
             { backgroundColor: theme.surface, borderColor: theme.border },
@@ -143,29 +146,35 @@ export function PodSheet({
             fixedHeight && lift > 0 && styles.historyKeyboard
           ]}
         >
-          <View style={styles.titleRow}>
+          <View style={[styles.titleRow, onBack && styles.titleRowWithBack]}>
             {onBack ? (
               <Pressable
                 ref={close}
                 testID={testID ? `${testID}-back` : undefined}
                 accessibilityRole="button"
                 accessibilityLabel="戻る"
-                hitSlop={6}
                 onPress={onBack}
-                style={[styles.close, { backgroundColor: theme.surfaceSoft }]}
+                style={styles.close}
               >
-                <BackIcon color={theme.ink} size={16} />
+                <View style={[styles.closeFace, { backgroundColor: theme.surfaceSoft }]}>
+                  <BackIcon color={theme.ink} size={16} />
+                </View>
               </Pressable>
             ) : (
               closeButton
             )}
-            <Text
-              numberOfLines={toolbar ? 2 : 1}
-              accessibilityRole="header"
-              style={[styles.title, { color: theme.ink }]}
-            >
-              {title}
-            </Text>
+            <View style={styles.titleBody}>
+              <Text
+                numberOfLines={onBack || toolbar ? 2 : 1}
+                accessibilityRole="header"
+                style={[styles.title, { color: theme.ink }]}
+              >
+                {title}
+              </Text>
+              {subtitle ? (
+                <Text style={[styles.subtitle, { color: theme.ink3 }]}>{subtitle}</Text>
+              ) : null}
+            </View>
             {onBack ? closeButton : null}
           </View>
           {toolbar}
@@ -199,6 +208,7 @@ export function PodSheetRow({
   control,
   stacked,
   current,
+  checked,
   onPress,
   disabled,
   busy,
@@ -219,6 +229,7 @@ export function PodSheetRow({
   stacked?: boolean
   /** The row is what's open now. */
   current?: boolean
+  checked?: boolean
   onPress?: (event: GestureResponderEvent) => void
   disabled?: boolean
   /** What the row started is under way. */
@@ -234,6 +245,7 @@ export function PodSheetRow({
         <View
           style={[
             styles.rowIcon,
+            disabled && styles.rowDisabled,
             { backgroundColor: current ? theme.surfaceHover : theme.surfaceSoft }
           ]}
         >
@@ -243,7 +255,12 @@ export function PodSheetRow({
       <View style={styles.rowBody}>
         <Text
           numberOfLines={multiline ? 2 : 1}
-          style={[styles.rowLabel, { color: theme.ink }, current && styles.rowLabelCurrent]}
+          style={[
+            styles.rowLabel,
+            { color: theme.ink },
+            current && styles.rowLabelCurrent,
+            disabled && styles.rowDisabled
+          ]}
         >
           {label}
         </Text>
@@ -259,7 +276,8 @@ export function PodSheetRow({
           style={[
             styles.rowTrailing,
             { color: trailingAccent ? theme.statusAccent : theme.ink3 },
-            trailingAccent && styles.rowTrailingAccent
+            trailingAccent && styles.rowTrailingAccent,
+            disabled && styles.rowDisabled
           ]}
         >
           {trailing}
@@ -293,17 +311,17 @@ export function PodSheetRow({
       testID={testID}
       onPress={onPress}
       disabled={disabled}
-      accessibilityRole="button"
+      accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
+      aria-checked={checked}
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{
-        ...(current ? { selected: true } : {}),
+        ...(checked === undefined ? { selected: current } : { checked }),
         ...(disabled ? { disabled: true } : {}),
         ...(busy ? { busy: true } : {})
       }}
       style={({ pressed }) => [
         styles.row,
-        (pressed || current) && { backgroundColor: theme.surfaceSoft },
-        disabled && styles.rowDisabled
+        (pressed || current) && { backgroundColor: theme.surfaceSoft }
       ]}
     >
       {content}
@@ -351,14 +369,24 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     paddingHorizontal: 2
   },
-  title: { fontSize: 17, fontWeight: '600', flex: 1, letterSpacing: -0.1 },
+  titleRowWithBack: { gap: 6 },
+  titleBody: { flex: 1, minWidth: 0, gap: 2 },
+  title: { fontSize: 17, fontWeight: '600', letterSpacing: -0.1 },
+  subtitle: { fontSize: 13.5, lineHeight: 20 },
   close: {
+    width: POD_MIN_TAP_TARGET,
+    height: POD_MIN_TAP_TARGET,
+    borderRadius: POD_MIN_TAP_TARGET / 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  },
+  closeFace: {
     width: 36,
     height: 36,
     borderRadius: 18,
     alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0
+    justifyContent: 'center'
   },
   row: {
     flexDirection: 'row',
@@ -369,7 +397,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 16
   },
-  // A row that can't be pressed now reads as dimmed, not as one that ignores the tap.
   rowDisabled: { opacity: 0.42 },
   rowIcon: {
     width: 36,

@@ -159,3 +159,15 @@ export function podTalkListView(input: {
     emptyGroup: groupId !== null && scoped.length === 0
   }
 }
+
+export function podPillRevealOffset(
+  pill: { x: number; width: number },
+  viewport: { x: number; width: number },
+  offset: number,
+  max: number
+): number {
+  const left = pill.x - viewport.x
+  const right = left + pill.width - viewport.width
+  const shift = left < 0 ? left : Math.max(0, right)
+  return Math.min(max, Math.max(0, offset + shift))
+}

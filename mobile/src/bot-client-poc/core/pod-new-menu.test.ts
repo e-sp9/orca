@@ -100,10 +100,17 @@ describe('podNewChatPicks', () => {
 describe('podNewFaceLayout', () => {
   it('leaves half a tile at the edge when the row scrolls, and stays put when it fits', () => {
     // A 390 phone's sheet body, a 320 phone's, and a Fold's centred card.
-    expect(podNewFaceLayout(364, 9)).toEqual({ width: 80.8, scrolls: true })
-    expect(podNewFaceLayout(294, 9)).toEqual({ width: 84, scrolls: true })
-    expect(podNewFaceLayout(414, 9)).toEqual({ width: 75.2, scrolls: true })
-    expect(podNewFaceLayout(364, 4)).toEqual({ width: 80.8, scrolls: false })
+    expect(podNewFaceLayout(364, 9)).toEqual({ width: 80.8, scrolls: true, showAll: true })
+    expect(podNewFaceLayout(294, 9)).toEqual({ width: 84, scrolls: true, showAll: true })
+    expect(podNewFaceLayout(414, 9)).toEqual({ width: 75.2, scrolls: true, showAll: true })
+    expect(podNewFaceLayout(364, 4)).toEqual({ width: 80.8, scrolls: false, showAll: false })
     expect(podNewFaceLayout(120, 3).width).toBe(64)
   })
+})
+
+it('shows the all-Bots tile when five faces overflow the sheet or the row omitted Bots', () => {
+  expect(podNewFaceLayout(294, 5).showAll).toBe(true)
+  expect(podNewFaceLayout(364, 5).showAll).toBe(true)
+  expect(podNewFaceLayout(414, 5).showAll).toBe(false)
+  expect(podNewFaceLayout(414, 5, true).showAll).toBe(true)
 })

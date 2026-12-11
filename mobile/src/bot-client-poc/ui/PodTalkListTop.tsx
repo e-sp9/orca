@@ -15,7 +15,13 @@ import type { PodHostLink } from '../core/pod-chat-model'
 import type { PodListFilter } from '../core/pod-bot-list'
 import { PodDemoTag } from './PodDemoTag'
 import { DesktopIcon, PlusIcon } from './PodIcons'
-import { POD_TOUCH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
+import {
+  POD_MIN_TAP_TARGET,
+  POD_TOUCH,
+  podFloatShadow,
+  usePodTheme,
+  type PodTheme
+} from './pod-theme'
 
 export function PodTalkListTop(props: {
   /** Beside an open chat: the host's name sits by its button (the chat carries the DEMO tag). */
@@ -42,10 +48,12 @@ export function PodTalkListTop(props: {
         accessibilityRole="button"
         accessibilityLabel={`接続先 ${props.host.name} と設定`}
         onPress={props.onOpenHost}
-        style={[styles.circle, podFloatShadow(theme)]}
+        style={styles.target}
       >
-        <DesktopIcon color={theme.ink} size={19} />
-        <View style={[styles.hostDot, { backgroundColor: hostDot, borderColor: props.canvas }]} />
+        <View style={[styles.circle, podFloatShadow(theme)]}>
+          <DesktopIcon color={theme.ink} size={19} />
+          <View style={[styles.hostDot, { backgroundColor: hostDot, borderColor: props.canvas }]} />
+        </View>
       </Pressable>
       {props.wide ? (
         <Text numberOfLines={1} style={styles.hostName}>
@@ -61,9 +69,11 @@ export function PodTalkListTop(props: {
         accessibilityHint="新しいチャットやセクションを作ります"
         accessibilityState={{ expanded: props.newOpen }}
         onPress={props.onOpenNew}
-        style={[styles.circle, podFloatShadow(theme)]}
+        style={styles.target}
       >
-        <PlusIcon color={theme.ink} size={20} />
+        <View style={[styles.circle, podFloatShadow(theme)]}>
+          <PlusIcon color={theme.ink} size={20} />
+        </View>
       </Pressable>
     </View>
   )
@@ -131,6 +141,13 @@ function createStyles(theme: PodTheme) {
     },
     middle: { flex: 1, flexDirection: 'row', alignItems: 'center' },
     hostName: { flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: '500', color: theme.ink2 },
+    target: {
+      width: POD_MIN_TAP_TARGET,
+      height: POD_MIN_TAP_TARGET,
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0
+    },
     circle: {
       width: POD_TOUCH,
       height: POD_TOUCH,

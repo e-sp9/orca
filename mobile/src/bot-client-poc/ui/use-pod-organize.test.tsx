@@ -9,7 +9,6 @@ import { podBotThemeColor, POD_BOT_THEME_NEUTRAL } from '../core/pod-bot-theme'
 import { resetPodHostPicturesMemory } from '../core/pod-host-pictures'
 import { CLEAR, TEAL, testPngUri } from '../core/pod-png.test-fixture'
 import { usePodAvatars, podAsyncAvatarStore } from './use-pod-avatars'
-import { podAsyncGroupStore, usePodGroups } from './use-pod-groups'
 import { usePodOrganize, type PodOrganizeOptions } from './use-pod-organize'
 
 const storage = vi.hoisted(() => ({
@@ -75,17 +74,11 @@ function mount<T>(useValue: (hostId: string) => T, hostId = 'host') {
 }
 
 const stores = {
-  avatars: new Map<string, ReturnType<typeof podAsyncAvatarStore>>(),
-  groups: new Map<string, ReturnType<typeof podAsyncGroupStore>>()
+  avatars: new Map<string, ReturnType<typeof podAsyncAvatarStore>>()
 }
 function avatarStore(hostId: string) {
   const store = stores.avatars.get(hostId) ?? podAsyncAvatarStore(hostId)
   stores.avatars.set(hostId, store)
-  return store
-}
-function groupStore(hostId: string) {
-  const store = stores.groups.get(hostId) ?? podAsyncGroupStore(hostId)
-  stores.groups.set(hostId, store)
   return store
 }
 
@@ -140,60 +133,6 @@ it('keeps each host’s avatars apart, also for a change still waiting on its re
     ['podchat.botAvatars.v1.other', '{"notes":{"shape":"pebble"}}'],
     [AVATARS, '{"release":{"shape":"capsule"},"ops":{"shape":"orbit"}}']
   ])
-})
-
-it('replays group changes made before the read on top of the saved groups', async () => {
-  const load = delayNextLoad()
-  const groups = mount((hostId) => usePodGroups(groupStore(hostId)))
-
-  act(() => {
-    groups.current.changeGroups({ kind: 'create', id: 'new', name: '新規', botId: 'ops' })
-  })
-  act(() => {
-    groups.current.changeGroups({ kind: 'collapse', sectionId: 'new', collapsed: true })
-  })
-  expect(groups.current.groups.groups).toEqual([{ id: 'new', name: '新規' }])
-  expect(storage.setItem).not.toHaveBeenCalled()
-
-  await load.finish({
-    groups: [{ id: 'work', name: '仕事' }],
-    memberOf: { release: 'work', ops: 'work' },
-    collapsed: []
-  })
-  expect(groups.current.groups.groups).toEqual([
-    { id: 'work', name: '仕事' },
-    { id: 'new', name: '新規' }
-  ])
-  expect(podGroupOf(groups.current.groups, 'release')?.id).toBe('work')
-  expect(podGroupOf(groups.current.groups, 'ops')?.id).toBe('new')
-  expect(storage.setItem.mock.calls).toEqual([
-    [
-      GROUPS,
-      '{"groups":[{"id":"work","name":"仕事"},{"id":"new","name":"新規"}],' +
-        '"memberOf":{"release":"work","ops":"new"},"collapsed":["new"]}'
-    ]
-  ])
-
-  // An operation that changes nothing (a taken name) writes nothing.
-  act(() => {
-    groups.current.changeGroups({ kind: 'create', id: 'again', name: '仕事' })
-  })
-  expect(storage.setItem).toHaveBeenCalledTimes(1)
-})
-
-it('never writes groups over storage it could not read', async () => {
-  const load = delayNextLoad()
-  const groups = mount((hostId) => usePodGroups(groupStore(hostId)))
-  act(() => {
-    groups.current.changeGroups({ kind: 'create', id: 'a', name: 'A' })
-  })
-  await load.fail()
-  act(() => {
-    groups.current.changeGroups({ kind: 'create', id: 'b', name: 'B' })
-  })
-
-  expect(groups.current.groups.groups.map((group) => group.name)).toEqual(['A', 'B'])
-  expect(storage.setItem).not.toHaveBeenCalled()
 })
 
 function mountOrganize(
@@ -299,10 +238,8 @@ it('makes a group with a bot in it, narrows to it, and widens again when it is d
   expect(madeId).toBe(made?.id)
   expect(podGroupOf(organize.current.groups, 'a')?.id).toBe(made?.id)
 
-  act(() => {
+  await act(async () => {
     organize.current.assignGroup('b', made?.id ?? null)
-  })
-  act(() => {
     organize.current.assignGroup('a', null)
   })
   expect(toasts).toEqual([

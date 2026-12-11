@@ -69,7 +69,7 @@ export function PodChatShellSheets(props: {
             onClose={() => props.onSheet(null)}
             data={props.newBots}
             groups={props.organize.groups}
-            groupsReady={props.organize.groupsReady}
+            groupStorage={props.organize}
             onPickAll={() => props.onSheet({ kind: 'new-chat-pick' })}
             onCreateSection={() => props.onSheet({ kind: 'group-create' })}
             onManageSections={() => props.onSheet({ kind: 'groups' })}

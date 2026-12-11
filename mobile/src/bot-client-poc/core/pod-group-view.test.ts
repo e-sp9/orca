@@ -4,6 +4,7 @@ import { POD_GROUPS_EMPTY, POD_GROUP_OTHER, type PodBotGroups } from './pod-bot-
 import type { PodBot } from './pod-chat-model'
 import {
   podGroupPills,
+  podPillRevealOffset,
   podGroupSections,
   podStagePin,
   podListStaged,
@@ -240,4 +241,11 @@ describe('a pin’s place on the stage', () => {
     expect(podStagePin(stage, 'ops', podListStaged(shown))).toBeNull()
     expect(view({ pins: ['release', 'ops'], ...shown }).stage).toEqual([])
   })
+})
+
+it('reveals a selected pill from either edge using its measured viewport', () => {
+  const viewport = { x: 30, width: 300 }
+  expect(podPillRevealOffset({ x: 360, width: 78 }, viewport, 120, 400)).toBe(228)
+  expect(podPillRevealOffset({ x: 10, width: 70 }, viewport, 120, 400)).toBe(100)
+  expect(podPillRevealOffset({ x: 90, width: 80 }, viewport, 120, 400)).toBe(120)
 })

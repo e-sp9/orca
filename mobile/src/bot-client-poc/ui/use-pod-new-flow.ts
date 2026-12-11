@@ -35,9 +35,7 @@ export function usePodNewFlow(
     facade: input.facade,
     selectedBotId: input.selectedBotId,
     screen: input.screen,
-    generation: `${host.hostId}:${host.epoch ?? 0}`,
-    connected,
-    nameOf: (botId) => botList.bots.find((each) => each.id === botId)?.name ?? null,
+    hasBot: (botId) => botList.bots.some((each) => each.id === botId),
     reloadThreads: input.reloadThreads,
     showToast,
     onCreated: input.onCreated
@@ -61,20 +59,18 @@ export function usePodNewFlow(
     if (!made) {
       return
     }
-    const members = countedBots.filter(
-      (each) => organize.groups.memberOf.get(each.id) === groupId
-    ).length
+    const members = countedBots.filter((each) => organize.groups.memberOf.get(each.id) === groupId)
     if (input.filter === 'needs-you') {
       input.setFilter('all')
     }
-    // An empty section shows only on its own pill, where it offers to add bots.
-    if (members === 0 || (organize.groupId !== null && organize.groupId !== groupId)) {
+    const showsHeading = members.some((bot) => !organize.pinnedIds.includes(bot.id))
+    if (!showsHeading || (organize.groupId !== null && organize.groupId !== groupId)) {
       organize.setGroupId(groupId)
     }
     showToast(
-      members === 0
+      members.length === 0
         ? `「${made.name}」を作りました。Bot を長押し・ドラッグして入れられます`
-        : `「${made.name}」に Bot を ${members} 件入れました`
+        : `「${made.name}」に Bot を ${members.length} 件入れました`
     )
   }
   return { ...creation, newBots, showMadeSection }

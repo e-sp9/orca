@@ -21,7 +21,7 @@ import type { PodNewBots } from './PodNewSheet'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodSheet, PodSheetRow } from './PodSheet'
 import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
-import { POD_NEW_CHAT_OFFLINE } from './use-pod-thread-creation'
+import { POD_NEW_CHAT_OFFLINE } from '../core/pod-thread-start-failure'
 
 export function PodNewChatPickSheet(props: {
   bottomInset: number

@@ -2,14 +2,18 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { PodStore } from '../core/pod-stored'
 
 type Status = 'pending' | 'loaded' | 'failed'
-type Snapshot<T> = { value: T; status: Status }
+type SaveStatus = 'saved' | 'saving' | 'failed'
+type Snapshot<T> = { value: T; status: Status; saveStatus: SaveStatus }
 
 export type PodStoredChange<T, Op> = Op | ((current: T) => Op | null)
 
-type Change<T, Op> = (next: PodStoredChange<T, Op>, readyOnly?: boolean) => T | null
+type Change<T, Op> = (next: PodStoredChange<T, Op>, readyOnly?: boolean | 'loaded') => T | null
 type Entry<T, Op> = {
   snapshot: Snapshot<T>
   change: Change<T, Op>
+  reload: () => void
+  retrySave: () => void
+  whenSaved: () => Promise<boolean>
   subscribe: (listener: (snapshot: Snapshot<T>) => void) => () => void
 }
 
@@ -28,35 +32,62 @@ function storedEntry<T, Op extends object>(
   }
   const listeners = new Set<(snapshot: Snapshot<T>) => void>()
   const operations: Op[] = []
-  let saving: Promise<void> | null = null
+  let saving: Promise<boolean> | null = null
 
   const release = () => {
     if (entry.snapshot.status !== 'pending' && saving === null && listeners.size === 0) {
       entries.delete(identity)
     }
   }
-  const save = (value: T) => {
-    const write = () => store.save(value).catch(() => {})
-    const queued = saving ? saving.then(write) : write()
-    saving = queued
-    void queued.then(() => {
-      if (saving === queued) {
-        saving = null
-        release()
-      }
-    })
-  }
-  const publish = (value: T, status: Status) => {
-    entry.snapshot = { value, status }
+  const publish = (changes: Partial<Snapshot<T>>) => {
+    entry.snapshot = { ...entry.snapshot, ...changes }
     for (const listener of listeners) {
       listener(entry.snapshot)
     }
   }
+  const save = (value: T) => {
+    const write = async () => {
+      try {
+        await store.save(value)
+        return true
+      } catch {
+        return false
+      }
+    }
+    const queued = saving ? saving.then(write) : write()
+    saving = queued
+    publish({ value, saveStatus: 'saving' })
+    void queued.then((saved) => {
+      if (saving === queued) {
+        saving = null
+        publish({ saveStatus: saved ? 'saved' : 'failed' })
+        release()
+      }
+    })
+  }
+  const load = async () => {
+    let saved: T | null
+    try {
+      saved = await store.load()
+    } catch {
+      operations.length = 0
+      publish({ status: 'failed' })
+      release()
+      return
+    }
+    const base = saved ?? initial
+    const updated = operations.splice(0).reduce(apply, base)
+    if (updated !== base) {
+      save(updated)
+    }
+    publish({ value: updated, status: 'loaded' })
+    release()
+  }
   const entry: Entry<T, Op> = {
-    snapshot: { value: initial, status: 'pending' },
+    snapshot: { value: initial, status: 'pending', saveStatus: 'saved' },
     change(next, readyOnly) {
       const { value, status } = entry.snapshot
-      if (readyOnly && status === 'pending') {
+      if ((readyOnly === 'loaded' && status !== 'loaded') || (readyOnly && status === 'pending')) {
         return null
       }
       const op = typeof next === 'function' ? next(value) : next
@@ -72,10 +103,23 @@ function storedEntry<T, Op extends object>(
       }
       if (status === 'loaded') {
         save(updated)
+      } else {
+        publish({ value: updated })
       }
-      publish(updated, status)
       return updated
     },
+    reload() {
+      if (entry.snapshot.status === 'failed') {
+        publish({ status: 'pending' })
+        void load()
+      }
+    },
+    retrySave() {
+      if (entry.snapshot.saveStatus === 'failed') {
+        save(entry.snapshot.value)
+      }
+    },
+    whenSaved: async () => saving ?? entry.snapshot.saveStatus === 'saved',
     subscribe(listener) {
       listeners.add(listener)
       listener(entry.snapshot)
@@ -87,22 +131,7 @@ function storedEntry<T, Op extends object>(
   }
 
   entries.set(identity, entry)
-  void store.load().then(
-    (saved) => {
-      const base = saved ?? initial
-      const updated = operations.splice(0).reduce(apply, base)
-      if (updated !== base) {
-        save(updated)
-      }
-      publish(updated, 'loaded')
-      release()
-    },
-    () => {
-      operations.length = 0
-      publish(entry.snapshot.value, 'failed')
-      release()
-    }
-  )
+  void load()
   return entry
 }
 
@@ -110,7 +139,7 @@ export function usePodStored<T, Op extends object>(
   store: PodStore<T>,
   initial: T,
   apply: (value: T, op: Op) => T
-): { value: T; ready: boolean; change: Change<T, Op> } {
+) {
   const active = useRef<{ store: PodStore<T>; entry: Entry<T, Op> } | null>(null)
   const defaults = useRef({ initial, apply })
   const [shown, setShown] = useState<{ store: PodStore<T>; snapshot: Snapshot<T> } | null>(null)
@@ -134,10 +163,29 @@ export function usePodStored<T, Op extends object>(
       active.current?.store === store ? active.current.entry.change(next, readyOnly) : null,
     [store]
   )
+  const reload = useCallback(() => {
+    if (active.current?.store === store) {
+      active.current.entry.reload()
+    }
+  }, [store])
+  const retrySave = useCallback(() => {
+    if (active.current?.store === store) {
+      active.current.entry.retrySave()
+    }
+  }, [store])
+  const whenSaved = useCallback(async () => {
+    const entry = active.current?.store === store ? active.current : null
+    return entry !== null && (await entry.entry.whenSaved()) && active.current === entry
+  }, [store])
   const snapshot = shown?.store === store ? shown.snapshot : null
   return {
     value: snapshot?.value ?? initial,
     ready: snapshot !== null && snapshot.status !== 'pending',
-    change
+    status: snapshot?.status ?? 'pending',
+    saveStatus: snapshot?.saveStatus ?? 'saved',
+    change,
+    reload,
+    retrySave,
+    whenSaved
   }
 }

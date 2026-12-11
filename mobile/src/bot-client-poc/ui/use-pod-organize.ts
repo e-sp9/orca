@@ -3,7 +3,7 @@
 // group each is in and which group the list is narrowed to.
 // All three are kept per host (the demo host's under keys of its own) and say what happened in a
 // toast where the change isn't in front of the person already.
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { POD_PINNED_MAX, podPinnedBots } from '../core/pod-bot-list'
 import {
   podGroupName,
@@ -25,6 +25,7 @@ import {
 import type { PodPinnedStore } from '../core/pod-pinned-store'
 import type { PodTalkDrop } from '../core/pod-talk-dnd'
 import type { PodFocusTarget } from './PodOverlay'
+import type { PodShowToast } from './PodToast'
 import type { PodBotsRead } from './use-pod-bots'
 import type { PodOrganizeSheet } from './pod-organize-sheet'
 import {
@@ -62,7 +63,7 @@ export function usePodOrganize(input: {
   botList: Pick<PodBotsRead, 'bots' | 'loaded' | 'loading' | 'error'> &
     Partial<Pick<PodBotsRead, 'pictureRetry'>>
   options: PodOrganizeOptions
-  showToast: (message: string) => void
+  showToast: PodShowToast
 }) {
   const { facade, botList, options, showToast } = input
   const { hostId } = input.host
@@ -79,10 +80,23 @@ export function usePodOrganize(input: {
   )
   const pins = usePodPinned(options.pinnedStore ?? stores.pinned, options.initialPinnedIds)
   const avatars = usePodAvatars(options.avatarStore ?? stores.avatars, options.initialAvatars)
-  const { groups, groupsReady, changeGroups } = usePodGroups(
-    options.groupStore ?? stores.groups,
-    options.initialGroups
-  )
+  const sectionStore = usePodGroups(options.groupStore ?? stores.groups, options.initialGroups)
+  const { groups, groupsReady, changeGroups, groupsSaveStatus, retryGroupsSave, whenGroupsSaved } =
+    sectionStore
+  const announcedFailure = useRef(false)
+  useEffect(() => {
+    if (groupsSaveStatus === 'failed' && !announcedFailure.current) {
+      showToast('セクションを保存できませんでした', { label: '再保存', onPress: retryGroupsSave })
+    }
+    announcedFailure.current = groupsSaveStatus === 'failed'
+  }, [groupsSaveStatus, retryGroupsSave, showToast])
+  const sayWhenSaved = (message: string) => {
+    void whenGroupsSaved().then((saved) => {
+      if (saved) {
+        showToast(message)
+      }
+    })
+  }
   const [groupId, setGroupId] = useState<string | null>(options.initialGroupId ?? null)
 
   const { pinnedIds, ready: pinsReady, toggle, move, place } = pins
@@ -161,27 +175,32 @@ export function usePodOrganize(input: {
       }
       return next !== null
     }
-    if (toggle(drop.botId, knownBots, true) === null) {
+    if (
+      (drop.groupId !== undefined && !groupsReady) ||
+      toggle(drop.botId, knownBots, true) === null
+    ) {
       return false
     }
     if (drop.groupId === undefined) {
       showToast('ピン留めを外しました')
       return true
     }
-    const updated = changeGroups({ kind: 'assign', botId: drop.botId, groupId: drop.groupId }, true)
+    const updated = changeGroups({ kind: 'assign', botId: drop.botId, groupId: drop.groupId })
     const name = updated ? groupLabel(drop.groupId, updated) : null
-    showToast(
-      name
-        ? `ピン留めを外して「${name}」に入れました`
-        : drop.groupId === null && updated
-          ? 'ピン留めを外してセクションから外しました'
-          : 'ピン留めを外しました'
-    )
+    if (updated) {
+      sayWhenSaved(
+        name
+          ? `ピン留めを外して「${name}」に入れました`
+          : 'ピン留めを外してセクションから外しました'
+      )
+    } else {
+      showToast('ピン留めを外しました')
+    }
     return true
   }
   /** Puts a group at `index` in the order (a drag in the groups sheet or along the pills). */
   const placeGroup = (groupId: string, index: number) =>
-    changeGroups({ kind: 'place', groupId, index }, true) !== null
+    changeGroups({ kind: 'place', groupId, index }) !== null
   const setAvatar = (botId: string, choice: PodAvatarPatch | null) => {
     avatars.setAvatar(botId, choice)
     if (choice === null) {
@@ -189,12 +208,12 @@ export function usePodOrganize(input: {
     }
   }
   const assignGroup = (botId: string, next: string | null) => {
-    const updated = changeGroups({ kind: 'assign', botId, groupId: next }, true)
+    const updated = changeGroups({ kind: 'assign', botId, groupId: next })
     if (!updated) {
       return false
     }
     const name = updated.groups.find((group) => group.id === next)?.name
-    showToast(name ? `「${name}」に入れました` : 'セクションから外しました')
+    sayWhenSaved(name ? `「${name}」に入れました` : 'セクションから外しました')
     return true
   }
   /** Makes a group, and puts `botId` in it when one is given: the new group's id, or null. */
@@ -207,17 +226,17 @@ export function usePodOrganize(input: {
         return null
       }
       return { kind: 'create', id, name, botId }
-    }, true)
+    })
     if (!updated) {
       return null
     }
     if (botId !== undefined) {
-      showToast(`「${podGroupName(name)}」を作って入れました`)
+      sayWhenSaved(`「${podGroupName(name)}」を作って入れました`)
     }
     return id
   }
   const changeGroup = (op: PodGroupOp) => {
-    const updated = changeGroups(op, true)
+    const updated = changeGroups(op)
     if (updated && op.kind === 'remove' && op.groupId === groupId) {
       setGroupId(null)
     }
@@ -227,12 +246,11 @@ export function usePodOrganize(input: {
     pinned,
     scopedPins,
     pinsReady,
-    groupsReady,
+    ...sectionStore,
     glyphOf,
     autoColorOf,
     lookOf,
     choices: avatars.choices,
-    groups,
     groupId,
     setGroupId,
     togglePin,

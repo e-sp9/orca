@@ -32,6 +32,7 @@ export function PodGroupManageSheet(props: {
   topInset: number
   origin: PodFocusTarget
   onClose: () => void
+  storageNotice?: ReactNode
   onChange: (op: PodGroupOp) => void
   onCreate: (name: string) => boolean
 }) {
@@ -94,6 +95,7 @@ export function PodGroupManageSheet(props: {
         scrollEnabled: Platform.OS === 'web' || !sortable.locked
       }}
     >
+      {props.storageNotice}
       {groups.length === 0 ? (
         <Text style={styles.intro}>
           セクションを作ると、一覧の Bot

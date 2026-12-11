@@ -10,12 +10,15 @@ export function previewFacade(params: URLSearchParams): PodChatFacade {
   const facade = demoFacade(params)
   const offline = params.get('host') === 'offline'
   const slow = params.has('slowStart')
+  const botLimit = params.has('bots') ? Number(params.get('bots')) : Number.NaN
   return {
     ...facade,
     ...(offline
       ? { getHost: () => ({ ...facade.getHost(), state: 'disconnected' as const }) }
       : {}),
-    ...(params.get('bots') === '0' ? { listBots: async () => [] } : {}),
+    ...(Number.isInteger(botLimit) && botLimit >= 0
+      ? { listBots: async () => (await facade.listBots()).slice(0, botLimit) }
+      : {}),
     ...(slow
       ? {
           startThread: async (botId: string) => {
