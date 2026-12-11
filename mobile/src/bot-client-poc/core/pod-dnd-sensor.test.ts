@@ -72,9 +72,12 @@ describe('touch', () => {
   it('starts the drag 6dp after the lift, measured from where it lifted', () => {
     const { effects } = run([
       down('touch'),
+      move(7),
       { type: 'hold' },
-      move(0, POD_SENSOR.liftSlop),
-      move(0, 40),
+      move(7.5),
+      move(12.9),
+      move(13),
+      move(40),
       { type: 'up' }
     ])
     expect(effects).toEqual(['press-in', 'press-out', 'lift', 'drag-start', 'drag-move', 'drop'])

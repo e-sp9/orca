@@ -288,6 +288,28 @@ describe('the stage growing for a drag', () => {
     expect(podTalkStageGrowth(one, pin('a'), { zone: 'list', sectionId: null })).toBe(-152)
   })
 
+  it.each([
+    { wide: false, resized: 124, growth: 148 },
+    { wide: true, resized: 122, growth: 146 }
+  ])('uses a measured fourth tile at its final height ($wide)', ({ wide, resized, growth }) => {
+    const measured = {
+      ...layout,
+      wide,
+      incomingHeight: 152,
+      stage: {
+        rect: { ...layout.stage!.rect, height: 152 },
+        ids: ['a', 'b', 'c'],
+        heights: [130, 130, 130]
+      }
+    }
+    const target = { zone: 'stage', index: 3 } as const
+    expect(podTalkStagePlan(measured, row, target).slot).toMatchObject({
+      y: 10 + resized + 2,
+      height: 152
+    })
+    expect(podTalkStageGrowth(measured, row, target)).toBe(growth)
+  })
+
   it('moves the list zone and its sections down by the growth', () => {
     const edge = 100 + stageHeight
     const at = (growth: number) =>

@@ -2,7 +2,7 @@
 // a held finger (so the person sees it is caught before anything moves), slides aside when another
 // item needs its slot, and while it is the one being dragged stays behind as a faded ghost or an
 // empty seat. Its children get whether it is pressed, for the row's pressed fill.
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Animated, StyleSheet, type StyleProp, type ViewStyle } from 'react-native'
 import { POD_DND_LIFT_SCALE } from '../core/pod-dnd'
 import type { PodView } from './PodOverlay'
@@ -33,6 +33,7 @@ export function PodDragItem(props: {
   const theme = usePodTheme()
   const scale = useRef(new Animated.Value(1)).current
   const [lifted, setLifted] = useState(false)
+  useLayoutEffect(() => () => scale.stopAnimation(), [scale])
   const rise = (to: number) =>
     Animated.spring(scale, {
       toValue: to,
@@ -76,7 +77,8 @@ export function PodDragItem(props: {
       sensor.onDrop?.(point)
     },
     onDragCancel: () => {
-      settle()
+      setLifted(false)
+      scale.setValue(1)
       sensor.onDragCancel?.()
     }
   })

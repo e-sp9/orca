@@ -2,7 +2,7 @@
 // starts, never during it), a named set of views to measure, the spring that slides items aside,
 // and a frame loop for the edge scroll.
 import { Animated, Platform } from 'react-native'
-import { POD_DND_SPRING, type PodPoint, type PodRect } from '../core/pod-dnd'
+import { POD_DND_SPRING, podAutoScrollStep, type PodPoint, type PodRect } from '../core/pod-dnd'
 import type { PodView } from './PodOverlay'
 
 /** Opacity and scale run on the UI thread on a phone; the browser has no native driver. */
@@ -13,17 +13,23 @@ type PodMeasurable = { measureInWindow?: PodView['measureInWindow'] }
 /** Where `node` is on screen, or null when it is gone (or never answers). */
 export function podMeasure(
   node: PodMeasurable | null | undefined,
-  timeoutMs = 400
+  signal: AbortSignal
 ): Promise<PodRect | null> {
   const measureInWindow = node?.measureInWindow?.bind(node)
-  if (!measureInWindow) {
+  if (signal.aborted || !measureInWindow) {
     return Promise.resolve(null)
   }
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), timeoutMs)
-    measureInWindow((x, y, width, height) => {
+    const complete = (rect: PodRect | null) => {
       clearTimeout(timer)
-      resolve(width > 0 || height > 0 ? { x, y, width, height } : null)
+      signal.removeEventListener('abort', abort)
+      resolve(rect)
+    }
+    const abort = () => complete(null)
+    const timer = setTimeout(abort, 400)
+    signal.addEventListener('abort', abort)
+    measureInWindow((x, y, width, height) => {
+      complete(width > 0 || height > 0 ? { x, y, width, height } : null)
     })
   })
 }
@@ -48,9 +54,9 @@ export function podViewRegistry() {
       }
       return ref
     },
-    async measureAll(ids?: readonly string[]): Promise<Map<string, PodRect>> {
+    async measureAll(signal: AbortSignal, ids?: readonly string[]): Promise<Map<string, PodRect>> {
       const wanted = ids ?? [...nodes.keys()]
-      const rects = await Promise.all(wanted.map((id) => podMeasure(nodes.get(id))))
+      const rects = await Promise.all(wanted.map((id) => podMeasure(nodes.get(id), signal)))
       const found = new Map<string, PodRect>()
       wanted.forEach((id, index) => {
         const rect = rects[index]
@@ -90,15 +96,67 @@ export function podSlideAll(
 }
 
 /** A frame loop that hands each frame the time since the last; returns how to stop it. */
-export function podFrameLoop(onFrame: (ms: number) => void): () => void {
+export function podFrameLoop(onFrame: (ms: number) => boolean): () => void {
   let last: number | null = null
   let frame = requestAnimationFrame(function tick(now) {
     const ms = last === null ? 16 : Math.min(48, now - last)
     last = now
-    onFrame(ms)
-    frame = requestAnimationFrame(tick)
+    if (onFrame(ms)) {
+      frame = requestAnimationFrame(tick)
+    }
   })
   return () => cancelAnimationFrame(frame)
+}
+
+export function podScrollFrame(
+  scroller: { state: { offset: number }; max: () => number; scrollTo: (offset: number) => void },
+  velocity: number,
+  ms: number
+): boolean {
+  const next = podAutoScrollStep(scroller.state.offset, velocity, ms, scroller.max())
+  if (next === scroller.state.offset) {
+    return false
+  }
+  scroller.scrollTo(next)
+  return true
+}
+
+/** Wait for the landing and the slide springs, with one abort path for both. */
+export function podSettleDrag(
+  animation: Animated.CompositeAnimation,
+  running: { count: number },
+  signal: AbortSignal
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve(false)
+      return
+    }
+    let frame: number | null = null
+    const abort = () => {
+      if (frame !== null) {
+        cancelAnimationFrame(frame)
+      }
+      animation.stop()
+      resolve(false)
+    }
+    signal.addEventListener('abort', abort, { once: true })
+    animation.start(({ finished }) => {
+      if (signal.aborted) {
+        return
+      }
+      const deadline = Date.now() + 150
+      const settle = () => {
+        if (finished && running.count > 0 && Date.now() < deadline) {
+          frame = requestAnimationFrame(settle)
+          return
+        }
+        signal.removeEventListener('abort', abort)
+        resolve(finished)
+      }
+      settle()
+    })
+  })
 }
 
 /** A ref holder made outside a component (the board keeps its refs in one memo). */

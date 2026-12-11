@@ -42,9 +42,12 @@ export function PodGroupManageSheet(props: {
   )
   const { groups } = props.groups
   const ids = useMemo(() => groups.map((group) => group.id), [groups])
+  const context = JSON.stringify([editing?.id, groups.map(({ id, name }) => [id, name])])
   const sortable = usePodSortable({
     ids,
     axis: 'y',
+    context,
+    enabled: editing === null && groups.length >= 2,
     onPlace: (groupId, index) => props.onChange({ kind: 'place', groupId, index })
   })
   const sorting = sortable.drag
@@ -68,8 +71,8 @@ export function PodGroupManageSheet(props: {
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
+      accessibilityState={{ disabled: disabled || sorting?.landing === true }}
+      disabled={disabled || sorting?.landing === true}
       hitSlop={4}
       onPress={onPress}
       style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
@@ -178,6 +181,7 @@ export function PodGroupManageSheet(props: {
             }
             active={sorting?.id === group.id}
             sensor={{
+              context,
               canDrag: editing === null && groups.length >= 2,
               disabled: editing !== null || groups.length < 2 || sorting?.landing === true,
               ...sortable.sensorFor(group.id)

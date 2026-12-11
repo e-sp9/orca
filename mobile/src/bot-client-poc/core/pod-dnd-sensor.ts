@@ -33,7 +33,14 @@ export const POD_SENSOR = {
 export type PodSensorState =
   | { phase: 'idle' }
   /** Down, before the hold: a tap if it lets go here. */
-  | { phase: 'pressing'; kind: PodPointerKind; handle: boolean; canDrag: boolean; start: PodPoint }
+  | {
+      phase: 'pressing'
+      kind: PodPointerKind
+      handle: boolean
+      canDrag: boolean
+      start: PodPoint
+      point: PodPoint
+    }
   /** Held still: lifted under the finger, a drag or the quick menu next. */
   | { phase: 'lifted'; kind: PodPointerKind; from: PodPoint }
   | { phase: 'dragging' }
@@ -97,7 +104,9 @@ function onMove(state: PodSensorState, point: PodPoint): Step {
         return { state: { phase: 'dragging' }, effects: ['press-out', 'drag-start'] }
       }
       const slop = state.kind === 'mouse' ? POD_SENSOR.mouseDistance : POD_SENSOR.touchSlop
-      return moved >= slop ? { state: IGNORED, effects: ['press-out'] } : { state, effects: [] }
+      return moved >= slop
+        ? { state: IGNORED, effects: ['press-out'] }
+        : { state: { ...state, point }, effects: [] }
     }
     case 'lifted':
       return podDistance(state.from, point) >= POD_SENSOR.liftSlop
@@ -155,7 +164,8 @@ export function podSensorStep(state: PodSensorState, event: PodSensorEvent): Ste
           kind: event.kind,
           handle: event.handle === true,
           canDrag: event.canDrag || event.handle === true,
-          start: event.point
+          start: event.point,
+          point: event.point
         },
         effects: ['press-in']
       }
@@ -169,7 +179,7 @@ export function podSensorStep(state: PodSensorState, event: PodSensorEvent): Ste
         return { state: IGNORED, effects: ['press-out', 'menu'] }
       }
       return {
-        state: { phase: 'lifted', kind: state.kind, from: state.start },
+        state: { phase: 'lifted', kind: state.kind, from: state.point },
         effects: ['press-out', 'lift']
       }
     case 'up':

@@ -219,7 +219,7 @@ export function PodChatShell(
 
   const list = (
     <PodTalkList
-      wide={wide}
+      {...{ wide, covered: sheet !== null || menu !== null }}
       bottomInset={props.insets.bottom}
       bots={bots}
       {...podOrganizeListProps(organize, openOrganize)}

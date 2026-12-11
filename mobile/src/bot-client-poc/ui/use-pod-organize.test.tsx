@@ -109,7 +109,8 @@ it('keeps saved avatars when a bot is dressed before the read completes', async 
 
   // Back to the default: the bot's entry goes, the other bot's stays.
   act(() => avatars.current.setAvatar('ops', null))
-  expect(storage.setItem.mock.calls.at(-1)).toEqual([AVATARS, '{"release":{"shape":"capsule"}}'])
+  const { calls } = storage.setItem.mock
+  expect(calls[calls.length - 1]).toEqual([AVATARS, '{"release":{"shape":"capsule"}}'])
 })
 
 it('never writes avatars over storage it could not read', async () => {
@@ -263,7 +264,7 @@ it('pins, moves and unpins with a toast, and refuses a pin past the cap', async 
     organize.current.togglePin(`b${POD_PINNED_MAX}`)
   })
   expect(organize.current.pinnedIds).toHaveLength(POD_PINNED_MAX)
-  expect(toasts.at(-1)).toBe(`ピン留めは ${POD_PINNED_MAX} 件までです`)
+  expect(toasts[toasts.length - 1]).toBe(`ピン留めは ${POD_PINNED_MAX} 件までです`)
 })
 
 it('dresses a bot at once and leaves the others in their own avatars', async () => {

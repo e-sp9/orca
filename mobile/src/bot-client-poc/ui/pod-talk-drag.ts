@@ -1,8 +1,7 @@
 // The talk list drag's pieces that need no React: what a drag carries, reading the list's layout
 // when a drag lifts, the floating copy as it starts, where it lands and the landing itself.
-import { Animated, Easing } from 'react-native'
+import { Animated } from 'react-native'
 import {
-  POD_DND_LAND_MS,
   POD_DND_LIFT_SCALE,
   POD_DND_SPRING,
   podAutoScrollVelocity,
@@ -10,12 +9,12 @@ import {
   type PodRect
 } from '../core/pod-dnd'
 import type { PodPointerKind } from '../core/pod-dnd-sensor'
-import { POD_STAGE_PAD_TOP, podStageLayout, podStageTypicalHeight } from '../core/pod-dnd-stage'
+import { podStageLayout, podStageTypicalHeight } from '../core/pod-dnd-stage'
 import {
   podTalkDrop,
+  podTalkPosition,
   podTalkStageGrowth,
   podTalkStagePlan,
-  podTalkStageRect,
   type PodTalkDragItem,
   type PodTalkDrop,
   type PodTalkLayout,
@@ -23,8 +22,7 @@ import {
   type PodTalkTarget,
   type PodTalkZoneId
 } from '../core/pod-talk-dnd'
-import type { PodView } from './PodOverlay'
-import { POD_NATIVE_DRIVER, podMeasure, podSlideAll, type PodViewRegistry } from './pod-dnd-measure'
+import { POD_NATIVE_DRIVER, podSlideAll } from './pod-dnd-measure'
 
 export type PodTalkDragView = {
   item: PodTalkDragItem
@@ -76,65 +74,6 @@ export type PodTalkSession = {
   grown: number
 }
 
-/** The shelf a row drops on to pin it when no pin is on screen, relative to the list's top. */
-export const POD_SHELF = { inset: 12, top: 8, height: 84 } as const
-
-export type PodTalkLayoutRead = Promise<PodTalkLayout | null>
-
-export type PodTalkViews = {
-  viewport: { current: PodView | null }
-  stage: { current: PodView | null }
-  pillsRow: { current: PodView | null }
-  tiles: PodViewRegistry
-  rows: PodViewRegistry
-  sections: PodViewRegistry
-  pills: PodViewRegistry
-}
-
-/** The list as it stands now: the stage and its tiles, the sections, the pills, the shelf. */
-export async function podReadTalkLayout(
-  views: PodTalkViews,
-  stageIds: readonly string[],
-  wide: boolean,
-  scrolled: { y: number; pillsX: number }
-): Promise<PodTalkLayout | null> {
-  const [viewport, stage, pillsRect, tiles, sections, pills, row] = await Promise.all([
-    podMeasure(views.viewport.current),
-    podMeasure(views.stage.current),
-    podMeasure(views.pillsRow.current),
-    views.tiles.measureAll(stageIds),
-    views.sections.measureAll(),
-    views.pills.measureAll(),
-    podMeasure(views.rows.nodes.values().next().value)
-  ])
-  if (!viewport) {
-    return null
-  }
-  const ids = stageIds.filter((id) => tiles.has(id))
-  const staged = stage && ids.length > 0
-  return {
-    scrollY: scrolled.y,
-    pillsX: scrolled.pillsX,
-    viewport,
-    pillsRect,
-    pills: [...pills].map(([id, rect]) => ({ id, rect })),
-    stage: staged
-      ? { rect: stage, ids, heights: ids.map((id) => tiles.get(id)?.height ?? 0) }
-      : null,
-    shelf: staged
-      ? null
-      : {
-          x: viewport.x + POD_SHELF.inset,
-          y: viewport.y + POD_SHELF.top,
-          width: viewport.width - 2 * POD_SHELF.inset,
-          height: POD_SHELF.height
-        },
-    sections: [...sections].map(([id, rect]) => ({ id, rect, named: id !== 'all' })),
-    rowHeight: row?.height,
-    wide
-  }
-}
-
 /** The floating copy as a drag starts: where the item was, raised under the finger. */
 export function podNewTalkDrag(input: {
   item: PodTalkDragItem
@@ -171,36 +110,75 @@ export function podNewTalkDrag(input: {
   }
 }
 
-/** Where the floating copy lands for `drop`, in the pane; null fades it out where it is. */
-export function podTalkLanding(
+export function podRaiseTalkDrag(view: PodTalkDragView): void {
+  Animated.spring(view.pop, {
+    toValue: POD_DND_LIFT_SCALE,
+    stiffness: 420,
+    damping: 30,
+    mass: 0.8,
+    useNativeDriver: POD_NATIVE_DRIVER
+  }).start()
+}
+
+export function podStopTalkDrag(view: PodTalkDragView): void {
+  for (const value of [
+    view.position,
+    view.pop,
+    view.fade,
+    view.growth,
+    view.morph,
+    view.chip,
+    view.collapse,
+    view.expand,
+    ...view.slides.values()
+  ]) {
+    value.stopAnimation()
+  }
+}
+
+export function podPlaceTalkDrag(current: PodTalkSession, point: PodPoint): void {
+  current.pointer = point
+  const { grab } = current.view
+  current.view.position.setValue({
+    x: point.x - grab.x - current.pane.x,
+    y: point.y - grab.y - current.pane.y
+  })
+}
+
+export function podEvaluateTalkDrag(
   current: PodTalkSession,
-  drop: PodTalkDrop | null,
-  scrollY: number
-): PodPoint | null {
-  const { layout, view, pane, source } = current
-  const scrolled = layout ? layout.scrollY - scrollY : 0
-  if (drop === null) {
-    return { x: source.x - pane.x, y: source.y + scrolled - pane.y }
-  }
-  if (drop.kind !== 'place-pin' || !layout) {
+  scrollY: number,
+  pillsX: number,
+  pinTotal: number
+): PodTalkDragView | null {
+  const { layout, view, pointer } = current
+  if (!layout) {
     return null
   }
-  const stage = podTalkStageRect(layout, scrollY)
-  const slot =
-    stage && view.slot
-      ? { x: stage.x + view.slot.x, y: stage.y + view.slot.y }
-      : layout.shelf
-        ? podFirstPinSlot(layout, view, scrollY)
-        : null
-  if (!slot) {
+  const centre = {
+    x: pointer.x - view.grab.x + view.size.width / 2,
+    y: pointer.y - view.grab.y + view.size.height / 2
+  }
+  const next = podTalkPosition({
+    layout,
+    scrollY,
+    item: view.item,
+    pointer,
+    centre,
+    current: current.position,
+    pinTotal,
+    pillsX,
+    growth: current.grown
+  })
+  const moved =
+    next.zone !== current.position.zone ||
+    JSON.stringify(next.target) !== JSON.stringify(current.position.target)
+  current.position = next
+  if (!moved) {
     return null
   }
-  // A row lands as its tile, which sits around the finger inside the floating copy.
-  const inner =
-    view.item.kind === 'row'
-      ? { x: view.grab.x - view.tile.width / 2, y: view.grab.y - view.tile.height / 2 }
-      : { x: 0, y: 0 }
-  return { x: slot.x - inner.x - pane.x, y: slot.y - inner.y - pane.y }
+  current.view = podTalkReplan(current, next)
+  return current.view
 }
 
 /**
@@ -209,18 +187,23 @@ export function podTalkLanding(
  */
 export function podTalkEdge(
   current: PodTalkSession,
-  dockHeight: number
+  dockHeight: number,
+  listHeight: number,
+  stripWidth: number
 ): { kind: 'list' | 'strip'; velocity: number } {
   const { layout, position, pointer } = current
   if (layout && position.zone === 'pills' && layout.pillsRect) {
     const { x, width } = layout.pillsRect
-    return { kind: 'strip', velocity: podAutoScrollVelocity(pointer.x, x, x + width) }
+    return {
+      kind: 'strip',
+      velocity: podAutoScrollVelocity(pointer.x, x, x + (stripWidth || width))
+    }
   }
   if (!layout || (position.zone !== 'list' && position.zone !== 'stage')) {
     return { kind: 'list', velocity: 0 }
   }
   const top = layout.shelf ? layout.shelf.y + layout.shelf.height : layout.viewport.y
-  const bottom = layout.viewport.y + layout.viewport.height - dockHeight
+  const bottom = layout.viewport.y + (listHeight || layout.viewport.height) - dockHeight
   return { kind: 'list', velocity: podAutoScrollVelocity(pointer.y, top, bottom) }
 }
 
@@ -264,88 +247,6 @@ export function podTalkReplan(current: PodTalkSession, next: PodTalkPosition): P
     slot: plan.slot,
     drop: podTalkDrop(layout, view.item, next.target)
   }
-}
-
-/**
- * Whether a drop's commit may ease the list into its new layout: only where nothing on the stage
- * is slid or grown for the drag (a row joining a group, the first pin), since easing would start a
- * slid pin from where it stood before its slide.
- */
-export function podTalkReflows(drop: PodTalkDrop, layout: PodTalkLayout | null): boolean {
-  switch (drop.kind) {
-    case 'assign':
-      return !layout?.stage?.ids.includes(drop.botId)
-    case 'place-pin':
-      return !layout?.stage
-    case 'unpin':
-      return false
-  }
-}
-
-/**
- * Where the first pin will stand once the stage appears at the top of the list: alone in the
- * middle. With the list scrolled so far that the stage would be off screen, the shelf's middle.
- */
-function podFirstPinSlot(layout: PodTalkLayout, view: PodTalkDragView, scrollY: number): PodPoint {
-  const { viewport, shelf } = layout
-  const top = viewport.y - scrollY + POD_STAGE_PAD_TOP
-  if (shelf && top + view.tile.height < viewport.y) {
-    return {
-      x: shelf.x + (shelf.width - view.tile.width) / 2,
-      y: shelf.y + (shelf.height - view.tile.height) / 2
-    }
-  }
-  return { x: viewport.x + (viewport.width - view.tile.width) / 2, y: top }
-}
-
-/**
- * Glides the floating copy to `to` (back to scale 1), or shrinks it away where it is, and waits for
- * the stage's slides to settle too: the order is committed only once everything stands still.
- */
-export function podLandTalkDrag(
-  view: PodTalkDragView,
-  to: PodPoint | null,
-  running: { count: number },
-  settle: { growTo: number; collapse: boolean; expand: boolean }
-): Promise<void> {
-  const glide = { duration: POD_DND_LAND_MS, easing: Easing.out(Easing.cubic) }
-  const settled = new Promise<void>((resolve) => {
-    const started = Date.now()
-    const check = () =>
-      running.count === 0 || Date.now() - started > 320 ? resolve() : requestAnimationFrame(check)
-    check()
-  })
-  const landed = new Promise<void>((resolve) =>
-    Animated.parallel([
-      ...(to
-        ? [Animated.timing(view.position, { ...glide, toValue: to, useNativeDriver: false })]
-        : []),
-      Animated.timing(view.pop, {
-        ...glide,
-        toValue: to ? 1 : 0.86,
-        useNativeDriver: POD_NATIVE_DRIVER
-      }),
-      Animated.timing(view.fade, {
-        ...glide,
-        toValue: to ? 1 : 0,
-        useNativeDriver: POD_NATIVE_DRIVER
-      }),
-      // The stage settles at its new height as the copy lands, so the commit moves nothing.
-      Animated.timing(view.growth, { ...glide, toValue: settle.growTo, useNativeDriver: false }),
-      // A row being pinned folds out of the list, so the rows under it glide up instead of jumping.
-      Animated.timing(view.collapse, {
-        ...glide,
-        toValue: settle.collapse ? 1 : 0,
-        useNativeDriver: false
-      }),
-      Animated.timing(view.expand, {
-        ...glide,
-        toValue: settle.expand ? 1 : 0,
-        useNativeDriver: false
-      })
-    ]).start(() => resolve())
-  )
-  return Promise.all([landed, settled]).then(() => undefined)
 }
 
 /** The tile an incoming row shows as over the stage: the size its new slot will have. */

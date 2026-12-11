@@ -2,6 +2,7 @@
 // pinned stage (only what the person pinned), the "要確認" and "実行中" filters and search. Each
 // bot's shape and colour are handed out in pod-shapes; groups are in pod-bot-groups.
 import type { PodBot, PodThread } from './pod-chat-model'
+import { podMoved } from './pod-dnd'
 import { podValidTime } from './pod-time'
 
 /** Three rows of three on the stage; a tenth pin is refused. */
@@ -137,9 +138,8 @@ export function movePodPin(
 
 /**
  * Puts a bot's pin at `index` among the pins on screen (`shown`; every pin when left out): a pinned
- * bot moves there, an unpinned one is pinned there. It goes in before the shown pin now at `index`,
- * or after the last shown pin past the end, so pins of bots off screen keep their places. A new pin
- * past POD_PINNED_MAX is refused as setPodPin refuses it.
+ * bot moves among the visible slots. A new pin goes before the visible pin at `index`, or after
+ * the last visible pin at the end. A new pin past POD_PINNED_MAX is refused.
  */
 export function podPlacePin(
   pinnedIds: readonly string[],
@@ -148,14 +148,18 @@ export function podPlacePin(
   shown?: ReadonlySet<string>,
   known?: ReadonlySet<string>
 ): string[] {
-  let base = pinnedIds.filter((id) => id !== botId)
-  if (!pinnedIds.includes(botId)) {
-    const pinned = setPodPin(pinnedIds, botId, true, known)
-    if (!pinned.includes(botId)) {
-      return [...pinnedIds]
-    }
-    base = pinned.filter((id) => id !== botId)
+  const isShown = (id: string) => id === botId || !shown || shown.has(id)
+  if (pinnedIds.includes(botId)) {
+    const visible = pinnedIds.filter(isShown)
+    const reordered = podMoved(visible, visible.indexOf(botId), index)
+    let slot = 0
+    return pinnedIds.map((id) => (isShown(id) ? reordered[slot++]! : id))
   }
+  const pinned = setPodPin(pinnedIds, botId, true, known)
+  if (!pinned.includes(botId)) {
+    return [...pinnedIds]
+  }
+  const base = pinned.filter((id) => id !== botId)
   const visible = base.filter((id) => !shown || shown.has(id))
   const before = visible[Math.max(0, index)]
   const last = visible[visible.length - 1]

@@ -3,11 +3,10 @@
 // and its scroll view scrolls itself near the ends. Every decision reads the slots measured when
 // the drag began; letting go glides the item into its slot before the new order is committed, in
 // the render that drops every slide.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Animated, Easing } from 'react-native'
 import {
   POD_DND_LAND_MS,
-  podAutoScrollStep,
   podAutoScrollVelocity,
   podMoved,
   podOverIndex,
@@ -15,11 +14,25 @@ import {
   type PodPoint,
   type PodRect
 } from '../core/pod-dnd'
-import { podFrameLoop, podMeasure, podSlideAll, podViewRegistry } from './pod-dnd-measure'
-import type { PodDragSensorConfig } from './use-pod-drag-sensor'
+import {
+  podFrameLoop,
+  podMeasure,
+  podScrollFrame,
+  podSettleDrag,
+  podSlideAll,
+  podViewRegistry
+} from './pod-dnd-measure'
 import { podScroller, type PodScroller } from './pod-scroller'
+import { usePodDragSession, type PodDragPress } from './use-pod-drag-session'
 
 type Axis = 'x' | 'y'
+
+type Press = PodDragPress & {
+  ids: readonly string[]
+  measured: Promise<[Map<string, PodRect>, PodRect | null]>
+  scrollAt: number
+  drag: Session | null
+}
 
 export type PodSortDrag = {
   id: string
@@ -52,6 +65,8 @@ const vector = (axis: Axis, value: number): PodPoint =>
 
 export function usePodSortable(input: {
   ids: readonly string[]
+  context: string
+  enabled: boolean
   axis: Axis
   onPlace: (id: string, index: number) => void
   /** The scroll view the line is in, when another board shares it (the pills' row). */
@@ -59,7 +74,7 @@ export function usePodSortable(input: {
 }) {
   const { axis } = input
   const latest = useRef(input)
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = input
   })
   const [drag, setDrag] = useState<PodSortDrag | null>(null)
@@ -67,18 +82,13 @@ export function usePodSortable(input: {
   const items = useMemo(() => podViewRegistry(), [])
   const own = useMemo(() => podScroller(axis), [axis])
   const scroller = input.scroller ?? own
-  const measured = useRef<Promise<{
-    rects: Map<string, PodRect>
-    viewport: PodRect | null
-  }> | null>(null)
-  const session = useRef<Session | null>(null)
-
-  const measure = () => {
-    measured.current = Promise.all([
-      items.measureAll(latest.current.ids),
-      podMeasure(scroller.node.current)
-    ]).then(([rects, viewport]) => ({ rects, viewport }))
-  }
+  const { active, clear, owns, bind } = usePodDragSession<Press>(
+    JSON.stringify([input.context, input.enabled, input.ids, axis]),
+    useCallback(() => {
+      setDrag(null)
+      setLocked(false)
+    }, [])
+  )
 
   const stopScroll = (current: Session) => {
     current.stopScroll?.()
@@ -144,72 +154,73 @@ export function usePodSortable(input: {
     current.velocity = podAutoScrollVelocity(
       along(axis, current.pointer),
       startOf(axis, viewport),
-      startOf(axis, viewport) + sizeOf(axis, viewport)
+      startOf(axis, viewport) + (scroller.state.size || sizeOf(axis, viewport))
     )
     if (current.velocity === 0) {
       stopScroll(current)
       return
     }
     current.stopScroll ??= podFrameLoop((ms) => {
-      const next = podAutoScrollStep(scroller.state.offset, current.velocity, ms, scroller.max())
-      if (next !== scroller.state.offset) {
-        scroller.scrollTo(next)
-        evaluate(current)
+      if (!podScrollFrame(scroller, current.velocity, ms)) {
+        stopScroll(current)
+        return false
       }
+      evaluate(current)
+      return true
     })
   }
 
-  const finish = (current: Session, commit: boolean) => {
+  const finish = (press: Press, current: Session, point: PodPoint) => {
+    current.pointer = point
+    evaluate(current)
     stopScroll(current)
-    const over = commit ? current.view.over : current.from
+    const over = current.view.over
     const { slides, landing } = slidesFor(current, over)
     current.view = { ...current.view, over, landing: true }
     setDrag(current.view)
     podSlideAll(current.view.slides, slides, current.running)
-    Animated.timing(current.view.move, {
+    const animation = Animated.timing(current.view.move, {
       toValue: vector(axis, landing),
       duration: POD_DND_LAND_MS,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false
-    }).start(() => {
-      const settle = () => {
-        if (current.running.count > 0) {
-          requestAnimationFrame(settle)
-          return
-        }
-        if (session.current !== current) {
-          return
-        }
-        session.current = null
-        if (over !== current.from) {
-          latest.current.onPlace(current.view.id, over)
-        }
-        setDrag(null)
-        setLocked(false)
+    })
+    void podSettleDrag(animation, current.running, press.controller.signal).then((landed) => {
+      if (!owns(press)) {
+        return
       }
-      settle()
+      const { ids } = latest.current
+      const sameItems =
+        ids.length === press.ids.length && ids.every((id, index) => id === press.ids[index])
+      clear()
+      if (landed && sameItems && over !== current.from) {
+        latest.current.onPlace(current.view.id, over)
+      }
     })
   }
 
-  const begin = async (id: string, point: PodPoint) => {
-    const read = await measured.current
-    const { ids } = latest.current
-    const from = ids.indexOf(id)
-    if (!read || from === -1 || session.current) {
-      setLocked(false)
+  const begin = async (press: Press, id: string, point: PodPoint) => {
+    setLocked(true)
+    const [rects, viewport] = await press.measured
+    if (!owns(press)) {
       return
     }
-    const slots = ids.map((each) => {
-      const rect = read.rects.get(each) ?? { x: 0, y: 0, width: 0, height: 0 }
-      // In the scrolled content: the slots stay put while the line scrolls.
+    const from = press.ids.indexOf(id)
+    if (from === -1 || rects.size !== press.ids.length) {
+      clear()
+      return
+    }
+    const slots = press.ids.map((each) => {
+      const rect = rects.get(each)!
+      // The slots stay put in the content while the line scrolls.
       return axis === 'x'
-        ? { ...rect, x: rect.x + scroller.state.offset }
-        : { ...rect, y: rect.y + scroller.state.offset }
+        ? { ...rect, x: rect.x + press.scrollAt }
+        : { ...rect, y: rect.y + press.scrollAt }
     })
     const view: PodSortDrag = {
       id,
       move: new Animated.ValueXY(),
-      slides: new Map(ids.map((each) => [each, new Animated.ValueXY()])),
+      slides: new Map(press.ids.map((each) => [each, new Animated.ValueXY()])),
       over: from,
       landing: false
     }
@@ -218,68 +229,81 @@ export function usePodSortable(input: {
       from,
       slots,
       start: point,
-      scrollAt: scroller.state.offset,
-      viewport: read.viewport,
-      pointer: point,
+      scrollAt: press.scrollAt,
+      viewport,
+      pointer: press.pointer ?? point,
       running: { count: 0 },
       stopScroll: null,
       velocity: 0
     }
-    session.current = current
-    setLocked(true)
+    press.drag = current
+    press.controller.signal.addEventListener(
+      'abort',
+      () => {
+        stopScroll(current)
+        view.move.stopAnimation()
+        view.slides.forEach((value) => value.stopAnimation())
+      },
+      { once: true }
+    )
     setDrag(view)
+    if (press.release) {
+      finish(press, current, press.release)
+      return
+    }
     evaluate(current)
+    edgeScroll(current)
   }
 
-  useEffect(
-    () => () => {
-      if (session.current) {
-        stopScroll(session.current)
-        session.current = null
+  useLayoutEffect(() =>
+    scroller.subscribeBounds(() => {
+      const press = active.current
+      if (press?.drag && !press.release) {
+        edgeScroll(press.drag)
       }
-    },
-    []
+    })
   )
 
-  const sensorFor = (
-    id: string
-  ): Pick<
-    PodDragSensorConfig,
-    'onPressIn' | 'onLift' | 'onUnlift' | 'onDragStart' | 'onDragMove' | 'onDrop' | 'onDragCancel'
-  > => ({
-    onPressIn: measure,
-    onLift: () => setLocked(true),
-    onUnlift: () => {
-      if (!session.current) {
-        setLocked(false)
+  const sensorFor = (id: string) =>
+    bind(
+      () => {
+        if (!latest.current.enabled) {
+          return null
+        }
+        const controller = new AbortController()
+        const { signal } = controller
+        const { ids } = latest.current
+        return {
+          controller,
+          ids,
+          measured: Promise.all([
+            items.measureAll(signal, ids),
+            podMeasure(scroller.node.current, signal)
+          ]),
+          scrollAt: scroller.state.offset,
+          pointer: null,
+          release: null,
+          drag: null
+        }
+      },
+      {
+        lift: () => setLocked(true),
+        start: (press, point) => void begin(press, id, point),
+        move: (press, point) => {
+          const current = press.drag
+          if (current) {
+            current.pointer = point
+            evaluate(current)
+            edgeScroll(current)
+          }
+        },
+        drop: (press, point) => {
+          if (press.drag) {
+            finish(press, press.drag, point)
+          }
+        }
       }
-    },
-    onDragStart: (point) => void begin(id, point),
-    onDragMove: (point) => {
-      const current = session.current
-      if (current && !current.view.landing) {
-        current.pointer = point
-        evaluate(current)
-        edgeScroll(current)
-      }
-    },
-    onDrop: () => {
-      const current = session.current
-      if (current && !current.view.landing) {
-        finish(current, true)
-      } else if (!current) {
-        setLocked(false)
-      }
-    },
-    onDragCancel: () => {
-      const current = session.current
-      if (current && !current.view.landing) {
-        finish(current, false)
-      } else if (!current) {
-        setLocked(false)
-      }
-    }
-  })
+    )
 
   return { drag, locked, itemRef: items.ref, sensorFor, scroller }
 }

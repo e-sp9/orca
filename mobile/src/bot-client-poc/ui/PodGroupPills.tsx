@@ -17,8 +17,7 @@ import { PodDragItem } from './PodDragItem'
 import type { PodView } from './PodOverlay'
 import { PencilIcon } from './PodIcons'
 import { usePodTheme, type PodTheme } from './pod-theme'
-import type { PodScroller } from './pod-scroller'
-import { usePodSortable } from './use-pod-sortable'
+import type { usePodSortable } from './use-pod-sortable'
 import type { PodTalkDragView } from './use-pod-talk-dnd'
 
 const PILL = 36
@@ -33,17 +32,17 @@ export function PodGroupPills(props: {
   /** The row of pills, and each group's pill, for that drag to measure. */
   rowRef: Ref<PodView>
   pillRef: (groupId: string) => (node: PodView | null) => void
-  onPlace: (groupId: string, index: number) => void
-  /** The row's scroll view, shared with the talk list's drag (which scrolls it near its ends). */
-  strip: PodScroller
+  sortable: ReturnType<typeof usePodSortable>
+  context: string
+  disabled: boolean
   onGroup: (groupId: string | null) => void
   onManage: (event: GestureResponderEvent) => void
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
-  const ids = useMemo(() => props.pills.map((pill) => pill.id), [props.pills])
-  const sortable = usePodSortable({ ids, axis: 'x', onPlace: props.onPlace, scroller: props.strip })
+  const { sortable } = props
   const sorting = sortable.drag
+  const disabled = props.disabled || sorting?.landing === true
   const target = props.drag?.target
   const dropId = target?.zone === 'pill' && props.drag?.drop ? target.groupId : null
   const label = (pill: { name: string; count: number | null; mark: PodGroupPill['mark'] }) => {
@@ -70,7 +69,7 @@ export function PodGroupPills(props: {
   return (
     <View ref={props.rowRef} style={styles.strip}>
       <ScrollView
-        {...props.strip.props}
+        {...sortable.scroller.props}
         horizontal
         testID="pod-group-pills"
         style={styles.scroll}
@@ -82,6 +81,7 @@ export function PodGroupPills(props: {
         <Pressable
           ref={allActive ? props.activeRef : undefined}
           testID="pod-group-pill-all"
+          disabled={disabled}
           accessibilityRole="button"
           accessibilityState={{ selected: allActive }}
           accessibilityLabel="すべて"
@@ -110,7 +110,8 @@ export function PodGroupPills(props: {
               }
               sensor={{
                 canDrag: props.pills.length >= 2,
-                disabled: sorting?.landing === true || props.drag !== null,
+                disabled,
+                context: props.context,
                 onTap: () => props.onGroup(pill.id),
                 // A held pill let go without a drag picks it, as a tap does.
                 onMenu: () => props.onGroup(pill.id),
@@ -123,6 +124,7 @@ export function PodGroupPills(props: {
                     ref={active ? props.activeRef : undefined}
                     testID={`pod-group-pill-${pill.id}`}
                     accessibilityRole="button"
+                    disabled={disabled}
                     accessibilityState={{ selected: active }}
                     accessibilityLabel={label(pill)}
                     hitSlop={6}

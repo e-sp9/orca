@@ -14,8 +14,15 @@ type Scrollable = {
 export function podScroller(axis: 'x' | 'y') {
   const state = { offset: 0, content: 0, size: 0 }
   const node: { current: Scrollable | null } = { current: null }
+  const boundsListeners = new Set<() => void>()
   return {
     state,
+    subscribeBounds(listener: () => void) {
+      boundsListeners.add(listener)
+      return () => {
+        boundsListeners.delete(listener)
+      }
+    },
     node,
     max: () => Math.max(0, state.content - state.size),
     scrollTo(offset: number) {
@@ -36,11 +43,19 @@ export function podScroller(axis: 'x' | 'y') {
         state.offset = axis === 'x' ? x : y
       },
       onContentSizeChange: (width: number, height: number) => {
-        state.content = axis === 'x' ? width : height
+        const content = axis === 'x' ? width : height
+        if (content !== state.content) {
+          state.content = content
+          boundsListeners.forEach((listener) => listener())
+        }
       },
       onLayout: (event: LayoutChangeEvent) => {
         const { width, height } = event.nativeEvent.layout
-        state.size = axis === 'x' ? width : height
+        const size = axis === 'x' ? width : height
+        if (size !== state.size) {
+          state.size = size
+          boundsListeners.forEach((listener) => listener())
+        }
       }
     }
   }

@@ -287,8 +287,10 @@ describe('podPlacePin', () => {
 
   it('places among the pins on screen, keeping the others where they are', () => {
     // A group is picked: only b and d are on the stage.
-    const shown = new Set(['b', 'd', 'x'])
-    expect(podPlacePin(pins, 'd', 0, shown)).toEqual(['a', 'd', 'b', 'c'])
+    const shown = new Set(['b', 'd'])
+    expect(podPlacePin(pins, 'd', 0, shown)).toEqual(['a', 'd', 'c', 'b'])
+    expect(podPlacePin(pins, 'b', 1, shown)).toEqual(['a', 'd', 'c', 'b'])
+    expect(podPlacePin(pins, 'd', 1, shown)).toEqual(pins)
     expect(podPlacePin(pins, 'x', 1, shown)).toEqual(['a', 'b', 'c', 'x', 'd'])
     expect(podPlacePin(pins, 'x', 2, shown)).toEqual(['a', 'b', 'c', 'd', 'x'])
     expect(podPlacePin(['a'], 'x', 0, new Set(['x']))).toEqual(['a', 'x'])

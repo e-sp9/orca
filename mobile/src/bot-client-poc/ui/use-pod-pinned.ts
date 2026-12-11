@@ -47,7 +47,7 @@ function applyPinOp(ids: readonly string[], op: PinOp): readonly string[] {
       return next.every((id, index) => id === ids[index]) ? ids : next
     }
     case 'place': {
-      const next = podPlacePin(ids, op.botId, op.index, new Set([...op.shown, op.botId]), op.known)
+      const next = podPlacePin(ids, op.botId, op.index, new Set(op.shown), op.known)
       return next.length === ids.length && next.every((id, index) => id === ids[index]) ? ids : next
     }
   }

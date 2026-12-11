@@ -7,6 +7,11 @@ import { useEffect, useRef, useState } from 'react'
 import { Animated, StyleSheet, Text, View } from 'react-native'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
 import { POD_PINNED_MAX } from '../core/pod-bot-list'
+import {
+  POD_DRAG_OVERLAY_INSET,
+  podDragNoteOffset,
+  podDragOverlayX
+} from '../core/pod-drag-overlay-position'
 import { podStageGlyphSize } from '../core/pod-dnd-stage'
 import type { PodTalkDrop } from '../core/pod-talk-dnd'
 import { PodBotGlyph } from './PodBotGlyph'
@@ -61,7 +66,8 @@ export function PodTalkDragOverlay(props: {
   const { styles, theme } = look
   const { drag, bot } = props
   const [paneWidth, setPaneWidth] = useState(0)
-  const [noteWidth, setNoteWidth] = useState(0)
+  const [noteSize, setNoteSize] = useState({ width: 0, height: 0 })
+  const [chipWidth, setChipWidth] = useState(0)
   const { size, grab, tile } = drag
   const shadow = {
     backgroundColor: theme.floating,
@@ -79,18 +85,18 @@ export function PodTalkDragOverlay(props: {
   )
   const tileTop = asRow ? grab.y - tile.height / 2 : 0
   const noteAt = asRow ? grab.x : size.width / 2
-  // The note rides above what is dragged, centred on it, but never past the pane's edges.
-  const left = NOTE_EDGE
-  const right = Math.max(left + 1, paneWidth - noteWidth - NOTE_EDGE)
-  const shift = noteAt - noteWidth / 2
-  const noteX = drag.position.x.interpolate({
-    inputRange: [left - shift, right - shift],
-    outputRange: [left, right],
-    extrapolate: 'clamp'
-  })
-  const noteY = Animated.add(drag.position.y, tileTop - 40).interpolate({
-    inputRange: [NOTE_EDGE, NOTE_EDGE + 10000],
-    outputRange: [NOTE_EDGE, NOTE_EDGE + 10000],
+  const maxWidth = Math.max(0, paneWidth - 2 * POD_DRAG_OVERLAY_INSET)
+  const noteX = drag.position.x.interpolate(podDragOverlayX(paneWidth, noteSize.width, noteAt))
+  const chipX = drag.position.x.interpolate(podDragOverlayX(paneWidth, chipWidth, grab.x))
+  const onTile = asRow && drag.zone === 'stage'
+  const noteOffset = podDragNoteOffset(
+    onTile ? tileTop : 0,
+    onTile ? tile.height : size.height,
+    noteSize.height
+  )
+  const noteY = Animated.add(drag.position.y, noteOffset).interpolate({
+    inputRange: [POD_DRAG_OVERLAY_INSET, POD_DRAG_OVERLAY_INSET + 1],
+    outputRange: [POD_DRAG_OVERLAY_INSET, POD_DRAG_OVERLAY_INSET + 1],
     extrapolateLeft: 'clamp'
   })
   return (
@@ -165,33 +171,48 @@ export function PodTalkDragOverlay(props: {
             </View>
           </Animated.View>
         ) : null}
+      </Animated.View>
+      <Animated.View
+        style={[
+          overlayStyles.float,
+          {
+            width: maxWidth,
+            transform: [
+              { translateX: chipX },
+              { translateY: Animated.add(drag.position.y, grab.y + 30) }
+            ]
+          }
+        ]}
+      >
         <Animated.View
           testID="pod-drag-chip"
+          onLayout={(event) => setChipWidth(event.nativeEvent.layout.width)}
           style={[
-            overlayStyles.noteAnchor,
-            { left: grab.x - 160, top: grab.y + 30 },
+            overlayStyles.chip,
+            shadow,
             {
-              opacity: Animated.multiply(drag.fade, drag.chip),
+              opacity: chipWidth > 0 ? Animated.multiply(drag.fade, drag.chip) : 0,
               transform: [
                 { scale: drag.chip.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1] }) }
               ]
             }
           ]}
         >
-          <View style={[overlayStyles.chip, shadow]}>
-            <PodBotGlyph glyph={props.glyph} size={26} ringColor={theme.floating} />
-            <Text numberOfLines={1} style={[overlayStyles.chipText, { color: theme.ink }]}>
-              {props.note ?? bot.name}
-            </Text>
-          </View>
+          <PodBotGlyph glyph={props.glyph} size={26} ringColor={theme.floating} />
+          <Text style={[overlayStyles.chipText, { color: theme.ink }]}>
+            {props.note ?? bot.name}
+          </Text>
         </Animated.View>
       </Animated.View>
       {props.note && !drag.landing && !onPills ? (
         <Animated.View
-          onLayout={(event) => setNoteWidth(event.nativeEvent.layout.width)}
+          onLayout={(event) => {
+            const { width, height } = event.nativeEvent.layout
+            setNoteSize({ width, height })
+          }}
           style={[
             overlayStyles.note,
-            { backgroundColor: theme.pillButton, opacity: noteWidth > 0 ? 1 : 0 },
+            { backgroundColor: theme.pillButton, maxWidth, opacity: noteSize.width > 0 ? 1 : 0 },
             { transform: [{ translateX: noteX }, { translateY: noteY }] }
           ]}
         >
@@ -213,13 +234,15 @@ export function PodPinShelf(props: { lit: boolean }) {
   const { theme } = usePodTalkFaceStyles()
   const appear = useRef(new Animated.Value(0)).current
   useEffect(() => {
-    Animated.spring(appear, {
+    const animation = Animated.spring(appear, {
       toValue: 1,
       stiffness: 380,
       damping: 30,
       mass: 0.8,
       useNativeDriver: POD_NATIVE_DRIVER
-    }).start()
+    })
+    animation.start()
+    return () => animation.stop()
   }, [appear])
   return (
     <Animated.View
@@ -250,13 +273,9 @@ export function PodPinShelf(props: { lit: boolean }) {
   )
 }
 
-/** How close the note comes to the pane's edges (dp). */
-const NOTE_EDGE = 8
-
 const overlayStyles = StyleSheet.create({
   float: { position: 'absolute', left: 0, top: 0 },
   tile: { position: 'absolute' },
-  noteAnchor: { position: 'absolute', width: 320, alignItems: 'center' },
   note: {
     position: 'absolute',
     left: 0,
@@ -268,10 +287,11 @@ const overlayStyles = StyleSheet.create({
   },
   noteText: { fontSize: 13, fontWeight: '600' },
   chip: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    maxWidth: 300,
+    maxWidth: '100%',
     borderRadius: 22,
     paddingLeft: 6,
     paddingRight: 14,

@@ -3,7 +3,7 @@
 // place, raised on a soft shadow, while the rows around it slide over. The rest of the row keeps
 // its own buttons, which stay the way to reorder for a screen reader.
 import type { ReactNode } from 'react'
-import { useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { Animated, StyleSheet, View } from 'react-native'
 import { POD_DND_LIFT_SCALE } from '../core/pod-dnd'
 import type { PodView } from './PodOverlay'
@@ -23,6 +23,7 @@ export function PodSortHandleRow(props: {
 }) {
   const theme = usePodTheme()
   const scale = useRef(new Animated.Value(1)).current
+  useLayoutEffect(() => () => scale.stopAnimation(), [scale])
   const rise = (to: number) =>
     Animated.spring(scale, {
       toValue: to,
@@ -44,7 +45,7 @@ export function PodSortHandleRow(props: {
       sensor.onDrop?.(point)
     },
     onDragCancel: () => {
-      rise(1)
+      scale.setValue(1)
       sensor.onDragCancel?.()
     }
   })

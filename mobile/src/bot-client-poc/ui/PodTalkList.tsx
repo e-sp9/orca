@@ -38,11 +38,13 @@ import { PodTalkListFilters, PodTalkListTop } from './PodTalkListTop'
 import { podBotPress } from './pod-bot-press'
 import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
 import type { PodDragSensorConfig } from './use-pod-drag-sensor'
+import { usePodSortable } from './use-pod-sortable'
 import { usePodTalkDnd } from './use-pod-talk-dnd'
 
 export type PodTalkListProps = {
   /** Beside an open chat (two panes): the list takes the sidebar's tone. */
   wide: boolean
+  covered: boolean
   bottomInset: number
   bots: PodBot[]
   glyphOf: (bot: PodBot) => PodGlyph
@@ -111,7 +113,27 @@ export function PodTalkList(props: PodTalkListProps) {
   const originOf = (botId: string) => () =>
     botTargets.current.get(botId) ?? groupTarget.current ?? dockTarget.current
   const staged = podListStaged(props)
+  const context = JSON.stringify([
+    props.host.hostId,
+    props.host.epoch,
+    props.wide,
+    props.searchOpen,
+    props.query,
+    props.filter,
+    view.groupId,
+    props.covered,
+    props.selectedBotId,
+    props.pinned.map((bot) => bot.id),
+    pills.map((pill) => [pill.id, pill.name]),
+    view.sections.map((section) => [
+      section.id,
+      section.collapsed,
+      section.bots.map((bot) => bot.id)
+    ])
+  ])
   const dnd = usePodTalkDnd({
+    context,
+    enabled: staged && !props.covered,
     wide: props.wide,
     pinTotal: props.pinned.length,
     stageIds: view.stage.map((bot) => bot.id),
@@ -119,12 +141,23 @@ export function PodTalkList(props: PodTalkListProps) {
     onDrop: (drop) => props.onDropBot(drop, view.stage)
   })
   const { drag } = dnd
+  const pillIds = useMemo(() => pills.map((pill) => pill.id), [pills])
+  const sortable = usePodSortable({
+    ids: pillIds,
+    axis: 'x',
+    context,
+    enabled: !props.covered && !props.searchOpen && pills.length >= 2 && !dnd.locked,
+    onPlace: props.onPlaceGroup,
+    scroller: dnd.strip
+  })
+  const botPressDisabled = props.covered || drag?.landing === true || sortable.locked
   const sensorOf = (bot: PodBot, sectionId: string | null): PodDragSensorConfig => {
     const kind = sectionId === null ? 'pin' : 'row'
     const groupId = podGroupOf(props.groups, bot.id)?.id ?? null
     return {
       canDrag: staged,
-      disabled: drag?.landing === true,
+      disabled: botPressDisabled,
+      context,
       onTap: () => props.onSelectBot(bot.id),
       onMenu: () => props.onBotMenu(bot.id, originOf(bot.id)),
       ...dnd.sensorFor({ kind, botId: bot.id, groupId, sectionId }, () =>
@@ -136,11 +169,23 @@ export function PodTalkList(props: PodTalkListProps) {
   // Only a phone's scroll view would take a held finger; a mouse never scrolls by dragging.
   const scrollLocked = dnd.locked && Platform.OS !== 'web'
   const pressOf = (bot: PodBot) => ({
+    disabled: botPressDisabled,
     ...podBotPress(
       bot,
       pinnedIds.has(bot.id),
       podGroupOf(props.groups, bot.id)?.name ?? null,
-      { onMenu: props.onBotMenu, onTogglePin: props.onTogglePin },
+      {
+        onMenu: (id, origin) => {
+          if (!botPressDisabled) {
+            props.onBotMenu(id, origin)
+          }
+        },
+        onTogglePin: (id) => {
+          if (!botPressDisabled) {
+            props.onTogglePin(id)
+          }
+        }
+      },
       originOf(bot.id)
     ),
     ref: (node: PodView | null) => {
@@ -187,8 +232,9 @@ export function PodTalkList(props: PodTalkListProps) {
           drag={drag}
           rowRef={dnd.refs.pillsRow}
           pillRef={dnd.refs.pills.ref}
-          onPlace={props.onPlaceGroup}
-          strip={dnd.strip}
+          sortable={sortable}
+          context={context}
+          disabled={props.covered || dnd.locked}
           onGroup={props.onGroup}
           onManage={(event) => props.onManageGroups(podPressOrigin(event))}
         />
@@ -316,7 +362,7 @@ export function PodTalkList(props: PodTalkListProps) {
           wide={props.wide}
           now={props.now}
           stageCount={view.stage.length}
-          onTileHeight={dnd.noteTile}
+          onTileHeight={(height) => dnd.noteTile(drag.position, height)}
           note={podDropNote(
             drag,
             (groupId) => props.groups.groups.find((group) => group.id === groupId)?.name ?? null

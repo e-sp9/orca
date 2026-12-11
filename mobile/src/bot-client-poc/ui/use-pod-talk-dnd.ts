@@ -3,45 +3,49 @@
 // in its place as a faint ghost; pins on the stage slide aside to make room, and the list scrolls
 // itself near its top and bottom edges. Letting go glides the floating copy into its slot, and
 // only then is the new order committed, in the same render that drops the slides: nothing jumps.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Animated, LayoutAnimation } from 'react-native'
-import { POD_DND_LIFT_SCALE, podAutoScrollStep, type PodPoint, type PodRect } from '../core/pod-dnd'
+import type { PodPoint, PodRect } from '../core/pod-dnd'
 import type { PodPointerKind } from '../core/pod-dnd-sensor'
-import {
-  podTalkDrop,
-  podTalkPosition,
-  podTalkStageGrowth,
-  type PodTalkDragItem,
-  type PodTalkDrop
-} from '../core/pod-talk-dnd'
+import { podTalkDrop, type PodTalkDragItem, type PodTalkDrop } from '../core/pod-talk-dnd'
 import type { PodView } from './PodOverlay'
-import type { PodDragSensorConfig } from './use-pod-drag-sensor'
 import { podScroller } from './pod-scroller'
 import {
-  POD_NATIVE_DRIVER,
   podFrameLoop,
   podMeasure,
+  podScrollFrame,
   podRefHolder as holder,
-  podSlideAll,
   podViewRegistry
 } from './pod-dnd-measure'
 import {
-  podLandTalkDrag,
+  podEvaluateTalkDrag,
   podNewTalkDrag,
-  podReadTalkLayout,
+  podPlaceTalkDrag,
+  podRaiseTalkDrag,
+  podStopTalkDrag,
   podTalkEdge,
-  podTalkLanding,
-  podTalkReflows,
   podTalkReplan,
   podTalkTileSize,
   type PodTalkDragView,
-  type PodTalkLayoutRead,
   type PodTalkSession
 } from './pod-talk-drag'
+import { podLandTalkDrag, podTalkReflows } from './pod-talk-drag-landing'
+import { podReadTalkLayout, type PodTalkLayoutRead } from './pod-talk-drag-layout'
+import { usePodDragSession, type PodDragPress } from './use-pod-drag-session'
 
-export { POD_SHELF, type PodTalkDragView } from './pod-talk-drag'
+type Press = PodDragPress & {
+  source: Promise<[PodRect | null, PodRect | null]>
+  stageIds: readonly string[]
+  layout: PodTalkLayoutRead | null
+  drag: PodTalkSession | null
+  tileHeight: number | null
+}
 
+export { type PodTalkDragView } from './pod-talk-drag'
+export { POD_SHELF } from './pod-talk-drag-layout'
 export function usePodTalkDnd(input: {
+  context: string
+  enabled: boolean
   wide: boolean
   pinTotal: number
   /** The pins on the stage, in order. */
@@ -50,14 +54,18 @@ export function usePodTalkDnd(input: {
   onDrop: (drop: PodTalkDrop) => void
 }) {
   const latest = useRef(input)
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = input
   })
   const [drag, setDrag] = useState<PodTalkDragView | null>(null)
   const [locked, setLocked] = useState(false)
-  const session = useRef<PodTalkSession | null>(null)
-  const sourceRead = useRef<Promise<{ pane: PodRect | null; source: PodRect | null }> | null>(null)
-  const layoutRead = useRef<PodTalkLayoutRead | null>(null)
+  const { active, clear, owns, bind } = usePodDragSession<Press>(
+    JSON.stringify([input.context, input.enabled, input.stageIds, input.pinTotal]),
+    useCallback(() => {
+      setDrag(null)
+      setLocked(false)
+    }, [])
+  )
   // The talk list and the group pills' row, as the drag reads and scrolls them.
   const list = useMemo(() => podScroller('y'), [])
   const strip = useMemo(() => podScroller('x'), [])
@@ -75,11 +83,14 @@ export function usePodTalkDnd(input: {
     []
   )
 
-  const readLayout = () =>
-    podReadTalkLayout(refs, latest.current.stageIds, latest.current.wide, {
-      y: list.state.offset,
-      pillsX: strip.state.offset
-    })
+  const readLayout = (press: Press) =>
+    podReadTalkLayout(
+      refs,
+      press.stageIds,
+      latest.current.wide,
+      { y: list.state.offset, pillsX: strip.state.offset },
+      press.controller.signal
+    )
 
   const stopScroll = (current: PodTalkSession) => {
     current.stopScroll?.()
@@ -88,38 +99,19 @@ export function usePodTalkDnd(input: {
   }
 
   const evaluate = (current: PodTalkSession) => {
-    const { layout, view, pointer } = current
-    if (!layout) {
-      return
+    const view = podEvaluateTalkDrag(
+      current,
+      list.state.offset,
+      strip.state.offset,
+      latest.current.pinTotal
+    )
+    if (view) {
+      setDrag(view)
     }
-    const centre = {
-      x: pointer.x - view.grab.x + view.size.width / 2,
-      y: pointer.y - view.grab.y + view.size.height / 2
-    }
-    const next = podTalkPosition({
-      layout,
-      scrollY: list.state.offset,
-      item: view.item,
-      pointer,
-      centre,
-      current: current.position,
-      pinTotal: latest.current.pinTotal,
-      pillsX: strip.state.offset,
-      growth: current.grown
-    })
-    const moved =
-      next.zone !== current.position.zone ||
-      JSON.stringify(next.target) !== JSON.stringify(current.position.target)
-    current.position = next
-    if (!moved) {
-      return
-    }
-    current.view = podTalkReplan(current, next)
-    setDrag(current.view)
   }
 
   const edgeScroll = (current: PodTalkSession) => {
-    const edge = podTalkEdge(current, latest.current.dockHeight)
+    const edge = podTalkEdge(current, latest.current.dockHeight, list.state.size, strip.state.size)
     current.edge = edge.kind
     current.velocity = edge.velocity
     if (current.velocity === 0) {
@@ -128,66 +120,66 @@ export function usePodTalkDnd(input: {
     }
     current.stopScroll ??= podFrameLoop((ms) => {
       const target = current.edge === 'strip' ? strip : list
-      const next = podAutoScrollStep(target.state.offset, current.velocity, ms, target.max())
-      if (next !== target.state.offset) {
-        target.scrollTo(next)
-        evaluate(current)
+      if (!podScrollFrame(target, current.velocity, ms)) {
+        stopScroll(current)
+        return false
       }
+      evaluate(current)
+      return true
     })
   }
 
-  const place = (current: PodTalkSession, point: PodPoint) => {
-    current.pointer = point
-    const { grab } = current.view
-    current.view.position.setValue({
-      x: point.x - grab.x - current.pane.x,
-      y: point.y - grab.y - current.pane.y
-    })
-  }
-
-  const finish = (current: PodTalkSession, drop: PodTalkDrop | null) => {
+  const finish = (press: Press, current: PodTalkSession, drop: PodTalkDrop | null) => {
     stopScroll(current)
     const view = { ...current.view, landing: true }
     current.view = view
     setDrag(view)
-    // Nothing to do, or a pin that only changes group: it glides back to its own tile and the
-    // stage closes back around it.
-    const home = drop === null || (view.item.kind === 'pin' && drop.kind === 'assign')
-    if (home) {
-      podSlideAll(view.slides, new Map(), current.running)
-    }
-    const to = podTalkLanding(current, home ? null : drop, list.state.offset)
-    const growTo =
-      home || !drop || !current.layout
-        ? 0
-        : podTalkStageGrowth(current.layout, view.item, current.position.target)
-    const collapse = drop?.kind === 'place-pin' && view.item.kind === 'row'
-    const expand = drop?.kind === 'unpin'
-    void podLandTalkDrag(view, to, current.running, { growTo, collapse, expand }).then(() => {
-      if (session.current !== current) {
-        return
-      }
-      session.current = null
-      if (drop) {
-        if (podTalkReflows(drop, current.layout)) {
-          LayoutAnimation.configureNext(LayoutAnimation.create(200, 'easeInEaseOut', 'opacity'))
+    void podLandTalkDrag(current, drop, list.state.offset, press.controller.signal).then(
+      (landed) => {
+        if (!owns(press)) {
+          return
         }
-        latest.current.onDrop(drop)
+        const ids = latest.current.stageIds
+        const measuredIds = current.layout?.stage?.ids ?? []
+        const sameStage =
+          ids.length === measuredIds.length && ids.every((id, index) => id === measuredIds[index])
+        clear()
+        if (landed && drop && sameStage) {
+          if (podTalkReflows(drop, current.layout)) {
+            LayoutAnimation.configureNext(LayoutAnimation.create(200, 'easeInEaseOut', 'opacity'))
+          }
+          latest.current.onDrop(drop)
+        }
       }
-      setDrag(null)
-      setLocked(false)
-    })
+    )
   }
 
-  const begin = async (item: PodTalkDragItem, point: PodPoint, kind: PodPointerKind) => {
-    const read = await sourceRead.current
-    if (!read?.pane || !read.source || session.current) {
-      setLocked(false)
+  const dropAt = (press: Press, current: PodTalkSession, point: PodPoint) => {
+    podPlaceTalkDrag(current, point)
+    evaluate(current)
+    const drop = current.layout
+      ? podTalkDrop(current.layout, current.view.item, current.position.target)
+      : null
+    finish(press, current, drop)
+  }
+
+  const begin = async (
+    press: Press,
+    item: PodTalkDragItem,
+    point: PodPoint,
+    kind: PodPointerKind
+  ) => {
+    const layoutRead = (press.layout ??= readLayout(press))
+    setLocked(true)
+    const [pane, source] = await press.source
+    if (!owns(press)) {
       return
     }
-    const { pane, source } = read
-    const stageIds = latest.current.stageIds
-    const view = podNewTalkDrag({ item, point, kind, pane, source, stageIds })
+    if (!pane || !source) {
+      clear()
+      return
+    }
+    const view = podNewTalkDrag({ item, point, kind, pane, source, stageIds: press.stageIds })
     const current: PodTalkSession = {
       view,
       layout: null,
@@ -201,92 +193,99 @@ export function usePodTalkDnd(input: {
       edge: 'list',
       grown: 0
     }
-    session.current = current
-    setLocked(true)
+    press.drag = current
+    press.controller.signal.addEventListener(
+      'abort',
+      () => {
+        stopScroll(current)
+        podStopTalkDrag(view)
+      },
+      { once: true }
+    )
     setDrag(view)
-    Animated.spring(view.pop, {
-      toValue: POD_DND_LIFT_SCALE,
-      stiffness: 420,
-      damping: 30,
-      mass: 0.8,
-      useNativeDriver: POD_NATIVE_DRIVER
-    }).start()
-    layoutRead.current ??= readLayout()
-    const layout = await layoutRead.current
-    if (session.current !== current) {
+    podRaiseTalkDrag(view)
+    const layout = await layoutRead
+    if (!owns(press)) {
       return
     }
-    current.layout = layout
-    if (layout) {
-      current.view = {
-        ...current.view,
-        tile: podTalkTileSize(layout),
-        rowHeight: layout.rowHeight ?? current.view.rowHeight
-      }
-      setDrag(current.view)
+    if (!layout) {
+      clear()
+      return
     }
+    current.layout =
+      press.tileHeight === null ? layout : { ...layout, incomingHeight: press.tileHeight }
+    current.view = {
+      ...current.view,
+      tile: {
+        ...podTalkTileSize(layout),
+        ...(press.tileHeight === null ? {} : { height: press.tileHeight })
+      },
+      rowHeight: layout.rowHeight ?? current.view.rowHeight
+    }
+    setDrag(current.view)
+    if (press.release) {
+      dropAt(press, current, press.release)
+      return
+    }
+    podPlaceTalkDrag(current, press.pointer ?? point)
     evaluate(current)
     edgeScroll(current)
   }
 
-  const sensorFor = (
-    item: PodTalkDragItem,
-    node: () => PodView | null | undefined
-  ): Pick<
-    PodDragSensorConfig,
-    'onPressIn' | 'onLift' | 'onUnlift' | 'onDragStart' | 'onDragMove' | 'onDrop' | 'onDragCancel'
-  > => ({
-    onPressIn: () => {
-      layoutRead.current = null
-      sourceRead.current = Promise.all([podMeasure(refs.pane.current), podMeasure(node())]).then(
-        ([pane, source]) => ({ pane, source })
-      )
-    },
-    onLift: () => {
-      setLocked(true)
-      layoutRead.current = readLayout()
-    },
-    onUnlift: () => {
-      if (!session.current) {
-        setLocked(false)
+  const sensorFor = (item: PodTalkDragItem, node: () => PodView | null | undefined) =>
+    bind(
+      () => {
+        if (!latest.current.enabled) {
+          return null
+        }
+        const controller = new AbortController()
+        const { signal } = controller
+        return {
+          controller,
+          source: Promise.all([podMeasure(refs.pane.current, signal), podMeasure(node(), signal)]),
+          stageIds: latest.current.stageIds,
+          layout: null,
+          drag: null,
+          pointer: null,
+          tileHeight: null,
+          release: null
+        }
+      },
+      {
+        lift: (press) => {
+          setLocked(true)
+          press.layout = readLayout(press)
+        },
+        start: (press, point, kind) => void begin(press, item, point, kind),
+        move: (press, point) => {
+          const current = press.drag
+          if (current) {
+            podPlaceTalkDrag(current, point)
+            evaluate(current)
+            edgeScroll(current)
+          }
+        },
+        drop: (press, point) => {
+          if (press.drag?.layout) {
+            dropAt(press, press.drag, point)
+          }
+        }
       }
-    },
-    onDragStart: (point, kind) => void begin(item, point, kind),
-    onDragMove: (point) => {
-      const current = session.current
-      if (current && !current.view.landing) {
-        place(current, point)
-        evaluate(current)
-        edgeScroll(current)
-      }
-    },
-    onDrop: (point) => {
-      const current = session.current
-      if (current && !current.view.landing) {
-        place(current, point)
-        evaluate(current)
-        finish(
-          current,
-          current.layout ? podTalkDrop(current.layout, item, current.position.target) : null
-        )
-      } else if (!current) {
-        setLocked(false)
-      }
-    },
-    onDragCancel: () => {
-      const current = session.current
-      if (current && !current.view.landing) {
-        finish(current, null)
-      } else if (!current) {
-        setLocked(false)
-      }
-    }
-  })
+    )
 
   /** The incoming row's tile has been laid out: its real height places its slot exactly. */
-  const noteTile = (height: number) => {
-    const current = session.current
-    if (!current?.layout || Math.abs((current.layout.incomingHeight ?? 0) - height) < 0.5) {
+  const noteTile = (position: Animated.ValueXY, height: number) => {
+    const press = active.current
+    const current = press?.drag
+    if (!press || current?.view.position !== position || press.release) {
+      return
+    }
+    press.tileHeight = height
+    if (
+      !current?.layout ||
+      current.view.landing ||
+      Math.abs((current.layout.incomingHeight ?? 0) - height) < 0.5
+    ) {
       return
     }
     current.layout = { ...current.layout, incomingHeight: height }
@@ -295,15 +294,20 @@ export function usePodTalkDnd(input: {
     setDrag(current.view)
   }
 
-  useEffect(
-    () => () => {
-      if (session.current) {
-        stopScroll(session.current)
-        session.current = null
+  useLayoutEffect(() => {
+    const restart = () => {
+      const press = active.current
+      if (press?.drag?.layout && !press.release) {
+        edgeScroll(press.drag)
       }
-    },
-    []
-  )
+    }
+    const stopList = list.subscribeBounds(restart)
+    const stopStrip = strip.subscribeBounds(restart)
+    return () => {
+      stopList()
+      stopStrip()
+    }
+  })
 
   return { drag, locked, refs, list, strip, sensorFor, noteTile }
 }

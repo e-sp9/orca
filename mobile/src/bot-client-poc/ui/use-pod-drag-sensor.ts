@@ -3,7 +3,7 @@
 // kept for the keyboard and screen readers, never acts on it) but leaves it to a scroll view until
 // it lifts, and core/pod-dnd-sensor decides what the press is. A drag handle holds on to the touch
 // from the start, so the sheet under it never scrolls instead.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { GestureResponderEvent } from 'react-native'
 import type { PodPoint } from '../core/pod-dnd'
 import {
@@ -23,7 +23,9 @@ export type PodDragSensorConfig = {
   handle?: boolean
   /** Takes no press at all (a drop is landing, or the row is being renamed). */
   disabled?: boolean
+  context?: string
   onPressIn?: () => void
+  onPressEnd?: () => void
   onTap?: () => void
   onMenu?: () => void
   onLift?: (point: PodPoint, kind: PodPointerKind) => void
@@ -46,9 +48,10 @@ function kindOf(event: GestureResponderEvent): PodPointerKind {
 
 export function usePodDragSensor(config: PodDragSensorConfig) {
   const latest = useRef(config)
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = config
   })
+  const active = useRef(config)
   const state = useRef(POD_SENSOR_IDLE)
   const point = useRef<PodPoint>({ x: 0, y: 0 })
   const kind = useRef<PodPointerKind>('touch')
@@ -63,9 +66,16 @@ export function usePodDragSensor(config: PodDragSensorConfig) {
     }
   }
   const send = (event: PodSensorEvent) => {
-    const step = podSensorStep(state.current, event)
+    const before = state.current
+    const step = podSensorStep(before, event)
     state.current = step.state
-    const handlers = latest.current
+    const handlers = active.current
+    if (
+      before.phase === 'pressing' &&
+      (step.state.phase === 'idle' || step.state.phase === 'ignored')
+    ) {
+      handlers.onPressEnd?.()
+    }
     for (const effect of step.effects) {
       switch (effect) {
         case 'press-in':
@@ -117,11 +127,22 @@ export function usePodDragSensor(config: PodDragSensorConfig) {
     }
   }
 
-  useEffect(
+  useLayoutEffect(() => {
+    if (state.current.phase !== 'idle') {
+      send({ type: 'cancel' })
+    }
+  }, [config.context, config.disabled, config.canDrag, config.handle])
+
+  useLayoutEffect(
     () => () => {
       clearHold()
+      const handlers = active.current
       if (state.current.phase === 'dragging') {
-        latest.current.onDragCancel?.()
+        handlers.onDragCancel?.()
+      } else if (state.current.phase === 'lifted') {
+        handlers.onUnlift?.()
+      } else if (state.current.phase === 'pressing') {
+        handlers.onPressEnd?.()
       }
       state.current = POD_SENSOR_IDLE
     },
@@ -134,9 +155,9 @@ export function usePodDragSensor(config: PodDragSensorConfig) {
         !latest.current.disabled && (event.nativeEvent.touches?.length ?? 1) <= 1,
       onStartShouldSetResponder: () => !latest.current.disabled,
       onResponderGrant: (event: GestureResponderEvent) => {
+        active.current = latest.current
         point.current = pointOf(event)
         kind.current = kindOf(event)
-        state.current = POD_SENSOR_IDLE
         send({
           type: 'down',
           kind: kind.current,

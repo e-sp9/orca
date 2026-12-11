@@ -116,13 +116,21 @@ function stageSlots(layout: PodTalkLayout, ids: readonly string[]): PodRect[] {
     return []
   }
   const own = new Map(stage.ids.map((id, index) => [id, stage.heights[index] ?? 0]))
-  const typical = layout.incomingHeight ?? podStageTypicalHeight(stage.heights, 120)
+  const typical = podStageTypicalHeight(stage.heights, 120)
   const heights = podStageHeightsFor(
     ids.map((id) => own.get(id) ?? typical),
     stage.ids.length,
     ids.length,
     layout.wide
   )
+  const incomingHeight = layout.incomingHeight
+  if (incomingHeight !== undefined) {
+    ids.forEach((id, index) => {
+      if (!own.has(id)) {
+        heights[index] = incomingHeight
+      }
+    })
+  }
   return podStageLayout(stage.rect.width, heights)
 }
 
