@@ -27,8 +27,7 @@ import { PodSheet, PodSheetRow } from './PodSheet'
 import { SweepIcon } from './PodThreadIcons'
 import { PodThreadRow, podThreadRowBadge } from './PodThreadRow'
 import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
-import { usePodThreads } from './use-pod-chat-data'
-import { podLocallySettled } from './use-pod-chat-threads'
+import { usePodThreads, type PodThreadChanges } from './use-pod-thread-list'
 import { usePodThreadCounts } from './use-pod-needs-you'
 
 const FILTERS: Record<PodThreadFilter, string> = {
@@ -42,6 +41,7 @@ const FILTERS: Record<PodThreadFilter, string> = {
 export type PodThreadHistoryData = {
   threads: readonly PodThread[]
   counts: PodThreadCounts
+  countsReady: boolean
   loaded: boolean
   failed: boolean
   reload: () => void
@@ -58,8 +58,7 @@ export function PodThreadHistory(props: {
   creatingThread: boolean
   /** This phone's hidden and kept chats of this bot. */
   marks: PodThreadMarks
-  /** Chats deleted from here while the sheet's own read was out. */
-  gone: ReadonlySet<string>
+  changes: PodThreadChanges
   onClose: () => void
   sharedThreads?: PodThreadHistoryData
   onPickThread: (thread: PodThread, shelf: PodThreadShelf) => void
@@ -69,19 +68,19 @@ export function PodThreadHistory(props: {
 }) {
   const theme = usePodTheme()
   const readBotId = props.sharedThreads ? null : props.bot.id
-  const threadRead = usePodThreads(props.facade, readBotId)
-  const { counts: readCounts, reload: reloadCounts } = usePodThreadCounts(
-    props.facade,
-    readBotId,
-    props.bot.itemStaleDays ?? null
-  )
+  const threadRead = usePodThreads(props.facade, readBotId, props.changes)
+  const {
+    counts: readCounts,
+    countsReady: readCountsReady,
+    reload: reloadCounts
+  } = usePodThreadCounts(props.facade, readBotId, props.bot.itemStaleDays ?? null)
   useEffect(() => {
     reloadCounts()
   }, [reloadCounts])
-  const { threads, counts, loaded, failed, reload } = props.sharedThreads ?? {
+  const { threads, counts, countsReady, loaded, failed, reload } = props.sharedThreads ?? {
     ...threadRead,
-    threads: podLocallySettled(threadRead.threads, props.gone, new Set()),
-    counts: readCounts
+    counts: readCounts,
+    countsReady: readCountsReady
   }
   const shelves = podThreadShelves(threads, counts, props.marks)
   const [choice, setChoice] = useState<PodThreadFilter>('open')
@@ -112,7 +111,9 @@ export function PodThreadHistory(props: {
   const showSearch = threads.length >= 4 || query.length > 0
   const matches = podFilteredThreads(shelves, counts, filter, query)
   const sweep =
-    filter === 'past' && !query ? podBulkHideCandidates(shelves.past, counts, props.chatId) : []
+    filter === 'past' && !query
+      ? podBulkHideCandidates(shelves.past, countsReady ? counts : null, props.chatId)
+      : []
   const toolbar =
     threads.length > 1 || showSearch ? (
       <View style={styles.toolbar}>
@@ -122,7 +123,7 @@ export function PodThreadHistory(props: {
             <TextInput
               testID="pod-thread-search"
               accessibilityLabel="チャットを検索"
-              placeholder="開いているチャットと履歴を検索"
+              placeholder="チャットを検索"
               placeholderTextColor={theme.ink3}
               value={query}
               onChangeText={setQuery}
@@ -214,7 +215,8 @@ export function PodThreadHistory(props: {
         <PodSheetRow
           testID="pod-thread-sweep"
           icon={(color) => <SweepIcon color={color} size={18} />}
-          label={`過去の履歴をまとめて非表示 (${sweep.length}件)`}
+          label={`履歴を非表示 (${sweep.length}件)`}
+          multiline
           detail="この端末だけで隠します。非表示からいつでも戻せます"
           onPress={() => props.onHideMany(sweep)}
         />

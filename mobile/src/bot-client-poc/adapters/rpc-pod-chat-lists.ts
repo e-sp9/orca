@@ -1,6 +1,7 @@
 // The bot list and a bot's chats over the official read operations. A read a connection switch
 // interrupts goes again (as the official quick commands and capability probes do); writes never
 // come here. A list that still fails rejects with a PodReadError worded for the list's failure card.
+import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
 import { botItemStaleDays } from '../../../../src/shared/bots/bot-item-groups'
 import { orderBotChats, type BotChatTreeChat } from '../../../../src/shared/bots/bot-chat-tree'
 import { isBotGroupMemberSession } from '../../../../src/shared/bots/bot-group'
@@ -9,9 +10,10 @@ import { botChatTreeRead } from '../../bots/use-phone-bot-chat-tree'
 import { readHostMethodReply } from '../../host-screen/sidebar-feed/host-sidebar-feed-operations'
 import { isLogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
-import type { PodBot, PodThread } from '../core/pod-chat-model'
+import type { PodBot, PodMessage, PodThread } from '../core/pod-chat-model'
 import { POD_SWITCH_INTERRUPTED, PodReadError, podRetryRead } from '../core/pod-read-recovery'
 import { podBotChatIds } from '../core/pod-thread-shelves'
+import type { PodTranscriptState } from '../core/pod-transcript'
 import { podShownPreview } from '../core/pod-transcript-noise'
 
 /** Bots whose Home Chat is read for the list's preview line; the rest list without one. */
@@ -40,6 +42,49 @@ export function podBotFromListing(
 }
 
 export type SeenPodPreview = { text: string | null; lastActiveAt: number }
+
+function podLastPreviewMessage(messages: readonly PodMessage[]) {
+  let lastText: Extract<PodMessage, { kind: 'text' }> | undefined
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i]
+    if (message.kind === 'text') {
+      if (message.role === 'assistant') {
+        return message
+      }
+      lastText ??= message
+    }
+  }
+  return lastText
+}
+
+export function rememberPodTranscriptPreview(
+  seenPreviews: Map<string, SeenPodPreview>,
+  chatId: string,
+  messages: readonly PodMessage[],
+  items: PodTranscriptState['items']
+): void {
+  const lastWords = podLastPreviewMessage(messages)
+  let lastActiveAt = 0
+  // Compare host timestamps from the same transcript as the preview, including turn settlement.
+  for (const item of items.values()) {
+    // A turn closed by crash recovery settles at `recoveredAt`, as the host's list reads it.
+    lastActiveAt = Math.max(lastActiveAt, item.observedAt, item.recoveredAt ?? 0)
+    if (item.body.kind === 'turn') {
+      lastActiveAt = Math.max(lastActiveAt, item.body.completedAt ?? 0)
+    }
+  }
+  seenPreviews.delete(chatId)
+  seenPreviews.set(chatId, {
+    text: lastWords ? botChatPreviewText(lastWords.text) || null : null,
+    lastActiveAt
+  })
+  if (seenPreviews.size > 64) {
+    const oldest = seenPreviews.keys().next()
+    if (!oldest.done) {
+      seenPreviews.delete(oldest.value)
+    }
+  }
+}
 
 /** A field the schema passes through untyped (`liveSessionId`, `homeOf`): kept only as a string. */
 function wireString(value: unknown): string | undefined {
@@ -122,7 +167,7 @@ export function createRpcPodChatLists(
     const answer = readHostMethodReply(reply, botsListRead.interpret)
     if (answer.kind !== 'answered') {
       throw new PodReadError(
-        answer.kind === 'unavailable' ? '接続先の Orca が Bot 一覧に対応していません' : null,
+        answer.kind === 'unavailable' ? '接続先は Bot 一覧に対応していません' : null,
         answer.kind === 'failed' ? (answer.message ?? null) : null
       )
     }

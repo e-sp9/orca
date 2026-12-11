@@ -60,6 +60,7 @@ export function PodComposer(props: {
   draftText: string
   draftImages: readonly PodImageDraft[]
   sending: boolean
+  canCompose: boolean
   picker: PodPickerState
   onDraftText: (text: string) => void
   onRemoveImage: (id: string) => void
@@ -75,7 +76,9 @@ export function PodComposer(props: {
   const [focused, setFocused] = useState(false)
   const attaching = props.picker === 'attaching'
   const pickerBusy = props.picker !== 'idle'
+  const attachDisabled = pickerBusy || !props.canCompose
   const canSend =
+    props.canCompose &&
     !props.sending &&
     !attaching &&
     props.failed?.status !== 'unknown' &&
@@ -90,6 +93,9 @@ export function PodComposer(props: {
 
   return (
     <View style={styles.column}>
+      {!props.canCompose ? (
+        <Text style={styles.noChat}>右上の＋から新しいチャットを開始してください</Text>
+      ) : null}
       {props.failed ? (
         <FailedBar failed={props.failed} styles={styles} theme={theme} attaching={attaching} />
       ) : null}
@@ -128,22 +134,24 @@ export function PodComposer(props: {
             accessibilityRole="button"
             accessibilityLabel={pickerBusy ? '画像を読み込み中' : 'スクショ・写真を添付'}
             accessibilityState={{
-              disabled: pickerBusy,
+              disabled: attachDisabled,
               busy: pickerBusy
             }}
-            disabled={pickerBusy}
+            disabled={attachDisabled}
             hitSlop={6}
             onPress={props.onAttach}
             style={({ pressed }) => [
               styles.round,
               styles.attach,
-              (pressed || pickerBusy) && styles.pressed
+              (pressed || attachDisabled) && styles.pressed
             ]}
           >
             <PlusIcon color={theme.ink} size={19} />
           </Pressable>
           <TextInput
             testID="pod-composer-input"
+            editable={props.canCompose}
+            accessibilityState={{ disabled: !props.canCompose }}
             value={props.draftText}
             onChangeText={props.onDraftText}
             onFocus={() => {
@@ -154,7 +162,7 @@ export function PodComposer(props: {
               setFocused(false)
               props.onBlur?.()
             }}
-            placeholder={podAskPlaceholder(props.botName)}
+            placeholder={props.canCompose ? podAskPlaceholder(props.botName) : undefined}
             placeholderTextColor={theme.ink3}
             multiline
             // One row tall until the text wraps; react-native-web reads it as the textarea's rows.
@@ -189,6 +197,7 @@ export function PodComposer(props: {
 
 function createStyles(theme: PodTheme) {
   return StyleSheet.create({
+    noChat: { color: theme.ink2, fontSize: 13, paddingHorizontal: 10 },
     column: {
       width: '100%',
       maxWidth: POD_CHAT_MAX_WIDTH + 24,

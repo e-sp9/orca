@@ -31,7 +31,7 @@ export type PodThreadActionTarget = {
 }
 
 const DELETION_PROBLEM: Record<Exclude<PodThreadDeletion, 'available'>, string> = {
-  unsupported: '接続先の Orca はスマホからの削除に対応していません。一覧から非表示にはできます',
+  unsupported: '接続先はスマホからの削除に対応していません。この端末の一覧からは隠せます',
   offline: 'デスクトップに接続していないため削除できません。一覧から非表示にはできます'
 }
 
@@ -47,7 +47,7 @@ export function PodThreadActionSheet(props: {
   bottomInset: number
   origin: PodFocusTarget
   onClose: () => void
-  onCloseTab: () => void
+  onCloseTab: () => Promise<void>
   onHide: () => void
   onUnhide: () => void
   /** Resolves to what to say when the chat is still there (refused, failed), null once gone. */
@@ -60,6 +60,11 @@ export function PodThreadActionSheet(props: {
   const { thread, shelf } = props.target
   const [confirming, setConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [closingTab, setClosingTab] = useState(false)
+  const busy = deleting || closingTab
+  const deleteDisabled = busy || props.deletion !== 'available'
+  const deletionProblem =
+    props.deletion && props.deletion !== 'available' ? DELETION_PROBLEM[props.deletion] : null
   const [problem, setProblem] = useState<string | null>(null)
   const terminal = podThreadIsTerminalRun(thread)
   const offersDelete = props.deletion !== null && podThreadOffersDelete(thread)
@@ -73,11 +78,22 @@ export function PodThreadActionSheet(props: {
   ].filter((part) => part !== null)
   // While a delete is out the sheet stays: the chat may still be there.
   const close = () => {
-    if (!deleting) {
+    if (!busy) {
       props.onClose()
     }
   }
+  const closeTab = async () => {
+    setClosingTab(true)
+    try {
+      await props.onCloseTab()
+    } finally {
+      setClosingTab(false)
+    }
+  }
   const remove = async () => {
+    if (deleteDisabled) {
+      return
+    }
     setDeleting(true)
     setProblem(null)
     const failure = await props.onDelete()
@@ -127,7 +143,7 @@ export function PodThreadActionSheet(props: {
         <>
           {terminal ? (
             <Text style={styles.notice}>
-              ターミナルで動いた実行です。開くときはデスクトップの Orca を使ってください。
+              ターミナルで実行した記録です。接続先のデスクトップアプリで確認してください。
             </Text>
           ) : null}
           {shelf === 'open' && props.target.closable ? (
@@ -135,9 +151,9 @@ export function PodThreadActionSheet(props: {
               testID="pod-thread-actions-close-tab"
               icon={(color) => <TabCloseIcon color={color} size={18} />}
               label="タブから閉じる"
-              detail="会話は過去の履歴に残ります"
-              disabled={deleting}
-              onPress={props.onCloseTab}
+              detail="会話はチャット一覧に残ります"
+              disabled={busy}
+              onPress={() => void closeTab()}
             />
           ) : null}
           {shelf === 'hidden' ? (
@@ -146,7 +162,7 @@ export function PodThreadActionSheet(props: {
               icon={(color) => <ShowIcon color={color} size={18} />}
               label="再表示する"
               detail="もとの一覧に戻します"
-              disabled={deleting}
+              disabled={busy}
               onPress={props.onUnhide}
             />
           ) : (
@@ -155,7 +171,7 @@ export function PodThreadActionSheet(props: {
               icon={(color) => <HideIcon color={color} size={18} />}
               label="一覧から非表示"
               detail="この端末だけで隠します。あとで戻せます"
-              disabled={deleting}
+              disabled={busy}
               onPress={props.onHide}
             />
           )}
@@ -163,8 +179,8 @@ export function PodThreadActionSheet(props: {
             <Pressable
               testID="pod-thread-actions-delete"
               accessibilityRole="button"
-              accessibilityState={{ disabled: props.deletion !== 'available' }}
-              disabled={props.deletion !== 'available'}
+              accessibilityState={{ disabled: deleteDisabled }}
+              disabled={deleteDisabled}
               onPress={() => {
                 setProblem(null)
                 setConfirming(true)
@@ -172,7 +188,7 @@ export function PodThreadActionSheet(props: {
               style={({ pressed }) => [
                 styles.delete,
                 pressed && { backgroundColor: theme.surfaceSoft },
-                props.deletion !== 'available' && styles.dimmed
+                deleteDisabled && styles.dimmed
               ]}
             >
               <View style={styles.deleteIcon}>
@@ -180,10 +196,8 @@ export function PodThreadActionSheet(props: {
               </View>
               <View style={styles.deleteBody}>
                 <Text style={styles.deleteLabel}>チャットを削除</Text>
-                <Text numberOfLines={2} style={styles.deleteDetail}>
-                  {props.deletion === 'available' || props.deletion === null
-                    ? 'デスクトップの Orca からも削除します'
-                    : DELETION_PROBLEM[props.deletion]}
+                <Text style={styles.deleteDetail}>
+                  {deletionProblem ?? '接続先のデスクトップからも削除します'}
                 </Text>
               </View>
             </Pressable>
@@ -191,7 +205,8 @@ export function PodThreadActionSheet(props: {
           {offersDelete && confirming ? (
             <View style={styles.confirmBox} testID="pod-thread-actions-confirm">
               <Text style={styles.confirmText}>
-                {props.bot.name} のこのチャットをホストからも削除します。元に戻せません。
+                {deletionProblem ??
+                  `${props.bot.name} のこのチャットをホストからも削除します。元に戻せません。`}
               </Text>
               <View style={styles.confirmRow}>
                 <Pressable
@@ -206,10 +221,10 @@ export function PodThreadActionSheet(props: {
                 <Pressable
                   testID="pod-thread-actions-delete-confirm"
                   accessibilityRole="button"
-                  accessibilityState={{ busy: deleting, disabled: deleting }}
-                  disabled={deleting}
+                  accessibilityState={{ busy: deleting, disabled: deleteDisabled }}
+                  disabled={deleteDisabled}
                   onPress={() => void remove()}
-                  style={[styles.confirm, deleting && styles.dimmed]}
+                  style={[styles.confirm, deleteDisabled && styles.dimmed]}
                 >
                   <Text style={styles.confirmLabel}>
                     {deleting ? '削除しています…' : '削除を確定する'}

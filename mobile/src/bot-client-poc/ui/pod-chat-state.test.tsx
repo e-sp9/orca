@@ -20,7 +20,8 @@ import { createPodPinnedStore, podHostPinnedKey } from '../core/pod-pinned-store
 import { POD_SWITCH_INTERRUPTED, PodReadError, podRetryRead } from '../core/pod-read-recovery'
 import { usePodToast } from './PodToast'
 import { usePodChatActions } from './use-pod-chat-actions'
-import { usePodBots, usePodItemAsks, usePodThreads, usePodTranscript } from './use-pod-chat-data'
+import { usePodBots, usePodItemAsks, usePodTranscript } from './use-pod-chat-data'
+import { usePodThreads } from './use-pod-thread-list'
 import { usePodConversationReload } from './use-pod-conversation-reload'
 import { usePodThreadCreation } from './use-pod-thread-creation'
 import { usePodChatSheet } from './use-pod-chat-sheet'
@@ -416,6 +417,29 @@ it('retries by hand after the repeats ran out, and a pull shows its spinner unti
   expect(bots.current.refreshing).toBe(true)
   await act(async () => lists.reads[2]?.resolve([listedBot]))
   expect(bots.current.refreshing).toBe(false)
+})
+
+it('keeps a deleted origin out of both cached and delayed lists across bot ids and read failures', async () => {
+  const lists = botLists()
+  const bots = mountBots({ ...createMockPodChat(), listBots: lists.listBots })
+  const first = {
+    ...listedBot,
+    chatIds: { open: ['home-1', 'removed'], past: ['old', 'removed'] },
+    chatCount: 2
+  }
+  const second = { ...first, id: 'b2' }
+  const pruned = { ...first, chatIds: { open: ['home-1'], past: ['old'] }, chatCount: 1 }
+  await act(async () => lists.reads[0]?.resolve([first, second]))
+  act(() => bots.current.reload())
+  act(() => bots.current.forgetThread('b1', 'removed'))
+  expect(lists.signals[1]?.aborted).toBe(true)
+  expect(bots.current.bots).toEqual([pruned, second])
+  await act(async () => lists.reads[1]?.resolve([first, second]))
+  await act(async () => lists.reads[2]?.reject(new Error('read failed')))
+  expect(bots.current.bots).toEqual([pruned, second])
+  act(() => bots.current.retry())
+  await act(async () => lists.reads[3]?.resolve([first, second]))
+  expect(bots.current.bots).toEqual([pruned, second])
 })
 
 it('stops an older list read when a newer one starts and when the screen unmounts', async () => {

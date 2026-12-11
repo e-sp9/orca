@@ -6,7 +6,6 @@ import type { PodBot, PodHostLink, PodThread } from '../core/pod-chat-model'
 import type { PodThemeChoice } from '../core/pod-bot-profile'
 import type { PodListFilter } from '../core/pod-bot-list'
 import type { PodThreadShelf } from '../core/pod-thread-shelves'
-import type { PodThreadCounts } from '../core/pod-thread-switch'
 import { PodChatSheets, type PodChatSheet } from './PodChatSheets'
 import { PodOrganizeSheets } from './PodOrganizeSheets'
 import type { PodFocusTarget } from './PodOverlay'
@@ -25,12 +24,9 @@ export function PodChatShellSheets(props: {
   /** The open bot. */
   bot: PodBot | null
   /** The open bot's chats as the shell read them, and the chat shown (null when none is). */
-  selected: {
-    history: Omit<PodThreadHistoryData, 'counts'>
-    counts: PodThreadCounts
-    chatId: string | null
-    gone: ReadonlySet<string>
-  }
+  history: Omit<PodThreadHistoryData, 'counts' | 'countsReady'>
+  threadCounts: Pick<PodThreadHistoryData, 'counts' | 'countsReady'>
+  visibleChatId: string | null
   now: number
   creatingThread: boolean
   filter: PodListFilter
@@ -49,7 +45,7 @@ export function PodChatShellSheets(props: {
   onRefresh: () => void
   onRepair: () => void
 }) {
-  const { sheet, tidy, selected } = props
+  const { sheet, tidy, history, visibleChatId, threadCounts } = props
   const insets = { topInset: props.insets.top, bottomInset: props.insets.bottom }
   const sheetBot =
     sheet?.kind === 'threads'
@@ -81,10 +77,14 @@ export function PodChatShellSheets(props: {
           now={props.now}
           creatingThread={props.creatingThread}
           bot={sheetBot}
-          sharedThreads={open ? { ...selected.history, counts: selected.counts } : undefined}
-          chatId={open ? selected.chatId : null}
+          sharedThreads={
+            open
+              ? { ...history, counts: threadCounts.counts, countsReady: threadCounts.countsReady }
+              : undefined
+          }
+          chatId={open ? visibleChatId : null}
           marks={tidy.marksOf(sheetBot?.id ?? null)}
-          gone={selected.gone}
+          changes={tidy.changesOf(sheetBot?.id ?? null)}
           mode={props.mode}
           followingSystem={props.followingSystem}
           origin={props.origin}
@@ -104,7 +104,6 @@ export function PodChatShellSheets(props: {
       )}
       <PodChatTidySheet
         {...{ tidy, ...insets }}
-        facade={props.facade}
         now={props.now}
         creatingThread={props.creatingThread}
         onNewThread={props.onNewThread}

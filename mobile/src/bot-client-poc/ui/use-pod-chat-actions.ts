@@ -113,14 +113,15 @@ export function usePodChatActions(args: {
   }, [])
 
   const compose = composes.current[scope] ?? POD_EMPTY_COMPOSE
+  const canCompose = chatId !== null
   const editDraft = (edit: (draft: PodDraft) => PodDraft) => {
-    if (chatId) {
+    if (canCompose) {
       update(scope, (current) => podComposeEdit(current, edit))
     }
   }
 
   const send = async (from: 'draft' | 'failed' = 'draft') => {
-    if (!chatId || pickerScope === scope) {
+    if (!canCompose || pickerScope === scope) {
       return
     }
     const current = composes.current[scope] ?? POD_EMPTY_COMPOSE
@@ -235,11 +236,11 @@ export function usePodChatActions(args: {
   }, [scope, transcriptRead, itemsRead, answers, setLocalAnswers])
 
   const attach = async () => {
-    if (!args.pickImages) {
-      args.onNoPicker()
+    if (!canCompose || pickerScope !== null) {
       return
     }
-    if (!chatId || pickerScope !== null) {
+    if (!args.pickImages) {
+      args.onNoPicker()
       return
     }
     const room = () =>
@@ -278,6 +279,7 @@ export function usePodChatActions(args: {
   }
 
   return {
+    canCompose,
     draft: compose.draft,
     /** The failed message waiting beside a newer draft, if any. */
     failed: compose.outbox?.status === 'sending' ? null : compose.outbox,

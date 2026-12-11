@@ -121,7 +121,7 @@ describe('createMockPodChat', () => {
       '今週の未処理タスクをまとめて',
       expect.stringContaining('未処理は **3 件** です。'),
       expect.stringContaining('沈黙するときは NO_REPLY とだけ返す決まりですが'),
-      '[Orca FAQ] 会話の検索方法を教えて',
+      '[ヘルプ] 会話の検索方法を教えて',
       '[メモ] 明日の朝までに確認お願いします',
       '承知しました。明日の朝までに確認して、ここで報告します。',
       'image',

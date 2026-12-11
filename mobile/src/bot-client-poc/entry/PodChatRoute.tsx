@@ -2,7 +2,7 @@
 // (Direct / Relay, E2EE, reconnect all upstream's), the official pairing screens, and the official
 // photo picker. Only a PodChat build has this route (any other goes home), and `?demo=1` runs the
 // same screens on the in-memory host only where the build allows the demo.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { Redirect, Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
@@ -14,7 +14,8 @@ import { useHostClient } from '../../transport/connection/host-client-hooks'
 import { useHostStatusGates } from '../../transport/connection/host-status-gates'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { POD_DEMO_PINNED_IDS } from '../adapters/mock-pod-chat-demo-organize'
-import { createRpcPodChat } from '../adapters/rpc-pod-chat'
+import { createRpcPodChat, podHostState } from '../adapters/rpc-pod-chat'
+import { podThreadDeletion } from '../adapters/rpc-pod-chat-sessions'
 import type { PodImageDraft, PodPickedImages } from '../core/pod-chat-model'
 import { podFitImage, podImageDraft, podImageFailureText } from '../core/pod-image-fit'
 import { PodChatApp } from '../ui/PodChatApp'
@@ -24,6 +25,7 @@ import { usePodImageCanvas } from './use-pod-image-canvas'
 import { usePodPhotoPicker } from './use-pod-photo-picker'
 
 let picked = 0
+const NO_CAPABILITIES: readonly string[] = []
 
 // PodChat draws its own floating chrome, so the official stack's title bar stays hidden here.
 const NO_HEADER = { headerShown: false } as const
@@ -65,10 +67,15 @@ function PodChatScreen({ demo }: { demo: boolean }) {
   const { client, state } = useHostClient(demo ? undefined : host?.id)
   // The host's capabilities decide which optional fields an item answer may carry.
   const gates = useHostStatusGates({ hostId: host?.id, client, connState: state })
-  const capabilities = useRef<readonly string[]>([])
-  useEffect(() => {
+  const verifiedCapabilities =
+    gates.statusReadable && !gates.statusPending ? gates.hostCapabilities : NO_CAPABILITIES
+  const capabilities = useRef(NO_CAPABILITIES)
+  useLayoutEffect(() => {
     capabilities.current = gates.hostCapabilities
   }, [gates.hostCapabilities])
+  const deleteAvailability = demo
+    ? 'available'
+    : podThreadDeletion(verifiedCapabilities, podHostState(state))
   const mock = useMemo(() => (demo ? createMockPodChat() : null), [demo])
   const rpc = useMemo(
     () =>
@@ -138,6 +145,7 @@ function PodChatScreen({ demo }: { demo: boolean }) {
       <PodChatApp
         key={JSON.stringify([demo ? 'demo' : 'paired', demo ? null : host?.id])}
         facade={facade}
+        deleteAvailability={deleteAvailability}
         onPairScan={pairScan}
         onPairPaste={pairPaste}
         pickImages={pickImages}

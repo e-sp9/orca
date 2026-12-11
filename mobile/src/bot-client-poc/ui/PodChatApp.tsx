@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { StyleSheet, useColorScheme, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodPickedImages } from '../core/pod-chat-model'
+import type { PodPickedImages, PodThreadDeletion } from '../core/pod-chat-model'
 import { PodChatShell } from './PodChatShell'
 import { PodPairingWelcome } from './PodPairingWelcome'
 import { usePodSafeArea } from './use-pod-safe-area'
@@ -15,6 +15,7 @@ import type { PodOrganizeOptions } from './use-pod-organize'
 export type PodChatAppProps = {
   /** Null until a desktop is paired: the welcome screen shows instead. */
   facade: PodChatFacade | null
+  deleteAvailability?: PodThreadDeletion
   onPairScan: () => void
   onPairPaste: () => void
   /** Picks screenshots or photos, at most `room` of them; absent where the platform has no

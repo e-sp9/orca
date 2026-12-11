@@ -29,6 +29,8 @@ import { PodVisualFrame } from './PodVisualFrame'
 import type { PodOrganizeSheet } from './pod-organize-sheet'
 import { usePodTheme, type PodThemeMode } from './pod-theme'
 
+import type { PodThreadChanges } from './use-pod-thread-list'
+
 export type PodChatSheet =
   | { kind: 'threads'; botId: string }
   | { kind: 'host' }
@@ -62,7 +64,7 @@ export function PodChatSheets(props: {
   sharedThreads?: PodThreadHistoryData
   /** This phone's hidden and kept chats of the sheet's bot. */
   marks: PodThreadMarks
-  gone: ReadonlySet<string>
+  changes: PodThreadChanges
   onPickThread: (thread: PodThread, shelf: PodThreadShelf) => void
   onNewThread: () => void
   onThreadActions: (thread: PodThread, shelf: PodThreadShelf, origin: PodFocusTarget) => void

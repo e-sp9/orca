@@ -226,17 +226,18 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
   replying: boolean
 } {
   const rows: PodMessage[] = []
-  const ordered = [...items.values()].sort(
-    (a, b) => compareAgentJournalItems(a, b) || a.itemId.localeCompare(b.itemId)
+  const newestFirst = [...items.values()].sort(
+    (a, b) => compareAgentJournalItems(b, a) || b.itemId.localeCompare(a.itemId)
   )
-  const lastTurn = ordered.findLast(
+  const lastTurn = newestFirst.find(
     (item) => item.agentId === undefined && item.body.kind === 'turn'
   )
   const runningTurn =
     lastTurn?.body.kind === 'turn' && lastTurn.body.state === 'running' ? lastTurn : null
   let writing = -1
   let legacyWriting = -1
-  for (const item of ordered) {
+  for (let i = newestFirst.length - 1; i >= 0; i -= 1) {
+    const item = newestFirst[i]
     if (item.agentId !== undefined) {
       continue
     }
@@ -290,12 +291,11 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
         break
     }
   }
-  const streamingAt = writing === -1 ? legacyWriting : writing
   const messages = rows.flatMap((row, index): PodMessage[] => {
     if (row.kind !== 'text' || row.role !== 'assistant') {
       return [row]
     }
-    const streaming = index === streamingAt
+    const streaming = index === (writing === -1 ? legacyWriting : writing)
     const words = podBotWords(row.text, streaming)
     if (words === null) {
       return []

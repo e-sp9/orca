@@ -78,8 +78,8 @@ export function PodChatShell(
   const bot = podSelectedBot(bots, requestedBotId, wide ? fallbackBot : null)
   const selectedBotId = bot?.id ?? null
   const threadState = usePodChatThreads(facade, bot)
-  const { history, thread, chatId, itemsChatId, resetChoice, pickChoice, addCreated } = threadState
-  const { reload: reloadThreads } = history
+  const { thread, chatId, itemsChatId, resetChoice, pickChoice, addCreated } = threadState
+  const { reload: reloadThreads } = threadState.history
   const showSidebar = podShowsBotList(sidebarOpen, bot)
   const showMobileList = mobileView === 'list' || !bot
   const profileShown = bot !== null && profileBotId === bot.id
@@ -143,11 +143,11 @@ export function PodChatShell(
   const tidy = usePodChatTidy({
     facade,
     hostId: host.hostId,
-    bots,
+    botList,
     selectedBotId,
     threads: threadState,
     counts: reads.counts,
-    reloadBots,
+    deleteAvailability: props.deleteAvailability,
     showToast,
     closeMenu
   })
@@ -304,6 +304,7 @@ export function PodChatShell(
       draftText={actions.draft.text}
       draftImages={actions.draft.images}
       sending={actions.sending}
+      canCompose={actions.canCompose}
       picker={actions.picker}
       failed={
         actions.failed && {
@@ -392,12 +393,9 @@ export function PodChatShell(
     <PodChatShellSheets
       {...{ sheet, organize, tidy, facade, host, bot, now, creatingThread, filter, query }}
       {...{ searchOpen, mode: props.mode, followingSystem: props.followingSystem }}
-      selected={{
-        history,
-        counts: reads.counts,
-        chatId: wide || !showMobileList ? chatId : null,
-        gone: threadState.gone
-      }}
+      history={threadState.history}
+      threadCounts={reads}
+      visibleChatId={wide || !showMobileList ? chatId : null}
       insets={props.insets}
       origin={overlays.sheetOrigin.current}
       onSheet={setSheet}

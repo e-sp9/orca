@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { podNeedsYouElsewhere, podNeedsYouInOtherChats } from '../core/pod-bot-list'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot } from '../core/pod-chat-model'
+import { usePodLinkRenewal } from './use-pod-chat-data'
 import { beginPodRead, usePodReadTarget } from './use-pod-read-target'
 
 export function usePodNeedsYou(options: {
@@ -16,7 +17,7 @@ export function usePodNeedsYou(options: {
   const { facade, bot, bots, chatId, itemsChatId, connected, reloadItems } = options
   const botId = bot?.id ?? null
   const staleDays = bot?.itemStaleDays ?? null
-  const { counts, reload } = usePodThreadCounts(facade, botId, staleDays)
+  const { counts, countsReady, reload } = usePodThreadCounts(facade, botId, staleDays)
   useEffect(() => {
     reload()
   }, [reload, bots])
@@ -35,6 +36,7 @@ export function usePodNeedsYou(options: {
   const otherChats = chatId && !itemsChatId ? 0 : podNeedsYouInOtherChats(counts, itemsChatId)
   return {
     counts,
+    countsReady,
     otherChats,
     needsElsewhere: podNeedsYouElsewhere(bots, botId, otherChats),
     reloadNeedsByChat: reload
@@ -49,22 +51,29 @@ export function usePodThreadCounts(
   const target = usePodReadTarget(facade, JSON.stringify([botId, staleDays]))
   const [state, setState] = useState<{
     target: typeof target
-    counts: ReadonlyMap<string, number>
+    counts: ReadonlyMap<string, number> | null
+    ready: boolean
   }>()
   const reload = useCallback(() => {
     if (!target.active || !botId) {
       return
     }
     const { mine, signal } = beginPodRead(target)
+    setState((previous) => ({
+      target,
+      counts: previous?.target === target ? previous.counts : null,
+      ready: false
+    }))
     void facade
       .listNeedsYouByChat(botId, staleDays, signal)
       .then((counts) => {
         if (target.request === mine) {
-          setState({ target, counts })
+          setState({ target, counts, ready: counts !== null })
         }
       })
       .catch(() => {})
   }, [facade, botId, staleDays, target])
-  const counts = state?.target === target ? state.counts : null
-  return { counts, reload }
+  usePodLinkRenewal(facade, reload)
+  const current = state?.target === target ? state : undefined
+  return { counts: current?.counts ?? null, countsReady: current?.ready ?? false, reload }
 }

@@ -3,7 +3,7 @@
 // chat opens: close its tab, hide it here, or delete it on the host.
 import { useMemo, useState } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodBot, PodThread } from '../core/pod-chat-model'
+import type { PodBot, PodThread, PodThreadDeletion } from '../core/pod-chat-model'
 import { podBotThreadMarks } from '../core/pod-chat-marks'
 import {
   podBotOpenCount,
@@ -16,6 +16,7 @@ import { podThreadNeeds, type PodThreadCounts } from '../core/pod-thread-switch'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodThreadActionSheet, type PodThreadActionTarget } from './PodThreadActionSheet'
 import type { PodShowToast } from './PodToast'
+import type { PodBotsRead } from './use-pod-chat-data'
 import { usePodChatMarks } from './use-pod-chat-marks'
 import type { usePodChatThreads } from './use-pod-chat-threads'
 import { usePodThreadActions } from './use-pod-thread-actions'
@@ -25,16 +26,17 @@ export type PodChatTidy = ReturnType<typeof usePodChatTidy>
 export function usePodChatTidy(input: {
   facade: PodChatFacade
   hostId: string
-  bots: readonly PodBot[]
+  botList: Pick<PodBotsRead, 'bots' | 'reload' | 'forgetThread'>
   selectedBotId: string | null
   threads: ReturnType<typeof usePodChatThreads>
   /** The open bot's Needs you per chat: a chat waiting on the person is open. */
   counts: PodThreadCounts
-  reloadBots: () => void
+  deleteAvailability?: PodThreadDeletion
   showToast: PodShowToast
   closeMenu: () => void
 }) {
-  const { facade, bots, selectedBotId, threads, counts } = input
+  const { facade, botList, selectedBotId, threads, counts } = input
+  const { bots } = botList
   const { history } = threads
   const marks = usePodChatMarks({ demo: facade.source === 'mock', hostId: input.hostId })
   const [shown, setShown] = useState<{
@@ -62,13 +64,16 @@ export function usePodChatTidy(input: {
       }),
     [bots, selectedBotId, threadsRead, openCount, marks.hidden, marks.kept]
   )
+  const deleteAvailability = facade.deleteThread
+    ? (input.deleteAvailability ?? facade.threadDeletion?.() ?? 'available')
+    : null
   const tools = usePodThreadActions({
     facade,
     marks,
     removeThread: threads.removeThread,
-    settleTabClose: threads.settleTabClose,
-    reloadThreads: history.reload,
-    reloadBots: input.reloadBots,
+    deleteAvailability,
+    forgetThread: botList.forgetThread,
+    reloadBots: botList.reload,
     showToast: input.showToast,
     onDone: () => setShown(null)
   })
@@ -78,6 +83,7 @@ export function usePodChatTidy(input: {
   return {
     marks,
     marksOf,
+    changesOf: threads.changesOf,
     shelves,
     threadsRead,
     countedBots,
@@ -86,6 +92,7 @@ export function usePodChatTidy(input: {
       ? openCount
       : (countedBots.find((each) => each.id === selectedBotId)?.chatCount ?? openCount),
     tools,
+    deleteAvailability,
     shown,
     needsOf,
     close: () => setShown(null),
@@ -120,7 +127,6 @@ export function usePodChatTidy(input: {
 /** The tidy-up sheet of the chat a long press picked, over whatever sheet is open. */
 export function PodChatTidySheet(props: {
   tidy: PodChatTidy
-  facade: PodChatFacade
   now: number
   creatingThread: boolean
   topInset: number
@@ -128,7 +134,7 @@ export function PodChatTidySheet(props: {
   onNewThread: (botId: string) => void
   onOpenHistory: (botId: string, origin: PodFocusTarget) => void
 }) {
-  const { tidy, facade } = props
+  const { tidy } = props
   const shown = tidy.shown
   const bot = shown ? tidy.countedBots.find((each) => each.id === shown.target.botId) : undefined
   if (!shown || !bot) {
@@ -142,7 +148,7 @@ export function PodChatTidySheet(props: {
       target={shown.target}
       needs={tidy.needsOf(botId, thread)}
       now={props.now}
-      deletion={facade.deleteThread ? (facade.threadDeletion?.() ?? 'available') : null}
+      deletion={tidy.deleteAvailability}
       creatingThread={props.creatingThread}
       topInset={props.topInset}
       bottomInset={props.bottomInset}

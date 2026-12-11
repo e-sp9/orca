@@ -96,7 +96,7 @@ export function PodQuickThreads(props: PodQuickThreadsProps) {
                 onPress={() => props.onPick(thread)}
                 delayLongPress={380}
                 onLongPress={(event) => actions(podPressOrigin(event))}
-                {...podContextMenu(actions)}
+                {...podContextMenu(actions, true)}
                 style={styles.target}
               >
                 <View

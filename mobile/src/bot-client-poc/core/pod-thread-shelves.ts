@@ -98,6 +98,9 @@ export function podBulkHideCandidates(
   counts: PodThreadCounts,
   currentChatId: string | null
 ): PodThread[] {
+  if (counts === null) {
+    return []
+  }
   return past.filter(
     (thread) =>
       !thread.home &&

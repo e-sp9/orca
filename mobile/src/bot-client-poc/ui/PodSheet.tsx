@@ -171,6 +171,7 @@ export function PodSheetRow({
   icon,
   label,
   detail,
+  multiline,
   trailing,
   trailingAccent,
   control,
@@ -184,6 +185,7 @@ export function PodSheetRow({
   icon?: (color: string) => ReactNode
   label: string
   detail?: string | null
+  multiline?: boolean
   trailing?: string | null
   /** The trailing word is a Needs you mark. */
   trailingAccent?: boolean
@@ -212,13 +214,13 @@ export function PodSheetRow({
       ) : null}
       <View style={styles.rowBody}>
         <Text
-          numberOfLines={1}
+          numberOfLines={multiline ? 2 : 1}
           style={[styles.rowLabel, { color: theme.ink }, current && styles.rowLabelCurrent]}
         >
           {label}
         </Text>
         {detail ? (
-          <Text numberOfLines={1} style={[styles.rowDetail, { color: theme.ink3 }]}>
+          <Text numberOfLines={multiline ? 2 : 1} style={[styles.rowDetail, { color: theme.ink3 }]}>
             {detail}
           </Text>
         ) : null}

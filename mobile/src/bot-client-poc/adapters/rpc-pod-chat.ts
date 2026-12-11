@@ -5,7 +5,6 @@ import { agentSessionAttachmentUploadIdOfPath } from '../../../../src/shared/age
 import type { AgentSessionSendResult } from '../../../../src/shared/agent-session/agent-session-wire'
 import { structuredAgentSessionSendBody } from '../../../../src/shared/agent-session/requests/structured-agent-session-send-mutation'
 import { structuredAgentSessionBlocksTooLarge } from '../../../../src/shared/rpc-contract/structured-agent-session/structured-agent-session-message-params'
-import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
 import { AGENT_SESSION_MESSAGE_TOO_LARGE_PARTS } from '../../../../src/shared/agent-session/failures/agent-session-refusal-notice'
 import { structuredAgentSessionHolderId } from '../../../../src/shared/agent-session/view/structured-agent-session-holder'
 import { botSessionStart } from '../../bots/bot-sheet-operations'
@@ -33,7 +32,11 @@ import {
   readPodItemAsks,
   readPodNeedsYouByChat
 } from './rpc-pod-chat-items'
-import { createRpcPodChatLists, type SeenPodPreview } from './rpc-pod-chat-lists'
+import {
+  createRpcPodChatLists,
+  rememberPodTranscriptPreview,
+  type SeenPodPreview
+} from './rpc-pod-chat-lists'
 import { createRpcPodChatSessions, podThreadDeletion } from './rpc-pod-chat-sessions'
 import {
   emptyPodTranscriptState,
@@ -145,30 +148,7 @@ export function createRpcPodChat(deps: {
           state = reducePodTranscript(state, event)
           open.set(chatId, state)
           const transcript = podTranscriptView(state)
-          const lastWords =
-            transcript.messages.findLast(
-              (row) => row.kind === 'text' && row.role === 'assistant'
-            ) ?? transcript.messages.findLast((row) => row.kind === 'text')
-          let lastActiveAt = 0
-          // Compare host timestamps from the same transcript as the preview, including turn settlement.
-          for (const item of state.items.values()) {
-            // A turn closed by crash recovery settles at `recoveredAt`, as the host's list reads it.
-            lastActiveAt = Math.max(lastActiveAt, item.observedAt, item.recoveredAt ?? 0)
-            if (item.body.kind === 'turn') {
-              lastActiveAt = Math.max(lastActiveAt, item.body.completedAt ?? 0)
-            }
-          }
-          seenPreviews.delete(chatId)
-          seenPreviews.set(chatId, {
-            text: lastWords?.kind === 'text' ? botChatPreviewText(lastWords.text) || null : null,
-            lastActiveAt
-          })
-          if (seenPreviews.size > 64) {
-            const oldest = seenPreviews.keys().next()
-            if (!oldest.done) {
-              seenPreviews.delete(oldest.value)
-            }
-          }
+          rememberPodTranscriptPreview(seenPreviews, chatId, transcript.messages, state.items)
           listener(transcript, isPodTranscriptSnapshot(event))
         },
         (error) => onError(agentSessionReadFailureText(error) || '会話を読めませんでした'),

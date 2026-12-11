@@ -153,7 +153,7 @@ export function demoNoiseBot(now: number): MockBot {
         blocks: [
           {
             type: 'text',
-            text: `--- Orchestration Messages (1) ---\n${HANDOFF_MAIL}\n---\n\n[Orca FAQ] 会話の検索方法を教えて`
+            text: `--- Orchestration Messages (1) ---\n${HANDOFF_MAIL}\n---\n\n[ヘルプ] 会話の検索方法を教えて`
           }
         ]
       }

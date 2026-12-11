@@ -87,6 +87,7 @@ export type PodChatPaneProps = {
   draftText: string
   draftImages: readonly PodImageDraft[]
   sending: boolean
+  canCompose: boolean
   /** Picked pictures are still being read for the draft. */
   picker: PodPickerState
   /** A message that failed while a newer draft was being written. */
@@ -110,7 +111,6 @@ export type PodChatPaneProps = {
   handlers: PodMessageHandlers
 }
 
-const HEADER_ROW = POD_CHAT_HEADER_ROW
 const DOCK_FADE = 44
 /** The room between the chat and the dock's first row. */
 const DOCK_TOP = 8
@@ -163,7 +163,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const paneWidth = width - (props.sidebar?.open ? POD_LIST_PANE_WIDTH : 0)
   const compact = paneWidth < 365 * Math.max(1, fontScale)
   const headerTop = props.topInset + 8
-  const headerBottom = headerTop + HEADER_ROW
+  const headerBottom = headerTop + POD_CHAT_HEADER_ROW
 
   // Every row's place in the scroll content: waiting cards are jumped back to, search hits too.
   const boxes = useRef(new Map<string, PodRowBox>())
@@ -185,7 +185,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   }
   usePodDismiss(search.open ? closeSearch : null, POD_LAYER.search)
   // What the header (and the search row under it) covers: the solid part of the top fade.
-  const quickShown = props.chatCount > 1 || props.thread?.home === false
+  const quickShown = !props.canCompose || props.chatCount > 1 || props.thread?.home === false
   // Home is never closed or deleted, so the menu offers it only for another chat.
   const organizable = props.thread && !props.thread.home ? props.thread : null
   const quickBottom = headerBottom + (quickShown ? POD_QUICK_HEIGHT : 0)
@@ -393,6 +393,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               draftText={props.draftText}
               draftImages={props.draftImages}
               sending={props.sending}
+              canCompose={props.canCompose}
               picker={props.picker}
               failed={props.failed}
               onFocus={() => {

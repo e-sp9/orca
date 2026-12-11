@@ -1,11 +1,11 @@
 // The open bot's chats and which one is shown. A chat deleted, hidden or closed from here leaves the
 // lists in the same update that moves the screen to Home, so the composer never sends to it and a
 // remembered pick or a just-made chat can't bring it back as a ghost row.
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot, PodThread } from '../core/pod-chat-model'
 import { podSwitchableThreads } from '../core/pod-thread-switch'
-import { usePodThreads } from './use-pod-chat-data'
+import { POD_NO_THREAD_CHANGES, usePodThreads, type PodThreadChanges } from './use-pod-thread-list'
 
 /** How a chat left the shown lists: deleted on the host, hidden here, or its tab closed. */
 export type PodThreadRemoval = 'deleted' | 'hidden' | 'closed'
@@ -14,24 +14,6 @@ function threadIds(thread: PodThread): string[] {
   return thread.chatId === thread.itemsChatId
     ? [thread.chatId]
     : [thread.chatId, thread.itemsChatId]
-}
-
-/** The host's list with what this screen already knows: deleted chats gone, tabs it closed shown
- *  closed until a read made after the close says so itself. */
-export function podLocallySettled(
-  listed: readonly PodThread[],
-  gone: ReadonlySet<string>,
-  untabbed: ReadonlySet<string>
-): readonly PodThread[] {
-  if (gone.size === 0 && untabbed.size === 0) {
-    return listed
-  }
-  return listed.flatMap((thread) => {
-    if (threadIds(thread).some((id) => gone.has(id))) {
-      return []
-    }
-    return untabbed.has(thread.itemsChatId) ? [{ ...thread, tab: false }] : [thread]
-  })
 }
 
 export function usePodChatThreads(facade: PodChatFacade, bot: PodBot | null) {
@@ -44,22 +26,14 @@ export function usePodChatThreads(facade: PodChatFacade, bot: PodBot | null) {
   const [createdByBot, setCreatedByBot] = useState<ReadonlyMap<string, readonly string[]>>(
     () => new Map()
   )
-  // Deleted while this screen is up: a read that left before the delete must not bring it back.
-  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set())
-  // Desktop tabs closed from here, by stable chat id: null while the close is out, then the list
-  // that was shown when it settled (the next read replaces the override).
-  const [untabbed, setUntabbed] = useState<ReadonlyMap<string, readonly PodThread[] | null>>(
+  const [settledByBot, setSettledByBot] = useState<ReadonlyMap<string, PodThreadChanges>>(
     () => new Map()
   )
-  const { threads: listed, loaded, failed, reload } = usePodThreads(facade, selectedBotId)
-  const listedNow = useRef(listed)
-  useLayoutEffect(() => {
-    listedNow.current = listed
-  }, [listed])
-  const closing = new Set(
-    [...untabbed].flatMap(([id, at]) => (at === null || at === listed ? [id] : []))
-  )
-  const threads = podLocallySettled(listed, gone, closing)
+  const changesOf = (botId: string | null) =>
+    (botId ? settledByBot.get(botId) : undefined) ?? POD_NO_THREAD_CHANGES
+  const changes = changesOf(selectedBotId)
+  const { threads, loaded, failed, reload } = usePodThreads(facade, selectedBotId, changes)
+  const { gone } = changes
   const choice =
     chatChoice?.botId === selectedBotId && !gone.has(chatChoice.chatId) ? chatChoice : null
   const homeThread = threads.find((thread) => thread.home)
@@ -92,8 +66,21 @@ export function usePodChatThreads(facade: PodChatFacade, bot: PodBot | null) {
   /** Takes a chat off the shown lists; the screen moves to Home when it was the one shown. */
   const removeThread = (botId: string, removed: PodThread, how: PodThreadRemoval) => {
     const ids = threadIds(removed)
-    if (how === 'deleted') {
-      setGone((previous) => new Set([...previous, ...ids]))
+    if (how === 'deleted' || (how === 'closed' && removed.tab === true)) {
+      setSettledByBot((previous) => {
+        const current = previous.get(botId) ?? POD_NO_THREAD_CHANGES
+        const next =
+          how === 'deleted'
+            ? { ...current, gone: new Set([...current.gone, ...ids]) }
+            : {
+                ...current,
+                closedTabIds: new Map(current.closedTabIds).set(
+                  removed.itemsChatId,
+                  (current.closedTabIds.get(removed.itemsChatId) ?? 0) + 1
+                )
+              }
+        return new Map(previous).set(botId, next)
+      })
     }
     setCreatedByBot((previous) => {
       const list = previous.get(botId)
@@ -112,22 +99,6 @@ export function usePodChatThreads(facade: PodChatFacade, bot: PodBot | null) {
     setChatChoice((previous) =>
       previous?.botId === botId && ids.includes(previous.chatId) ? null : previous
     )
-    if (how === 'closed' && removed.tab === true && facade.closeThreadTab) {
-      setUntabbed((previous) => new Map(previous).set(removed.itemsChatId, null))
-    }
-  }
-
-  /** The desktop answered a tab close: a refused one shows the tab again. */
-  const settleTabClose = (removed: PodThread, closed: boolean) => {
-    setUntabbed((previous) => {
-      const next = new Map(previous)
-      if (closed) {
-        next.set(removed.itemsChatId, listedNow.current)
-      } else {
-        next.delete(removed.itemsChatId)
-      }
-      return next
-    })
   }
 
   return {
@@ -137,10 +108,8 @@ export function usePodChatThreads(facade: PodChatFacade, bot: PodBot | null) {
     itemsChatId,
     /** Chats made here that the host hasn't listed yet: open as this phone's own tabs. */
     pendingIds,
-    /** Chats deleted from here, which no read shows again. */
-    gone,
+    changesOf,
     removeThread,
-    settleTabClose,
     resetChoice: () => setChatChoice(null),
     pickChoice: (botId: string, picked: PodThread) =>
       setChatChoice({ botId, chatId: picked.chatId, thread: picked }),
