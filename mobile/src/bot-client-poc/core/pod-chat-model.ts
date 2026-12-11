@@ -1,23 +1,38 @@
 // PodChat's own view of bots and chats. The UI reads only these types, so it never depends on the
 // host's wire shapes; adapters translate the official RPC replies into them.
 
-/** The twelve Pod Pals: PodChat's own small companions, one per bot. */
-export type PodPalMotif =
-  | 'cat'
-  | 'bear'
-  | 'bunny'
-  | 'bird'
-  | 'fox'
-  | 'owl'
-  | 'sprout'
-  | 'star'
-  | 'spirit'
-  | 'robo'
-  | 'crown'
-  | 'penguin'
+/** The twelve shapes: PodChat's own small solid objects (no faces), one per bot. */
+export type PodShapeId =
+  | 'capsule'
+  | 'monolith'
+  | 'prism'
+  | 'orbit'
+  | 'quatro'
+  | 'hexagon'
+  | 'stack'
+  | 'droplet'
+  | 'cross'
+  | 'dome'
+  | 'spark'
+  | 'pebble'
 
-/** A bot's avatar: which Pod Pal it is, and its body colour (#RRGGBB). */
-export type PodGlyph = { motif: PodPalMotif; color: string }
+/** How a desktop picture reads on a canvas: mostly near-white, mostly near-black, or neither. */
+export type PodPictureTone = 'light' | 'dark' | 'mid'
+
+/** The picture the desktop set for a bot (its upload), ready to draw. `opaque`: it fills its square
+ *  with a background of its own, so it is drawn as a rounded tile. */
+export type PodBotPicture = { uri: string; tone: PodPictureTone; opaque: boolean }
+
+/**
+ * A bot's avatar: its shape and colour (#RRGGBB). Where the desktop set a picture (an upload) or
+ * an emoji, that is drawn instead of the shape; the colour is the chat's theme colour either way.
+ */
+export type PodGlyph = {
+  shape: PodShapeId
+  color: string
+  picture?: PodBotPicture | null
+  emoji?: string | null
+}
 
 export type PodBot = {
   id: string
@@ -36,6 +51,9 @@ export type PodBot = {
   lastActiveAt: number | null
   /** The host's chosen colour, when it set one; the glyph falls back to a palette colour. */
   avatarColor: string | null
+  /** The desktop's avatar as `bots.list` names it: `upload:<version>` (a picture read with
+   *  `readBotAvatar`), `mascot:<id>` or an emoji. Null or absent when none was set. */
+  avatar?: string | null
   /** The bot's home folder workspace: where its chats' host-side images are read. */
   workspaceId: string | null
   /** When the bot was made, so glyphs are handed out oldest first and stay put as bots are added. */

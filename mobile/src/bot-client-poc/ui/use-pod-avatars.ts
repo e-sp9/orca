@@ -8,7 +8,7 @@ import {
   podHostAvatarsKey,
   type PodAvatarOp
 } from '../core/pod-avatar-store'
-import type { PodAvatarChoice, PodAvatarChoices } from '../core/pod-pals'
+import type { PodAvatarChoices, PodAvatarPatch } from '../core/pod-shapes'
 import type { PodStore } from '../core/pod-stored'
 import { usePodStored } from './use-pod-stored'
 
@@ -27,7 +27,7 @@ export function usePodAvatars(
 ): {
   choices: PodAvatarChoices
   /** Sets parts of a bot's avatar; null puts the bot back in its default. */
-  setAvatar: (botId: string, choice: PodAvatarChoice | null) => void
+  setAvatar: (botId: string, choice: PodAvatarPatch | null) => void
 } {
   const { value, change } = usePodStored<PodAvatarChoices, PodAvatarOp>(
     store,
@@ -35,7 +35,7 @@ export function usePodAvatars(
     applyPodAvatarOp
   )
   const setAvatar = useCallback(
-    (botId: string, choice: PodAvatarChoice | null) => change({ botId, choice }),
+    (botId: string, choice: PodAvatarPatch | null) => change({ botId, choice }),
     [change]
   )
   return useMemo(() => ({ choices: value, setAvatar }), [value, setAvatar])

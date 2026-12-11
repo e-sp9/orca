@@ -1,6 +1,6 @@
 // The talk list's rules, kept pure so they are tested without a renderer: Needs you totals, the
 // pinned stage (only what the person pinned), the "要確認" and "実行中" filters and search. Each
-// bot's Pod Pal is handed out in pod-pals; groups are in pod-bot-groups.
+// bot's shape and colour are handed out in pod-shapes; groups are in pod-bot-groups.
 import type { PodBot, PodThread } from './pod-chat-model'
 import { podValidTime } from './pod-time'
 

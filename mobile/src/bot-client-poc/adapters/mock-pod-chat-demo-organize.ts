@@ -1,7 +1,7 @@
 // How the demo host's bots are arranged where a demo wants pins, groups or dressed avatars to
 // look at: generic names only, as the demo's bots themselves.
 import type { PodBotGroups } from '../core/pod-bot-groups'
-import type { PodAvatarChoice } from '../core/pod-pals'
+import type { PodAvatarChoice } from '../core/pod-shapes'
 
 /** The demo's pins, in order; a demo takes the first few. */
 export const POD_DEMO_PIN_ORDER: readonly string[] = [
@@ -43,11 +43,11 @@ export function podDemoGroups(collapsed: readonly string[] = []): PodBotGroups {
   }
 }
 
-/** A few bots the person dressed by hand. */
+/** A few bots whose look the person picked by hand (one with a desktop picture: its colour only). */
 export function podDemoAvatars(): Map<string, PodAvatarChoice> {
   return new Map<string, PodAvatarChoice>([
-    ['release', { motif: 'crown', color: '#F2A100' }],
-    ['ops', { motif: 'robo' }],
+    ['release', { shape: 'spark', color: '#F2A100' }],
+    ['planner', { shape: 'orbit' }],
     ['notes', { color: '#C552E6' }]
   ])
 }

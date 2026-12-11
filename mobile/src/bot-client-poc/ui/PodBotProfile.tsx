@@ -1,9 +1,10 @@
 // A bot's profile, opened from the chat's … menu and drawn over the chat in the chat's own pane (so
 // beside the list on an unfolded Fold it stays on the right, and going back shows the chat exactly
 // as it was left). Two floating circles stay at the top (back, and a … menu) while the page scrolls
-// and fades under them: the bot's avatar and name (a tap dresses it in another Pod Pal or colour),
+// and fades under them: the bot's avatar and name (a tap changes its look),
 // what it is doing, and the few things that can be set for it from the phone. Every row does something or reports something real; nothing here
-// stands in for a feature PodChat doesn't have.
+// stands in for a feature PodChat doesn't have. A bot keeps the picture its desktop set: a tap on
+// it picks its theme colour; any other bot's tap picks its shape and colour.
 import { useMemo, useRef, type ComponentRef } from 'react'
 import {
   type GestureResponderEvent,
@@ -28,7 +29,7 @@ import { PodFade, type PodFadeStop } from './PodFade'
 import { BackIcon, CopyIcon, DesktopIcon, MoreIcon } from './PodIcons'
 import { ChatIcon, ComposeIcon, PinIcon, PulseIcon, ThemeIcon } from './PodMenuIcons'
 import { AvatarIcon, GroupsIcon } from './PodOrganizeIcons'
-import { POD_PAL_LABELS, podPalColorLabel } from '../core/pod-pals'
+import { podLookCaption, type PodAvatarChoice, type PodHostLook } from '../core/pod-shapes'
 import { PodToast } from './PodToast'
 import {
   PodOverlayBackground,
@@ -59,6 +60,10 @@ import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
 export type PodBotProfileProps = {
   bot: PodBot
   glyph: PodGlyph
+  /** A picture or emoji the desktop set: the bot keeps it, and only its colour is picked. */
+  hostLook: PodHostLook
+  /** What the person picked for the bot's look, if anything. */
+  avatarChoice: PodAvatarChoice | undefined
   pinned: boolean
   /** The group the person put the bot in; null for none. */
   groupName: string | null
@@ -82,7 +87,7 @@ export type PodBotProfileProps = {
   onOpenThreads: (event: GestureResponderEvent) => void
   onOpenHost: (event: GestureResponderEvent) => void
   onTogglePin: () => void
-  /** Dress the bot: another Pod Pal, another colour. */
+  /** Change the bot's look: its shape and colour, or (with a desktop picture) its theme colour. */
   onOpenAvatar: (event: GestureResponderEvent) => void
   onOpenGroup: (event: GestureResponderEvent) => void
   onNewThread: () => void
@@ -117,6 +122,7 @@ function Profile(props: PodBotProfileProps) {
   const headerTop = props.topInset + 8
   const headerBottom = headerTop + ROW
   const status = podBotStatus(bot)
+  const lookAction = props.hostLook ? 'テーマカラーを変更' : 'アバターとカラーを変更'
   // Solid behind the status bar and most of the two circles, then clear: the page dims away
   // under them as it scrolls instead of being cut at a line.
   const fade = useMemo<PodFadeStop[]>(
@@ -164,7 +170,7 @@ function Profile(props: PodBotProfileProps) {
             <Pressable
               testID="pod-profile-avatar"
               accessibilityRole="button"
-              accessibilityLabel="アバターを着せ替える"
+              accessibilityLabel={lookAction}
               onPress={props.onOpenAvatar}
               style={({ pressed }) => pressed && styles.pressed}
             >
@@ -186,11 +192,13 @@ function Profile(props: PodBotProfileProps) {
             <Pressable
               testID="pod-profile-dress"
               accessibilityRole="button"
-              accessibilityLabel="アバターを着せ替える"
+              accessibilityLabel={lookAction}
               onPress={props.onOpenAvatar}
               style={({ pressed }) => [styles.dress, pressed && styles.pressed]}
             >
-              <Text style={styles.dressText}>着せ替え</Text>
+              <Text style={styles.dressText}>
+                {props.hostLook ? 'テーマカラー' : 'アバターとカラー'}
+              </Text>
             </Pressable>
           </View>
 
@@ -245,10 +253,8 @@ function Profile(props: PodBotProfileProps) {
             <PodGroupRow
               testID="pod-profile-avatar-row"
               icon={(color) => <AvatarIcon color={color} />}
-              label="アバター・カラー"
-              value={[POD_PAL_LABELS[props.glyph.motif], podPalColorLabel(props.glyph.color)]
-                .filter((part) => part !== null)
-                .join(' · ')}
+              label={props.hostLook ? 'テーマカラー' : 'アバター・カラー'}
+              value={podLookCaption(props.glyph, props.hostLook, props.avatarChoice)}
               chevron
               onPress={props.onOpenAvatar}
             />

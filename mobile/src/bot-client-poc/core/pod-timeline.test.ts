@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { POD_GLYPH_PALETTE } from './pod-pals'
+import { POD_GLYPH_PALETTE } from './pod-shapes'
 import type { PodMessage } from './pod-chat-model'
 import {
   podContrastRatio,

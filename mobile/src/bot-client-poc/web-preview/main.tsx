@@ -1,4 +1,6 @@
 // Mounts PodChat on the in-memory host. Query: ?view=list|chat|welcome|glyphs &theme=dark|system
+// (&gallery=colors with view=glyphs: every shape in every colour; &gallery=pictures: the demo
+// host's desktop pictures at each size, on each canvas they are drawn on)
 // &bot=<id> &fail=send (every send is refused after a moment, to show a failed send)
 // &fail=bots (the bot list fails as a connection switch leaves it) &fail=bots-later (the first list
 // answers, later ones fail), both until `window.podPreview.botsFailing` is set false
@@ -7,7 +9,7 @@
 // &attach=large|tall|broken (what the ＋ picks: a photo to shrink, a screenshot to cut, no image).
 // &pins=<0-9> (how many bots are pinned; three without it) &groups=1 (four demo groups)
 // &group=<group id> (the group pill picked) &collapsed=<section id,…> (folded sections)
-// &avatars=1 (a few bots dressed by hand) &fontScale=1.35 (the phone's text size setting: text
+// &avatars=1 (a few bots whose look was picked by hand) &fontScale=1.35 (the phone's text size setting: text
 // grows, the layout's own reading of the scale stays 1).
 // With any of pins / groups / avatars the three are kept in memory, so a preview never reads or
 // leaves anything in the browser's storage; without them they persist as the app's demo does.
@@ -30,7 +32,9 @@ import {
   podImageFailureText,
   type PodImageCanvas
 } from '../core/pod-image-fit'
-import { POD_GLYPH_PALETTE, POD_PAL_LABELS, POD_PAL_MOTIFS } from '../core/pod-pals'
+import { DEMO_BOT_AVATARS, demoBotAvatarPng } from '../adapters/mock-pod-chat-demo-avatars'
+import { podPictureLook } from '../core/pod-avatar-look'
+import { POD_GLYPH_PALETTE, POD_SHAPE_LABELS, POD_SHAPES } from '../core/pod-shapes'
 import { POD_SWITCH_INTERRUPTED, PodReadError } from '../core/pod-read-recovery'
 import { createPodMemoryStore } from '../core/pod-stored'
 import { PodBotGlyph } from '../ui/PodBotGlyph'
@@ -263,33 +267,82 @@ const COLORS = [...POD_GLYPH_PALETTE, '#141414', '#52525b']
 // A header pill, the "取り組み中" row, a list row, the pinned stage and the profile.
 const SIZES = [24, 28, 30, 44, 48, 72, 92]
 
+/** The demo host's desktop pictures, each with the look PodChat reads from its pixels. */
+const PICTURES = Object.keys(DEMO_BOT_AVATARS).flatMap((botId) => {
+  const png = demoBotAvatarPng(botId)
+  if (!png) {
+    return []
+  }
+  const uri = `data:image/png;base64,${png}`
+  return [{ botId, uri, ...podPictureLook(uri) }]
+})
+
 /**
- * Every Pod Pal on the canvas of the chosen theme: each at the sizes PodChat draws it (a different
- * palette colour per size), then in every colour at &size= (28 px unless given).
+ * Every shape on the canvas of the chosen theme: each at the sizes PodChat draws it (a different
+ * palette colour per size), then in every colour at &size= (28 px unless given); or with
+ * &gallery=pictures the desktop pictures at every size on the canvas, a sheet and a selected tile.
  */
 function GlyphGallery({ dark }: { dark: boolean }) {
   const theme = podTheme(dark ? 'dark' : 'light')
   const size = Number(params.get('size')) || 28
   const mode = params.get('gallery') ?? 'sizes'
+  const label = (text: string) => (
+    <Text style={{ width: 64, color: theme.ink2, fontSize: 12 }}>{text}</Text>
+  )
+  if (mode === 'pictures') {
+    return (
+      <PodThemeContext.Provider value={theme}>
+        <ScrollView
+          style={{ flex: 1, backgroundColor: theme.bg }}
+          contentContainerStyle={{ padding: 16, gap: 12 }}
+        >
+          {PICTURES.map((picture) =>
+            [theme.bg, theme.surfaceSoft, theme.surfaceHover].map((canvas) => (
+              <View
+                key={`${picture.botId}-${canvas}`}
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: 6,
+                  borderRadius: 12,
+                  backgroundColor: canvas
+                }}
+              >
+                {label(`${picture.botId} ${picture.tone}`)}
+                {SIZES.map((each) => (
+                  <PodBotGlyph
+                    key={each}
+                    glyph={{ shape: 'capsule', color: picture.color ?? '#7C5CFC', picture }}
+                    size={each}
+                    ringColor={canvas}
+                  />
+                ))}
+              </View>
+            ))
+          )}
+        </ScrollView>
+      </PodThemeContext.Provider>
+    )
+  }
   return (
     <PodThemeContext.Provider value={theme}>
       <ScrollView
         style={{ flex: 1, backgroundColor: theme.bg }}
         contentContainerStyle={{ padding: 16, gap: 12 }}
       >
-        {POD_PAL_MOTIFS.map((motif, row) => (
+        {POD_SHAPES.map((shape, row) => (
           <View
-            key={motif}
+            key={shape}
             style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}
           >
-            <Text style={{ width: 64, color: theme.ink2, fontSize: 12 }}>
-              {POD_PAL_LABELS[motif]}
-            </Text>
+            {label(POD_SHAPE_LABELS[shape])}
             {mode === 'colors'
               ? COLORS.map((color) => (
                   <PodBotGlyph
                     key={color}
-                    glyph={{ motif, color }}
+                    glyph={{ shape, color }}
                     size={size}
                     ringColor={theme.bg}
                   />
@@ -297,7 +350,7 @@ function GlyphGallery({ dark }: { dark: boolean }) {
               : SIZES.map((each, index) => (
                   <PodBotGlyph
                     key={each}
-                    glyph={{ motif, color: COLORS[(row + index * 5) % COLORS.length] ?? '#7C5CFC' }}
+                    glyph={{ shape, color: COLORS[(row + index * 5) % COLORS.length] ?? '#7C5CFC' }}
                     size={each}
                     ringColor={theme.bg}
                   />

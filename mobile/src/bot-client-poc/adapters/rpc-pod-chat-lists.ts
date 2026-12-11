@@ -3,7 +3,7 @@
 // come here. A list that still fails rejects with a PodReadError worded for the list's failure card.
 import { botItemStaleDays } from '../../../../src/shared/bots/bot-item-groups'
 import { orderBotChats, type BotChatTreeChat } from '../../../../src/shared/bots/bot-chat-tree'
-import { botsListRead, type PhoneBot } from '../../bots/host-bots-operations'
+import { botAvatarRead, botsListRead, type PhoneBot } from '../../bots/host-bots-operations'
 import { botChatTreeRead } from '../../bots/use-phone-bot-chat-tree'
 import { readHostMethodReply } from '../../host-screen/sidebar-feed/host-sidebar-feed-operations'
 import { isLogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
@@ -31,6 +31,7 @@ export function podBotFromListing(
     preview: null,
     lastActiveAt: bot.updatedAt ?? null,
     avatarColor: typeof bot.avatarColor === 'string' ? bot.avatarColor : null,
+    avatar: bot.avatar,
     workspaceId: bot.folderWorkspaceId,
     createdAt: bot.createdAt ?? null
   }
@@ -72,6 +73,7 @@ export function createRpcPodChatLists(
 ): {
   listBots: (signal?: AbortSignal) => Promise<PodBot[]>
   listThreads: (botId: string, signal?: AbortSignal) => Promise<PodThread[]>
+  readBotAvatar: (botId: string, signal?: AbortSignal) => Promise<string | null>
 } {
   const retryRead = <T>(read: () => Promise<T>, signal?: AbortSignal): Promise<T> =>
     podRetryRead(read, { retryable: isLogicalClientCutoverError, signal, delaysMs })
@@ -138,5 +140,20 @@ export function createRpcPodChatLists(
     return signal?.aborted ? [] : bots
   }
 
-  return { listBots, listThreads }
+  // The official `bots.avatar.read`: the bot's current upload as PNG base64. A host from before
+  // phone pictures, or a bot with none, answers no picture; a failed read rejects to go again later.
+  const readBotAvatar = async (botId: string, signal?: AbortSignal): Promise<string | null> => {
+    const answer = readHostMethodReply(
+      await retryRead(() => botAvatarRead.request(client, { botId }), signal),
+      botAvatarRead.interpret
+    )
+    if (answer.kind === 'failed') {
+      throw new Error(answer.message ?? 'アバターを読めませんでした')
+    }
+    return answer.kind === 'answered' && answer.value.png
+      ? `data:image/png;base64,${answer.value.png}`
+      : null
+  }
+
+  return { listBots, listThreads, readBotAvatar }
 }

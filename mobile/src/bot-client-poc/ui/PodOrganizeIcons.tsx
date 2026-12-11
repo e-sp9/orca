@@ -1,5 +1,5 @@
-// The icons of pinning, grouping and dressing a bot, drawn here like PodChat's other stroke icons.
-import Svg, { Circle, Path } from 'react-native-svg'
+// The icons of pinning, grouping and a bot's look, drawn here like PodChat's other stroke icons.
+import Svg, { Circle, Path, Rect } from 'react-native-svg'
 
 type IconProps = { color: string; size?: number }
 
@@ -23,14 +23,12 @@ export function GroupsIcon({ color, size = 20 }: IconProps) {
   )
 }
 
-/** A small round face: the bot's avatar. */
+/** A circle over a rounded square: the bot's look (its picture or shape, and its colour). */
 export function AvatarIcon({ color, size = 20 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">
-      <Circle cx={12} cy={12} r={8.5} {...stroke(color)} />
-      <Circle cx={9} cy={10.6} r={1.2} fill={color} />
-      <Circle cx={15} cy={10.6} r={1.2} fill={color} />
-      <Path d="M9 14.6c1.8 1.8 4.2 1.8 6 0" {...stroke(color, 1.9)} />
+      <Rect x={10} y={10} width={10} height={10} rx={2.6} {...stroke(color)} />
+      <Circle cx={9} cy={9} r={5} {...stroke(color)} />
     </Svg>
   )
 }

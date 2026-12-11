@@ -1,13 +1,16 @@
-// The avatars the person picked survive restarts, per host: bot id → the Pod Pal and the colour
-// chosen for it. Anything unreadable, an unknown motif or a colour outside the palette is dropped
-// part by part, so a damaged value never dresses a bot in something PodChat can't draw.
+// The avatars the person picked survive restarts, per host: bot id → the shape and the colour
+// chosen for it. Anything unreadable, an unknown shape or a colour outside the palette is dropped
+// part by part, so a damaged value never gives a bot something PodChat can't draw. An earlier
+// build's animal `motif` is no shape: it is dropped, and the bot keeps its colour and its default
+// shape.
 import {
-  isPodPalColor,
-  isPodPalMotif,
+  isPodPaletteColor,
+  isPodShape,
   podAvatarChoicesWith,
   type PodAvatarChoice,
-  type PodAvatarChoices
-} from './pod-pals'
+  type PodAvatarChoices,
+  type PodAvatarPatch
+} from './pod-shapes'
 import { createPodJsonStore, type PodKeyValueStorage, type PodStore } from './pod-stored'
 
 export const POD_AVATARS_STORAGE_KEY = 'podchat.botAvatars.v1'
@@ -40,13 +43,13 @@ export function parsePodAvatars(raw: string | null): Map<string, PodAvatarChoice
         continue
       }
       const choice: PodAvatarChoice = {}
-      if (isPodPalMotif(saved.motif)) {
-        choice.motif = saved.motif
+      if (isPodShape(saved.shape)) {
+        choice.shape = saved.shape
       }
-      if (isPodPalColor(saved.color)) {
+      if (isPodPaletteColor(saved.color)) {
         choice.color = saved.color
       }
-      if (choice.motif !== undefined || choice.color !== undefined) {
+      if (choice.shape !== undefined || choice.color !== undefined) {
         choices.set(botId, choice)
       }
     }
@@ -61,7 +64,7 @@ export function serializePodAvatars(choices: PodAvatarChoices): string {
 }
 
 /** One change to a bot's avatar: parts to set, or null to put the bot back in its default. */
-export type PodAvatarOp = { botId: string; choice: PodAvatarChoice | null }
+export type PodAvatarOp = { botId: string; choice: PodAvatarPatch | null }
 
 export function applyPodAvatarOp(choices: PodAvatarChoices, op: PodAvatarOp): PodAvatarChoices {
   return podAvatarChoicesWith(choices, op.botId, op.choice)

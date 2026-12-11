@@ -1,13 +1,99 @@
-// A bot's avatar: its Pod Pal in its colour (PodPalShapes draws the twelve), with a quiet star on
-// the lower corner when the person pinned the bot and a green dot while it works.
+// A bot's avatar: the picture the desktop set for it when there is one (on a transparent square it
+// floats on the canvas as it is; on a background of its own it is a rounded tile), an emoji the
+// desktop set, or else its shape in its colour (PodShapes draws the twelve). A near-white picture
+// in Light, or a near-black one in Dark, sits on a soft plate so it never melts into the canvas.
+// A quiet star sits on the lower corner when the person pinned the bot, a green dot while it works.
 import { useMemo } from 'react'
-import { View } from 'react-native'
+import { Image, Text, View } from 'react-native'
 import Svg from 'react-native-svg'
-import type { PodGlyph } from '../core/pod-chat-model'
-import { podPalColors } from '../core/pod-pal-colors'
+import { podPicturePlate } from '../core/pod-avatar-look'
+import type { PodBotPicture, PodGlyph } from '../core/pod-chat-model'
+import { podMixColor, podShapeColors } from '../core/pod-shape-colors'
 import { StarIcon } from './PodIcons'
-import { PodPalShape } from './PodPalShapes'
+import { PodShape } from './PodShapes'
 import { usePodTheme } from './pod-theme'
+
+/** A tile's corner, as a share of its side. */
+const TILE_RADIUS = 0.3
+/** How much of a plate the picture on it fills. */
+const ON_PLATE = { tile: 0.78, free: 0.84 }
+
+function Picture({
+  picture,
+  size,
+  canvas
+}: {
+  picture: PodBotPicture
+  size: number
+  canvas: string
+}) {
+  const plate = podPicturePlate(picture.tone, canvas)
+  const side = plate ? Math.round(size * (picture.opaque ? ON_PLATE.tile : ON_PLATE.free)) : size
+  return (
+    <View
+      testID="pod-glyph-picture"
+      style={{
+        width: size,
+        height: size,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: size * TILE_RADIUS,
+        ...(plate ? { backgroundColor: plate } : null)
+      }}
+    >
+      <Image
+        source={{ uri: picture.uri }}
+        resizeMode="contain"
+        accessibilityIgnoresInvertColors
+        style={{
+          width: side,
+          height: side,
+          ...(picture.opaque ? { borderRadius: side * TILE_RADIUS } : null)
+        }}
+      />
+    </View>
+  )
+}
+
+function Emoji({
+  emoji,
+  color,
+  size,
+  canvas
+}: {
+  emoji: string
+  color: string
+  size: number
+  canvas: string
+}) {
+  const fill = useMemo(
+    () => podMixColor(canvas, podShapeColors(color, canvas).body, 0.16),
+    [color, canvas]
+  )
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: fill,
+        alignItems: 'center',
+        justifyContent: 'center'
+      }}
+    >
+      <Text
+        allowFontScaling={false}
+        style={{
+          fontSize: Math.round(size * 0.54),
+          lineHeight: Math.round(size * 0.7),
+          includeFontPadding: false
+        }}
+      >
+        {emoji}
+      </Text>
+    </View>
+  )
+}
 
 export function PodBotGlyph({
   glyph,
@@ -21,19 +107,25 @@ export function PodBotGlyph({
   /** A quiet star on the glyph's lower corner: the person pinned this bot. */
   starred?: boolean
   working?: boolean
-  /** The colour right behind the avatar: its marks ring themselves in it, and a body too close to
-   *  it (black in Dark) flips to the canvas's ink. */
+  /** The colour right behind the avatar: its marks ring themselves in it, a shape too close to it
+   *  (black in Dark) flips to the canvas's ink, and a picture that would melt into it gets a plate. */
   ringColor: string
 }) {
   const theme = usePodTheme()
-  const colors = useMemo(() => podPalColors(glyph.color, ringColor), [glyph.color, ringColor])
+  const colors = useMemo(() => podShapeColors(glyph.color, ringColor), [glyph.color, ringColor])
   const star = Math.round(Math.min(26, Math.max(18, size * 0.28)))
   const dot = size >= 60 ? 14 : 12
   return (
     <View style={{ width: size, height: size }}>
-      <Svg width={size} height={size} viewBox="0 0 48 48">
-        <PodPalShape motif={glyph.motif} colors={colors} />
-      </Svg>
+      {glyph.picture ? (
+        <Picture picture={glyph.picture} size={size} canvas={ringColor} />
+      ) : glyph.emoji ? (
+        <Emoji emoji={glyph.emoji} color={glyph.color} size={size} canvas={ringColor} />
+      ) : (
+        <Svg width={size} height={size} viewBox="0 0 48 48">
+          <PodShape shape={glyph.shape} colors={colors} canvas={ringColor} />
+        </Svg>
+      )}
       {starred ? (
         <View
           style={{

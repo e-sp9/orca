@@ -1,5 +1,6 @@
 // How the person arranges their bots, in one place for the shell: which are pinned (and in what
-// order), what each one wears, which group each is in and which group the list is narrowed to.
+// order), how each one looks (the desktop's picture, or the shape and colour picked for it), which
+// group each is in and which group the list is narrowed to.
 // All three are kept per host (the demo host's under keys of its own) and say what happened in a
 // toast where the change isn't in front of the person already.
 import { useCallback, useMemo, useState } from 'react'
@@ -12,13 +13,15 @@ import {
   type PodBotGroups,
   type PodGroupOp
 } from '../core/pod-bot-groups'
-import type { PodBot } from '../core/pod-chat-model'
+import type { PodChatFacade } from '../core/pod-chat-facade'
+import type { PodBot, PodHostLink } from '../core/pod-chat-model'
 import {
   podGlyphAssignments,
   podGlyphFor,
-  type PodAvatarChoice,
-  type PodAvatarChoices
-} from '../core/pod-pals'
+  podHostLook,
+  type PodAvatarChoices,
+  type PodAvatarPatch
+} from '../core/pod-shapes'
 import type { PodPinnedStore } from '../core/pod-pinned-store'
 import type { PodFocusTarget } from './PodOverlay'
 import type { PodBotsRead } from './use-pod-chat-data'
@@ -29,6 +32,7 @@ import {
   usePodAvatars,
   type PodAvatarStore
 } from './use-pod-avatars'
+import { usePodHostPictures } from './use-pod-host-pictures'
 import {
   podAsyncGroupStore,
   podDemoGroupStore,
@@ -51,13 +55,16 @@ export type PodOrganizeOptions = {
 }
 
 export function usePodOrganize(input: {
-  demo: boolean
-  hostId: string
+  /** The host's reads; the demo host (`mock`) keeps its arrangement under keys of its own. */
+  facade: Pick<PodChatFacade, 'source' | 'readBotAvatar'>
+  host: Pick<PodHostLink, 'hostId'>
   botList: Pick<PodBotsRead, 'bots' | 'loaded' | 'loading' | 'error'>
   options: PodOrganizeOptions
   showToast: (message: string) => void
 }) {
-  const { demo, hostId, botList, options, showToast } = input
+  const { facade, botList, options, showToast } = input
+  const { hostId } = input.host
+  const demo = facade.source === 'mock'
   const { bots, loaded, loading, error } = botList
   const botsCurrent = loaded && !loading && error === null
   const stores = useMemo(
@@ -85,8 +92,24 @@ export function usePodOrganize(input: {
     () => (botsCurrent ? new Set(bots.map((bot) => bot.id)) : undefined),
     [bots, botsCurrent]
   )
-  const glyphs = useMemo(() => podGlyphAssignments(bots, avatars.choices), [bots, avatars.choices])
+  const pictures = usePodHostPictures({ facade, hostId, bots, complete: botsCurrent })
+  const glyphs = useMemo(
+    () => podGlyphAssignments(bots, avatars.choices, pictures),
+    [bots, avatars.choices, pictures]
+  )
   const glyphOf = useCallback((bot: PodBot) => glyphs.get(bot.id) ?? podGlyphFor(bot), [glyphs])
+  // Each bot's colour with nothing picked for it: what "自動" in its colour sheet gives back.
+  const autoGlyphs = useMemo(() => podGlyphAssignments(bots, undefined, pictures), [bots, pictures])
+  const autoColorOf = useCallback(
+    (bot: PodBot) => (autoGlyphs.get(bot.id) ?? podGlyphFor(bot)).color,
+    [autoGlyphs]
+  )
+  /** A bot's look as its profile shows it: the glyph, what the desktop set, what was picked. */
+  const lookOf = (bot: PodBot) => ({
+    glyph: glyphOf(bot),
+    hostLook: podHostLook(bot),
+    avatarChoice: avatars.choices.get(bot.id)
+  })
 
   const togglePin = (botId: string) => {
     if (!pinsReady) {
@@ -108,7 +131,7 @@ export function usePodOrganize(input: {
       delta,
       shown.map((bot) => bot.id)
     )
-  const setAvatar = (botId: string, choice: PodAvatarChoice | null) => {
+  const setAvatar = (botId: string, choice: PodAvatarPatch | null) => {
     avatars.setAvatar(botId, choice)
     if (choice === null) {
       showToast('アバターを初期値に戻しました')
@@ -154,6 +177,8 @@ export function usePodOrganize(input: {
     pinsReady,
     groupsReady,
     glyphOf,
+    autoColorOf,
+    lookOf,
     choices: avatars.choices,
     groups,
     groupId,

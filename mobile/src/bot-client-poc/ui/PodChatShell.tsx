@@ -57,7 +57,7 @@ export function PodChatShell(
   const { bots, reload: reloadBots } = botList
   const { toast, showToast } = usePodToast()
   // Pins, avatars and groups: what the person arranged, kept per host.
-  const organize = usePodOrganize({ demo, hostId: host.hostId, botList, options: props, showToast })
+  const organize = usePodOrganize({ facade, host, botList, options: props, showToast })
   const { pinned, glyphOf } = organize
   const fallbackBot = useMemo(() => podDefaultBot(bots, pinned), [bots, pinned])
   const [requestedBotId, setSelectedBotId] = useState<string | null>(props.initialBotId ?? null)
@@ -337,7 +337,7 @@ export function PodChatShell(
         profileShown && bot
           ? {
               bot,
-              glyph: glyphOf(bot),
+              ...organize.lookOf(bot),
               pinned: organize.pinnedIds.includes(bot.id),
               groupName: podGroupOf(organize.groups, bot.id)?.name ?? null,
               chatCount: profileChatCount,

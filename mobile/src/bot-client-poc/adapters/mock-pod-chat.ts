@@ -11,6 +11,7 @@ import type { PodHostLink, PodTranscript } from '../core/pod-chat-model'
 import type { MockBot, MockChat } from './mock-pod-chat-demo-data'
 import { podImageFormat } from '../core/pod-image-fit'
 import { podShownPreview } from '../core/pod-transcript-noise'
+import { demoReadBotAvatar } from './mock-pod-chat-demo-avatars'
 import { DEMO_HOST_IMAGES } from './mock-pod-chat-demo-images'
 import {
   DEMO_ITEM_CHATS,
@@ -308,6 +309,8 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     },
     async readVisual(_chatId, file) {
       return { kind: 'ready', html: DEMO_VISUAL(file.replace(/\.html$/, '')) }
-    }
+    },
+    // A desktop picture takes a moment over the link, as a host image does.
+    readBotAvatar: demoReadBotAvatar(schedule, delay * 4)
   }
 }

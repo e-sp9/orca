@@ -2,6 +2,7 @@
 // purpose.
 import type { PodItemAskMessage } from '../core/pod-chat-model'
 import { podItemAskMessage } from '../core/pod-item-ask'
+import { dressDemoBot } from './mock-pod-chat-demo-avatars'
 import { demoCardsBot } from './mock-pod-chat-demo-cards'
 import { demoBots, type MockBot } from './mock-pod-chat-demo-data'
 import { demoNoiseBot } from './mock-pod-chat-demo-noise'
@@ -114,15 +115,17 @@ export function demoLongNameBot(now: number): MockBot {
   }
 }
 
-/** Every bot of the demo host. */
+/** Every bot of the demo host, each with its desktop avatar. */
 export function demoHostBots(now: number): MockBot[] {
-  return [
+  const bots = [
     ...demoBots(now),
     demoCardsBot(now),
     demoReportBot(now),
     demoNoiseBot(now),
     demoLongNameBot(now)
   ]
+  bots.forEach(({ bot }) => dressDemoBot(bot))
+  return bots
 }
 
 export function demoNeedsYouByChat(

@@ -97,8 +97,8 @@ export function PodOrganizeSheets(props: {
         <PodAvatarSheet
           {...frame}
           bot={bot}
-          glyph={organize.glyphOf(bot)}
-          customized={organize.choices.has(bot.id)}
+          {...organize.lookOf(bot)}
+          autoColor={organize.autoColorOf(bot)}
           onChoose={(choice) => organize.setAvatar(bot.id, choice)}
           onReset={() => organize.setAvatar(bot.id, null)}
         />

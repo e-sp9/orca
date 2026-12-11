@@ -9,7 +9,7 @@ import {
   podHostAvatarsKey,
   serializePodAvatars
 } from './pod-avatar-store'
-import type { PodAvatarChoice } from './pod-pals'
+import type { PodAvatarChoice } from './pod-shapes'
 
 function memory(initial: [string, string][] = []) {
   const saved = new Map<string, string>(initial)
@@ -33,36 +33,51 @@ describe('parsePodAvatars', () => {
     expect(parsePodAvatars('null')).toBeNull()
   })
 
-  it('keeps known motifs and palette colours and drops the rest, part by part', () => {
+  it('keeps known shapes and palette colours and drops the rest, part by part', () => {
     const parsed = parsePodAvatars(
       JSON.stringify({
-        a: { motif: 'cat', color: '#EC4899' },
-        b: { motif: 'dragon', color: '#22B573' },
-        c: { motif: 'owl', color: 'red' },
-        d: { motif: 'dragon', color: '#000000' },
-        e: 'cat',
+        a: { shape: 'orbit', color: '#EC4899' },
+        b: { shape: 'dragon', color: '#22B573' },
+        c: { shape: 'prism', color: 'red' },
+        d: { shape: 'dragon', color: '#000000' },
+        e: 'orbit',
         f: null,
-        '': { motif: 'cat' }
+        '': { shape: 'orbit' }
       })
     )
     expect([...(parsed ?? [])]).toEqual([
-      ['a', { motif: 'cat', color: '#EC4899' }],
+      ['a', { shape: 'orbit', color: '#EC4899' }],
       ['b', { color: '#22B573' }],
-      ['c', { motif: 'owl' }]
+      ['c', { shape: 'prism' }]
+    ])
+  })
+
+  it("drops an earlier build's animal motif and keeps that bot's colour, without failing", () => {
+    const parsed = parsePodAvatars(
+      JSON.stringify({
+        a: { motif: 'cat', color: '#EC4899' },
+        b: { motif: 'bear' },
+        c: { shape: 'bunny', motif: 'fox' },
+        d: { motif: 'owl', shape: 'hexagon' }
+      })
+    )
+    expect([...(parsed ?? [])]).toEqual([
+      ['a', { color: '#EC4899' }],
+      ['d', { shape: 'hexagon' }]
     ])
   })
 
   it('keeps a bot id that names an object member, as any other id', () => {
-    const raw = '{"__proto__":{"motif":"fox"},"constructor":{"color":"#7C5CFC"}}'
+    const raw = '{"__proto__":{"shape":"pebble"},"constructor":{"color":"#7C5CFC"}}'
     const parsed = parsePodAvatars(raw)
-    expect(parsed?.get('__proto__')).toEqual({ motif: 'fox' })
+    expect(parsed?.get('__proto__')).toEqual({ shape: 'pebble' })
     expect(parsed?.get('constructor')).toEqual({ color: '#7C5CFC' })
     expect(parsePodAvatars(serializePodAvatars(parsed ?? new Map()))).toEqual(parsed)
   })
 
   it('cuts a value with more entries than any host lists', () => {
     const many = Object.fromEntries(
-      Array.from({ length: POD_AVATARS_MAX + 5 }, (_, index) => [`b${index}`, { motif: 'cat' }])
+      Array.from({ length: POD_AVATARS_MAX + 5 }, (_, index) => [`b${index}`, { shape: 'dome' }])
     )
     const parsed = parsePodAvatars(JSON.stringify(many))
     expect(parsed?.size).toBe(POD_AVATARS_MAX)
@@ -79,9 +94,9 @@ describe('the avatar store', () => {
     const a = createPodAvatarStore(storage, podHostAvatarsKey('a'))
     const b = createPodAvatarStore(storage, podHostAvatarsKey('b'))
     expect(await a.load()).toBeNull()
-    await a.save(new Map<string, PodAvatarChoice>([['bot', { motif: 'bear', color: '#F2A100' }]]))
-    expect(saved.get('podchat.botAvatars.v1.a')).toBe('{"bot":{"motif":"bear","color":"#F2A100"}}')
-    expect(await a.load()).toEqual(new Map([['bot', { motif: 'bear', color: '#F2A100' }]]))
+    await a.save(new Map<string, PodAvatarChoice>([['bot', { shape: 'stack', color: '#F2A100' }]]))
+    expect(saved.get('podchat.botAvatars.v1.a')).toBe('{"bot":{"shape":"stack","color":"#F2A100"}}')
+    expect(await a.load()).toEqual(new Map([['bot', { shape: 'stack', color: '#F2A100' }]]))
     expect(await b.load()).toBeNull()
   })
 
@@ -101,9 +116,12 @@ describe('the avatar store', () => {
 
 describe('applyPodAvatarOp', () => {
   it('sets, adds to and resets a choice', () => {
-    const one = applyPodAvatarOp(new Map(), { botId: 'a', choice: { motif: 'star' } })
+    const one = applyPodAvatarOp(new Map(), { botId: 'a', choice: { shape: 'spark' } })
     const two = applyPodAvatarOp(one, { botId: 'a', choice: { color: '#06AEDD' } })
-    expect(two.get('a')).toEqual({ motif: 'star', color: '#06AEDD' })
+    expect(two.get('a')).toEqual({ shape: 'spark', color: '#06AEDD' })
+    expect(applyPodAvatarOp(two, { botId: 'a', choice: { color: null } }).get('a')).toEqual({
+      shape: 'spark'
+    })
     expect(applyPodAvatarOp(two, { botId: 'a', choice: null }).size).toBe(0)
   })
 })

@@ -587,3 +587,73 @@ describe('reads across a connection switch', () => {
     close()
   })
 })
+
+describe('desktop pictures', () => {
+  it("keeps each bot's desktop avatar from bots.list", async () => {
+    const { client } = fakeClient({
+      'bots.list': () => ({
+        ...botsList(),
+        bots: [
+          { ...bot('b1', 'Release', 'home-1'), avatar: 'upload:7c5b43ed', avatarColor: null },
+          { ...bot('b2', 'Notes', null), avatar: 'mascot:A1', avatarColor: '#de534e' }
+        ]
+      }),
+      'bots.chatTree': noChats
+    })
+    const bots = await createRpcPodChat({ client, host: { id: 'h', name: 'desk' } }).listBots()
+    expect(bots.map(({ avatar, avatarColor }) => ({ avatar, avatarColor }))).toEqual([
+      { avatar: 'upload:7c5b43ed', avatarColor: null },
+      { avatar: 'mascot:A1', avatarColor: '#de534e' }
+    ])
+  })
+
+  it("reads a bot's upload with the official bots.avatar.read, as a PNG data URI", async () => {
+    const { client, calls } = fakeClient({
+      'bots.avatar.read': (params) => ({
+        png: (params as { botId: string }).botId === 'b1' ? 'iVBORw0KGgo=' : null
+      })
+    })
+    const pod = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+    await expect(pod.readBotAvatar?.('b1')).resolves.toBe('data:image/png;base64,iVBORw0KGgo=')
+    await expect(pod.readBotAvatar?.('b2')).resolves.toBeNull()
+    expect(calls).toEqual([
+      { method: 'bots.avatar.read', params: { botId: 'b1' } },
+      { method: 'bots.avatar.read', params: { botId: 'b2' } }
+    ])
+  })
+
+  it('answers no picture from a host without the read, and fails a refused read so it goes again', async () => {
+    const older = createRpcPodChat({
+      client: fakeClient({}).client,
+      host: { id: 'h', name: 'desk' }
+    })
+    await expect(older.readBotAvatar?.('b1')).resolves.toBeNull()
+    const refusing = createRpcPodChat({
+      client: fakeClient({
+        'bots.avatar.read': () => {
+          throw new Error('bot not found')
+        }
+      }).client,
+      host: { id: 'h', name: 'desk' }
+    })
+    await expect(refusing.readBotAvatar?.('b1')).rejects.toThrow()
+    const malformed = createRpcPodChat({
+      client: fakeClient({ 'bots.avatar.read': () => ({ picture: 'nope' }) }).client,
+      host: { id: 'h', name: 'desk' }
+    })
+    await expect(malformed.readBotAvatar?.('b1')).rejects.toThrow()
+  })
+
+  it('reads a picture again when a connection switch interrupts it', async () => {
+    const { client, calls } = fakeClient({
+      'bots.avatar.read': interruptedFirst(1, () => ({ png: 'AAAA' }))
+    })
+    const pod = createRpcPodChat({
+      client,
+      host: { id: 'h', name: 'desk' },
+      retryDelaysMs: NO_WAIT
+    })
+    await expect(pod.readBotAvatar?.('b1')).resolves.toBe('data:image/png;base64,AAAA')
+    expect(calls.map((call) => call.method)).toEqual(['bots.avatar.read', 'bots.avatar.read'])
+  })
+})

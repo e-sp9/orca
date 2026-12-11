@@ -118,6 +118,7 @@ export function createRpcPodChat(deps: {
       }
     },
     listBots: lists.listBots,
+    readBotAvatar: lists.readBotAvatar,
     listThreads: lists.listThreads,
     async startThread(botId) {
       const started = botSessionStart.interpret(await botSessionStart.request(client, { botId }))

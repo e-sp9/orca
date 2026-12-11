@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { podPictureLook } from '../core/pod-avatar-look'
 import { podTapPick } from '../core/pod-ask-answer'
 import type { PodAskMessage, PodTranscript } from '../core/pod-chat-model'
 import { createMockPodChat } from './mock-pod-chat'
@@ -145,5 +146,31 @@ describe('createMockPodChat', () => {
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]).toString('base64')
     const path = await pod.uploadImage('notes:home', { name: 'image.jpg', base64: jpeg })
     expect(await pod.readImage(path, null)).toBe(`data:image/jpeg;base64,${jpeg}`)
+  })
+
+  it('lists desktop avatars and answers the demo pictures as the host would', async () => {
+    const pod = createMockPodChat({ streamDelayMs: 0 })
+    const bots = await pod.listBots()
+    const avatarOf = (id: string) => bots.find((bot) => bot.id === id)?.avatar
+    expect(avatarOf('ops')).toMatch(/^upload:/)
+    expect(avatarOf('notes')).toMatch(/^upload:/)
+    expect(avatarOf('writer')).toBe('📝')
+    expect(avatarOf('planner')).toBe('mascot:A1')
+    expect(avatarOf('release')).toBeUndefined()
+    // An upload lends the bot its colour: the host set none.
+    expect(bots.find((bot) => bot.id === 'ops')?.avatarColor).toBeNull()
+    const looks = await Promise.all(
+      ['ops', 'research', 'notes', 'design'].map(async (id) => {
+        const uri = await pod.readBotAvatar?.(id)
+        return uri ? podPictureLook(uri) : null
+      })
+    )
+    expect(looks.map((look) => look && [look.tone, look.opaque])).toEqual([
+      ['mid', false],
+      ['mid', false],
+      ['light', false],
+      ['mid', true]
+    ])
+    await expect(pod.readBotAvatar?.('release')).resolves.toBeNull()
   })
 })
