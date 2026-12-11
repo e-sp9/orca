@@ -42,7 +42,8 @@ function pointOf(event: GestureResponderEvent): PodPoint {
 
 /** The web preview's mouse; every native touch, and a touch in a browser, is a finger. */
 function kindOf(event: GestureResponderEvent): PodPointerKind {
-  const type: unknown = Reflect.get(event.nativeEvent, 'type')
+  const native = event.nativeEvent
+  const type = 'type' in native ? native.type : undefined
   return typeof type === 'string' && type.startsWith('mouse') ? 'mouse' : 'touch'
 }
 

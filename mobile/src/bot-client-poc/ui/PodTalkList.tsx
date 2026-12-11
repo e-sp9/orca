@@ -150,13 +150,14 @@ export function PodTalkList(props: PodTalkListProps) {
     onPlace: props.onPlaceGroup,
     scroller: dnd.strip
   })
-  const botPressDisabled = props.covered || drag?.landing === true || sortable.locked
+  const botPressDisabled =
+    props.covered || drag?.landing === true || sortable.drag?.landing === true
   const sensorOf = (bot: PodBot, sectionId: string | null): PodDragSensorConfig => {
     const kind = sectionId === null ? 'pin' : 'row'
     const groupId = podGroupOf(props.groups, bot.id)?.id ?? null
     return {
       canDrag: staged,
-      disabled: botPressDisabled,
+      disabled: botPressDisabled || sortable.locked,
       context,
       onTap: () => props.onSelectBot(bot.id),
       onMenu: () => props.onBotMenu(bot.id, originOf(bot.id)),
@@ -234,7 +235,8 @@ export function PodTalkList(props: PodTalkListProps) {
           pillRef={dnd.refs.pills.ref}
           sortable={sortable}
           context={context}
-          disabled={props.covered || dnd.locked}
+          disabled={props.covered}
+          dragLocked={dnd.locked}
           onGroup={props.onGroup}
           onManage={(event) => props.onManageGroups(podPressOrigin(event))}
         />

@@ -41,6 +41,7 @@ afterEach(() => {
 })
 
 function measured(x: number, y: number, width: number, height: number, delay?: (() => void)[]) {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: The drag boards only read measureInWindow from these test nodes.
   return {
     measureInWindow(callback: (x: number, y: number, width: number, height: number) => void) {
       const respond = () => callback(x, y, width, height)
@@ -232,11 +233,11 @@ it('suppresses the inner list presses for the duration of a pin landing', async 
           typeof props.testID === 'string' &&
           /^pod-(pinned-|bot-row-|group-pill-)/.test(props.testID)
       )
-  const stage = tree!.root.findByType(PodTalkListStage).props as Parameters<
-    typeof PodTalkListStage
-  >[0]
-  pinned.forEach((bot, index) => stage.tileRef(bot.id)(measured(index * 100, 30, 100, 88)))
-  const sensor = stage.sensorOf(pinned[0]!)
+  const stage = tree!.root.findByType(PodTalkListStage).props
+  const tileRef: Parameters<typeof PodTalkListStage>[0]['tileRef'] = stage.tileRef
+  const sensorOf: Parameters<typeof PodTalkListStage>[0]['sensorOf'] = stage.sensorOf
+  pinned.forEach((bot, index) => tileRef(bot.id)(measured(index * 100, 30, 100, 88)))
+  const sensor = sensorOf(pinned[0]!)
   await act(async () => {
     sensor.onPressIn?.()
     sensor.onDragStart?.({ x: 40, y: 64 }, 'mouse')

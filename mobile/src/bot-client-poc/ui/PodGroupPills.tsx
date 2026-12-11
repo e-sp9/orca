@@ -35,6 +35,7 @@ export function PodGroupPills(props: {
   sortable: ReturnType<typeof usePodSortable>
   context: string
   disabled: boolean
+  dragLocked: boolean
   onGroup: (groupId: string | null) => void
   onManage: (event: GestureResponderEvent) => void
 }) {
@@ -42,7 +43,7 @@ export function PodGroupPills(props: {
   const styles = useMemo(() => createStyles(theme), [theme])
   const { sortable } = props
   const sorting = sortable.drag
-  const disabled = props.disabled || sorting?.landing === true
+  const disabled = props.disabled || sorting?.landing === true || props.drag?.landing === true
   const target = props.drag?.target
   const dropId = target?.zone === 'pill' && props.drag?.drop ? target.groupId : null
   const label = (pill: { name: string; count: number | null; mark: PodGroupPill['mark'] }) => {
@@ -110,7 +111,8 @@ export function PodGroupPills(props: {
               }
               sensor={{
                 canDrag: props.pills.length >= 2,
-                disabled,
+                // A disabled HTML button would swallow the other drag’s mouseup.
+                disabled: disabled || props.dragLocked,
                 context: props.context,
                 onTap: () => props.onGroup(pill.id),
                 // A held pill let go without a drag picks it, as a tap does.
