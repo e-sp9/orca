@@ -82,6 +82,7 @@ export function PodChatShellSheets(props: {
               ? { ...history, counts: threadCounts.counts, countsReady: threadCounts.countsReady }
               : undefined
           }
+          readThreads={tidy.readThreads}
           chatId={open ? visibleChatId : null}
           marks={tidy.marksOf(sheetBot?.id ?? null)}
           changes={tidy.changesOf(sheetBot?.id ?? null)}

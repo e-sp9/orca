@@ -16,7 +16,11 @@ function threadIds(thread: PodThread): string[] {
     : [thread.chatId, thread.itemsChatId]
 }
 
-export function usePodChatThreads(facade: PodChatFacade, bot: PodBot | null) {
+export function usePodChatThreads(
+  facade: PodChatFacade,
+  bot: PodBot | null,
+  readThreads: PodChatFacade['listThreads']
+) {
   const selectedBotId = bot?.id ?? null
   const [chatChoice, setChatChoice] = useState<{
     botId: string
@@ -32,7 +36,12 @@ export function usePodChatThreads(facade: PodChatFacade, bot: PodBot | null) {
   const changesOf = (botId: string | null) =>
     (botId ? settledByBot.get(botId) : undefined) ?? POD_NO_THREAD_CHANGES
   const changes = changesOf(selectedBotId)
-  const { threads, loaded, failed, reload } = usePodThreads(facade, selectedBotId, changes)
+  const { threads, loaded, failed, reload, reloadLive } = usePodThreads(
+    facade,
+    selectedBotId,
+    changes,
+    readThreads
+  )
   const { gone } = changes
   const choice =
     chatChoice?.botId === selectedBotId && !gone.has(chatChoice.chatId) ? chatChoice : null
@@ -103,6 +112,7 @@ export function usePodChatThreads(facade: PodChatFacade, bot: PodBot | null) {
 
   return {
     history: { threads: switchable, loaded, failed, reload },
+    reloadLive,
     thread,
     chatId,
     itemsChatId,

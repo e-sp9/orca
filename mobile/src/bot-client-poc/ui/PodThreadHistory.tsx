@@ -59,6 +59,7 @@ export function PodThreadHistory(props: {
   /** This phone's hidden and kept chats of this bot. */
   marks: PodThreadMarks
   changes: PodThreadChanges
+  readThreads?: PodChatFacade['listThreads']
   onClose: () => void
   sharedThreads?: PodThreadHistoryData
   onPickThread: (thread: PodThread, shelf: PodThreadShelf) => void
@@ -68,7 +69,7 @@ export function PodThreadHistory(props: {
 }) {
   const theme = usePodTheme()
   const readBotId = props.sharedThreads ? null : props.bot.id
-  const threadRead = usePodThreads(props.facade, readBotId, props.changes)
+  const threadRead = usePodThreads(props.facade, readBotId, props.changes, props.readThreads)
   const {
     counts: readCounts,
     countsReady: readCountsReady,

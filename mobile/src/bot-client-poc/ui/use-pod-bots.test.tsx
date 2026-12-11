@@ -4,6 +4,8 @@ import { createMockPodChat } from '../adapters/mock-pod-chat'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot, PodThread } from '../core/pod-chat-model'
 import { usePodBots } from './use-pod-bots'
+import { usePodChatThreads } from './use-pod-chat-threads'
+import { podBotWithThreads } from '../core/pod-bot-activity'
 
 let tree: ReactTestRenderer | undefined
 afterEach(() => {
@@ -117,8 +119,8 @@ it("reads one bot's chats again, and a slower whole-list read never paints over 
   // The list read began before: its b1 (no workers yet) gives way, its b2 is taken.
   await act(async () =>
     host.lists[1]?.resolve([
-      bot('b1', { runningWorkerCount: 0, unsettledWorkerCount: 0, needsYou: 3 }),
-      bot('b2', { runningWorkerCount: 1, unsettledWorkerCount: 1 })
+      podBotWithThreads(bot('b1', { needsYou: 3 }), [], true),
+      podBotWithThreads(bot('b2'), [working('other', 1)], true)
     ])
   )
   expect(counts(bots.current.bots[0])).toEqual([2, 2])
@@ -181,4 +183,53 @@ it('stops a bot read once the list leaves the screen, and reads nothing after', 
   await act(async () => host.trees[0]?.read.resolve([working('side', 4)]))
   act(() => refreshBots(['b1']))
   expect(host.trees).toHaveLength(1)
+})
+
+it('keeps a selected tree after switching bots and after an individual tree fails during a list read', async () => {
+  const host = slowHost()
+  const other = slowHost()
+  let current!: ReturnType<typeof usePodBots>
+  function Screen({ facade, selected }: { facade: PodChatFacade; selected: string }) {
+    current = usePodBots(facade)
+    usePodChatThreads(
+      facade,
+      current.bots.find((each) => each.id === selected) ?? null,
+      current.readThreads
+    )
+    return null
+  }
+  act(() => {
+    tree = create(<Screen facade={host.facade} selected="b1" />)
+  })
+  await act(async () => host.lists[0]?.resolve([bot('b1'), bot('b2')]))
+  await act(async () =>
+    host.trees[0]?.read.resolve([
+      chat('b1:home', { home: true, live: 'replying' }),
+      working('side', 2)
+    ])
+  )
+  act(() => tree?.update(<Screen facade={host.facade} selected="b2" />))
+  expect(current.bots[0]).toMatchObject({
+    chatCount: 2,
+    working: true,
+    runningWorkerCount: 2,
+    unsettledWorkerCount: 2
+  })
+  act(() => current.reload())
+  await act(async () => host.lists[1]?.resolve([bot('b1', { needsYou: 3 }), bot('b2')]))
+  expect(current.bots[0]).toMatchObject({
+    needsYou: 3,
+    chatCount: 2,
+    working: true,
+    runningWorkerCount: 2
+  })
+  expect(current.threadsByBot.get('b1')?.threads?.map((thread) => thread.chatId)).toEqual([
+    'b1:home',
+    'side'
+  ])
+  act(() => tree?.update(<Screen facade={other.facade} selected="b2" />))
+  await act(async () => other.lists[0]?.resolve([bot('b1'), bot('b2')]))
+  expect(current.bots[0]).toMatchObject({ working: false })
+  expect(current.bots[0]?.runningWorkerCount).toBeUndefined()
+  expect(current.threadsByBot.has('b1')).toBe(false)
 })

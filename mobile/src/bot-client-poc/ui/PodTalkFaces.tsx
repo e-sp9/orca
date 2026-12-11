@@ -65,6 +65,14 @@ export function PodBotRowFace(props: {
   const { styles } = look
   // Workers out say so in the preview's place: what they do matters more than the last words.
   const workerLine = podBotWorkerLine(bot)
+  const metadata = (
+    <>
+      {bot.chatCount && bot.chatCount > 1 ? (
+        <Text style={styles.rowTime}>{bot.chatCount} チャット</Text>
+      ) : null}
+      {bot.needsYou > 0 ? <View style={styles.needsDot} /> : null}
+    </>
+  )
   return (
     <>
       <PodBotGlyph
@@ -82,21 +90,28 @@ export function PodBotRowFace(props: {
             {podRelativeTime(bot.lastActiveAt, props.now)}
           </Text>
         </View>
-        <View style={styles.rowLine}>
-          {workerLine ? (
-            <Text numberOfLines={1} style={styles.rowWorkers} testID={`pod-bot-workers-${bot.id}`}>
-              {workerLine}
-            </Text>
-          ) : (
+        {workerLine ? (
+          <View style={[styles.rowLine, styles.workerLine]}>
+            <View style={styles.workerText} testID={`pod-bot-workers-${bot.id}`}>
+              <Text style={styles.workerStatus}>{workerLine.status}</Text>
+              {workerLine.task ? (
+                <Text numberOfLines={1} style={styles.workerTask}>
+                  {workerLine.task}
+                </Text>
+              ) : null}
+            </View>
+            {(bot.chatCount ?? 0) > 1 || bot.needsYou > 0 ? (
+              <View style={styles.rowMetadata}>{metadata}</View>
+            ) : null}
+          </View>
+        ) : (
+          <View style={styles.rowLine}>
             <Text numberOfLines={1} style={styles.rowPreview}>
               {bot.preview ?? (bot.paused ? '一時停止中' : ' ')}
             </Text>
-          )}
-          {bot.chatCount && bot.chatCount > 1 ? (
-            <Text style={styles.rowTime}>{bot.chatCount} チャット</Text>
-          ) : null}
-          {bot.needsYou > 0 ? <View style={styles.needsDot} /> : null}
-        </View>
+            {metadata}
+          </View>
+        )}
       </View>
     </>
   )
@@ -157,6 +172,22 @@ function createStyles(theme: PodTheme) {
     rowName: { flex: 1, fontSize: 16, fontWeight: '500', color: theme.ink, letterSpacing: -0.1 },
     rowTime: { flexShrink: 0, fontSize: 12, color: theme.ink3, fontVariant: ['tabular-nums'] },
     rowPreview: { flex: 1, fontSize: 14, lineHeight: 20, color: theme.ink3 },
-    rowWorkers: { flex: 1, fontSize: 14, lineHeight: 20, color: theme.ink2, fontWeight: '500' }
+    workerLine: { flexWrap: 'wrap', rowGap: 3 },
+    workerText: {
+      flexGrow: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      maxWidth: '100%'
+    },
+    workerStatus: {
+      flexShrink: 0,
+      fontSize: 14,
+      lineHeight: 20,
+      color: theme.ink2,
+      fontWeight: '500'
+    },
+    workerTask: { flex: 1, width: 0, fontSize: 14, lineHeight: 20, color: theme.ink2 },
+    rowMetadata: { flexDirection: 'row', alignItems: 'center', gap: 10, marginLeft: 'auto' }
   })
 }

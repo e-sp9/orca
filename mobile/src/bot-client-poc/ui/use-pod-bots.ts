@@ -2,11 +2,11 @@
 // just the bots a host notice named. Each bot shows the newest read of its chats, whichever read
 // that was, so a slow whole-list read never paints over a bot read after it began; a chat deleted
 // here leaves every count at once.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { recomputeOn } from '../../hooks/recompute-on'
 import { podBotWithThreads, podBotWithoutChats } from '../core/pod-bot-activity'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodBot } from '../core/pod-chat-model'
+import type { PodBot, PodThread } from '../core/pod-chat-model'
 import { podReadFailure, type PodReadFailure } from '../core/pod-read-recovery'
 import { usePodLinkRenewal } from './use-pod-chat-data'
 import {
@@ -28,9 +28,12 @@ export type PodBotsRead = {
   error: PodReadFailure | null
   /** Reads again quietly after an answer or a conversation update. */
   reload: () => void
+  reloadLive: (selectedBotId: string | null, canRead: () => boolean) => void
+  readThreads: PodChatFacade['listThreads']
+  threadsByBot: ReadonlyMap<string, PodTreeRead>
   /** Reads just these bots' chats again (what a host notice named): their counts, replies and
    *  workers. A bot the list doesn't have yet reads the whole list. */
-  refreshBots: (botIds: readonly string[]) => void
+  refreshBots: (botIds: readonly string[], canRead?: () => boolean) => void
   forgetThread: (botId: string, itemsChatId: string) => void
   /** The 再試行 button: clears the failure and reads again. */
   retry: () => void
@@ -40,19 +43,18 @@ export type PodBotsRead = {
 
 type PodBotsState = Omit<
   PodBotsRead,
-  'reload' | 'retry' | 'refresh' | 'refreshBots' | 'forgetThread'
+  'reload' | 'reloadLive' | 'readThreads' | 'retry' | 'refresh' | 'refreshBots' | 'forgetThread'
 > & {
   facade: PodChatFacade
 }
 
-/** Which read of each bot's chats is on screen, so an older read never paints over a newer one:
- *  every read (the whole list's, or one bot's) takes the next number when it starts. */
+type PodTreeRead = { seq: number; threads?: readonly PodThread[] }
+
+/** Each read takes the next number when it starts. */
 type PodBotFreshness = {
   seq: number
-  /** The number of the read each bot shows now. */
-  shown: Map<string, number>
   /** One bot's read out now, and whether another notice came in meanwhile. */
-  reading: Map<string, { again: boolean }>
+  reading: Map<string, { again?: () => void }>
   /** Stops every one-bot read once the list leaves the screen or the host changes. */
   stop: AbortController
 }
@@ -69,7 +71,7 @@ function withTreeOf(listed: PodBot, newer: PodBot): PodBot {
     unsettledWorkerCount: newer.unsettledWorkerCount,
     runningWorkerTitle: newer.runningWorkerTitle,
     preview: newer.preview,
-    lastActiveAt: newer.lastActiveAt
+    lastActiveAt: Math.max(listed.lastActiveAt ?? 0, newer.lastActiveAt ?? 0) || null
   }
 }
 
@@ -78,6 +80,7 @@ function initialBots(facade: PodChatFacade): PodBotsState {
     facade,
     pictureRetry: 0,
     bots: [],
+    threadsByBot: new Map(),
     loaded: false,
     loading: true,
     refreshing: false,
@@ -101,7 +104,6 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
     () =>
       recomputeOn([target], (): PodBotFreshness => ({
         seq: 0,
-        shown: new Map(),
         reading: new Map(),
         stop: new AbortController()
       })),
@@ -109,8 +111,16 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
   )
   useEffect(() => () => fresh.stop.abort(), [fresh])
   const readBots = useCallback(
-    function read(how: 'quiet' | 'retry' | 'pull' | 'renew' | 'invalidate') {
-      if (!target.active || (how === 'quiet' && deferPodReload(target))) {
+    function read(
+      how: 'quiet' | 'retry' | 'pull' | 'renew' | 'invalidate',
+      skipTreeBotId?: string,
+      canRead?: () => boolean
+    ) {
+      if (
+        !target.active ||
+        canRead?.() === false ||
+        (how === 'quiet' && deferPodReload(target, () => read(how, skipTreeBotId, canRead)))
+      ) {
         return
       }
       const { mine, signal } = beginPodRead(target)
@@ -125,25 +135,35 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
             how === 'quiet' || (how === 'renew' && previous.bots.length > 0) ? previous.error : null
         }
       })
+      const trees = new Map<string, readonly PodThread[]>()
       void facade
-        .listBots(signal)
+        .listBots(signal, {
+          skipTreeBotId,
+          canRead,
+          onTree: (id, threads) => trees.set(id, threads)
+        })
         .then(
           (bots) => {
             if (target.request === mine) {
               setState((previous) => {
-                // A bot read on its own after this list read began keeps what that read found.
+                const previousById = new Map(previous.bots.map((bot) => [bot.id, bot]))
+                const threadsByBot = new Map<string, PodTreeRead>()
                 const merged = bots.map((bot) => {
-                  const newer =
-                    (fresh.shown.get(bot.id) ?? -1) > listSeq
-                      ? previous.bots.find((each) => each.id === bot.id)
-                      : undefined
-                  if (!newer) {
-                    fresh.shown.set(bot.id, listSeq)
+                  const earlier = previousById.get(bot.id)
+                  const shown = previous.threadsByBot.get(bot.id)
+                  // A skipped or failed tree leaves the last valid chat data in place.
+                  if (!bot.chatIds || (shown && shown.seq > listSeq)) {
+                    if (shown) {
+                      threadsByBot.set(bot.id, shown)
+                    }
+                    return earlier ? withTreeOf(bot, earlier) : bot
                   }
-                  return newer ? withTreeOf(bot, newer) : bot
+                  threadsByBot.set(bot.id, { seq: listSeq, threads: trees.get(bot.id) })
+                  return bot
                 })
                 return {
                   facade,
+                  threadsByBot,
                   pictureRetry:
                     previous.pictureRetry + (how === 'quiet' || how === 'invalidate' ? 0 : 1),
                   bots: withoutDeletedChats(merged, goneByBot),
@@ -167,26 +187,52 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
           }
         )
         .then(() => {
-          if (finishPodRead(target, mine)) {
-            read('quiet')
-          }
+          finishPodRead(target, mine)
         })
     },
     [facade, target, goneByBot, fresh]
   )
   const reload = useCallback(() => readBots('quiet'), [readBots])
+  const reloadLive = useCallback(
+    (selectedBotId: string | null, canRead: () => boolean) =>
+      readBots('quiet', selectedBotId ?? undefined, canRead),
+    [readBots]
+  )
+  const readThreads = useCallback(
+    async (botId: string, signal?: AbortSignal) => {
+      const seq = ++fresh.seq
+      const threads = await facade.listThreads(botId, signal)
+      if (target.active && !signal?.aborted) {
+        setState((previous) => {
+          if (previous.facade !== facade || (previous.threadsByBot.get(botId)?.seq ?? -1) > seq) {
+            return previous
+          }
+          return {
+            ...previous,
+            threadsByBot: new Map(previous.threadsByBot).set(botId, { seq, threads }),
+            bots: previous.bots.map((bot) =>
+              bot.id === botId
+                ? podBotWithoutChats(podBotWithThreads(bot, threads, true), goneByBot.get(botId))
+                : bot
+            )
+          }
+        })
+      }
+      return threads
+    },
+    [facade, target, fresh, goneByBot]
+  )
   const known = useRef<ReadonlySet<string>>(new Set())
-  useEffect(() => {
+  useLayoutEffect(() => {
     known.current = new Set(state.bots.map((bot) => bot.id))
   }, [state.bots])
   const refreshBots = useCallback(
-    function refreshOne(botIds: readonly string[]) {
-      if (!target.active || fresh.stop.signal.aborted) {
+    function refresh(botIds: readonly string[], canRead?: () => boolean) {
+      if (!target.active || fresh.stop.signal.aborted || canRead?.() === false) {
         return
       }
       if (botIds.some((id) => !known.current.has(id))) {
-        // A bot this list doesn't have (one just made): only the whole list brings it in.
-        readBots('quiet')
+        readBots('quiet', undefined, canRead)
       }
       for (const botId of botIds) {
         if (!known.current.has(botId)) {
@@ -194,53 +240,20 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
         }
         const out = fresh.reading.get(botId)
         if (out) {
-          // One read of a bot at a time; a notice meanwhile reads it once more after.
-          out.again = true
+          out.again = () => refresh([botId], canRead)
           continue
         }
-        const mine = { again: false }
+        const mine: { again?: () => void } = {}
         fresh.reading.set(botId, mine)
-        const seq = ++fresh.seq
-        void facade
-          .listThreads(botId, fresh.stop.signal)
-          .then((threads) => {
-            if (
-              !target.active ||
-              fresh.stop.signal.aborted ||
-              (fresh.shown.get(botId) ?? -1) > seq
-            ) {
-              return
-            }
-            fresh.shown.set(botId, seq)
-            setState((previous) =>
-              previous.facade !== facade
-                ? previous
-                : {
-                    ...previous,
-                    bots: previous.bots.map((bot) =>
-                      bot.id === botId
-                        ? podBotWithoutChats(
-                            podBotWithThreads(bot, threads, true),
-                            goneByBot.get(botId)
-                          )
-                        : bot
-                    )
-                  }
-            )
-          })
-          // A failed read keeps what the list showed; the next notice or the fallback reads again.
+        void readThreads(botId, fresh.stop.signal)
           .catch(() => {})
-          .then(() => {
-            if (fresh.reading.get(botId) === mine) {
-              fresh.reading.delete(botId)
-            }
-            if (mine.again) {
-              refreshOne([botId])
-            }
+          .finally(() => {
+            fresh.reading.delete(botId)
+            mine.again?.()
           })
       }
     },
-    [facade, target, fresh, goneByBot, readBots]
+    [fresh, target, readBots, readThreads]
   )
   const retry = useCallback(() => readBots('retry'), [readBots])
   const refresh = useCallback(() => readBots('pull'), [readBots])
@@ -258,5 +271,5 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
     setState((previous) => ({ ...previous, bots: withoutDeletedChats(previous.bots, goneByBot) }))
     readBots('invalidate')
   }
-  return { ...state, reload, refreshBots, retry, refresh, forgetThread }
+  return { ...state, reload, reloadLive, readThreads, refreshBots, retry, refresh, forgetThread }
 }

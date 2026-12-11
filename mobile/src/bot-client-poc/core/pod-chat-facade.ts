@@ -29,13 +29,20 @@ export type PodBotNotice =
   /** They stopped until the stream is back: the screens read on their own meanwhile. */
   | { kind: 'lost' }
 
+export type PodBotListReadOptions = {
+  /** The selected bot has its own tree reader. */
+  skipTreeBotId?: string
+  canRead?: () => boolean
+  onTree?: (botId: string, threads: readonly PodThread[]) => void
+}
+
 export interface PodChatFacade {
   readonly source: 'rpc' | 'mock'
   getHost(): PodHostLink
   subscribeHost(listener: () => void): () => void
   /** Reads (lists, items, images) repeat on their own across a connection switch; `signal` stops
    *  them once the screen moved on. A failed list rejects with a PodReadError. */
-  listBots(signal?: AbortSignal): Promise<PodBot[]>
+  listBots(signal?: AbortSignal, options?: PodBotListReadOptions): Promise<PodBot[]>
   /** Home first, then needs-you, replying, newest; closed chats last. */
   listThreads(botId: string, signal?: AbortSignal): Promise<PodThread[]>
   /** The host's announcements that its bots changed (chats, replies, workers). Absent where none

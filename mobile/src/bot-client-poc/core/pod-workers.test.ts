@@ -90,12 +90,32 @@ function allWords(): string[] {
     podThreadWorkerMark(workers) ?? '',
     podThreadWorkerNotice(workers) ?? '',
     ...bots.flatMap((each) => [
-      podBotWorkerLine(each) ?? '',
+      podBotWorkerLine(each)?.status ?? '',
       podBotWorkerSpoken(each) ?? '',
       podProfileWorkers(each)?.value ?? ''
     ])
   ]
 }
+
+it('excludes ambiguous handed-over terminals from the worker bar, counts and filter', () => {
+  const ambiguous = worker('idle-terminal', { note: 'handed-over' })
+  const quietChat = withWorkers('side', [ambiguous], 1)
+  const quiet = podThreadWorkers(quietChat)
+  expect(podWorkerActive(ambiguous)).toBe(false)
+  expect(quiet.rows).toEqual([])
+  expect(podWorkerHeadline(quiet)).toBeNull()
+  expect(podThreadWorkerMark(quiet)).toBeNull()
+  const listed = podBotWithThreads(bot('b1'), [quietChat], true)
+  expect(listed.chatIds?.open).toEqual([])
+  expect(podListedBots([listed], { filter: 'working', query: '', pinned: [] })).toEqual([])
+
+  const asking = worker('asking', { note: 'handed-over', state: 'asking-bot' })
+  const waiting = worker('waiting', { note: 'handed-over', state: 'needs-you' })
+  const dispatch = worker('dispatch', { note: 'handed-over', dispatchId: 'd1' })
+  const mixed = podThreadWorkers(withWorkers('side', [ambiguous, asking, waiting, dispatch], 5))
+  expect(mixed.rows.map((row) => row.key)).toEqual(['asking', 'dispatch', 'waiting'])
+  expect(mixed).toMatchObject({ active: 2, unsettled: 4, unlisted: 1 })
+})
 
 describe('a worker at work', () => {
   it('is running with its turn going, or asking its bot; a finished turn or a question waits', () => {
@@ -258,9 +278,9 @@ describe('a bot with workers', () => {
     const waiting = bot('wait', { runningWorkerCount: 0, unsettledWorkerCount: 1 })
     expect(podBotBusy(one)).toBe(true)
     expect(podBotBusy(waiting)).toBe(false)
-    expect(podBotWorkerLine(one)).toBe('ワーカー実行中: 仕分け')
-    expect(podBotWorkerLine(two)).toBe('ワーカー 2件実行中 · E2E')
-    expect(podBotWorkerLine(waiting)).toBe('未完了のワーカー 1件')
+    expect(podBotWorkerLine(one)).toEqual({ status: 'ワーカー実行中', task: '仕分け' })
+    expect(podBotWorkerLine(two)).toEqual({ status: 'ワーカー 2件実行中', task: 'E2E' })
+    expect(podBotWorkerLine(waiting)).toEqual({ status: '未完了のワーカー 1件', task: null })
     expect(podBotWorkerLine(bot('none'))).toBeNull()
     expect(podBotStatusLabel(podBotStatus(two))).toBe('ワーカー 2 件実行中')
     expect(podBotStatus({ ...two, working: true }).kind).toBe('working')

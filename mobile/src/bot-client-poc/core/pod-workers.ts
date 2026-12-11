@@ -10,12 +10,20 @@ import type {
   PodWorkerState
 } from './pod-chat-model'
 
+// Older hosts also report idle, non-Dispatch terminals as running handed-over workers.
+function ambiguousHandoff(worker: PodThreadWorker): boolean {
+  return worker.note === 'handed-over' && worker.state === 'running' && !worker.dispatchId
+}
+
 /** At work now: running with its turn still going, or asking its bot. A finished turn waiting on
  *  background tasks it started, or an open Dispatch whose agent stopped, waits instead. */
 export function podWorkerActive(worker: PodThreadWorker): boolean {
   return (
     worker.state === 'asking-bot' ||
-    (worker.state === 'running' && !worker.idle && !worker.waitsOnBackground)
+    (worker.state === 'running' &&
+      !worker.idle &&
+      !worker.waitsOnBackground &&
+      !ambiguousHandoff(worker))
   )
 }
 
@@ -57,8 +65,10 @@ function newest(workers: readonly PodThreadWorker[]): PodThreadWorker | null {
 export function podThreadWorkers(
   thread: Pick<PodThread, 'running' | 'runningTotal'> | null | undefined
 ): PodThreadWorkers {
-  const listed = (thread?.running ?? []).filter((worker) => !settled(worker.state))
-  const total = thread?.runningTotal ?? 0
+  const rows = thread?.running ?? []
+  const ignored = rows.filter(ambiguousHandoff).length
+  const listed = rows.filter((worker) => !ambiguousHandoff(worker) && !settled(worker.state))
+  const total = (thread?.runningTotal ?? 0) - ignored
   if (listed.length === 0 && total <= 0) {
     return POD_NO_WORKERS
   }
@@ -76,7 +86,7 @@ export function podThreadWorkers(
 
 /** Whether the chat has a worker the host hasn't settled. */
 export function podThreadHasWorkers(thread: Pick<PodThread, 'running' | 'runningTotal'>): boolean {
-  return (thread.runningTotal ?? 0) > 0 || (thread.running?.length ?? 0) > 0
+  return podThreadWorkers(thread).unsettled > 0
 }
 
 /** The chats with unsettled workers, for the bot list. */
@@ -251,20 +261,16 @@ export function podThreadWorkerMark(workers: PodThreadWorkers): string | null {
   return line ? line.head : null
 }
 
-/** The bot list's line for a bot with workers; null without. */
 export function podBotWorkerLine(
   bot: Pick<PodBot, 'runningWorkerCount' | 'unsettledWorkerCount' | 'runningWorkerTitle'>
-): string | null {
+): { status: string; task: string | null } | null {
   const running = bot.runningWorkerCount ?? 0
-  const title = bot.runningWorkerTitle ?? null
-  if (running === 1) {
-    return title ? `ワーカー実行中: ${title}` : 'ワーカー実行中'
-  }
-  if (running > 1) {
-    return title ? `ワーカー ${running}件実行中 · ${title}` : `ワーカー ${running}件実行中`
+  if (running > 0) {
+    const status = running === 1 ? 'ワーカー実行中' : `ワーカー ${running}件実行中`
+    return { status, task: bot.runningWorkerTitle ?? null }
   }
   const waiting = bot.unsettledWorkerCount ?? 0
-  return waiting > 0 ? `未完了のワーカー ${waiting}件` : null
+  return waiting > 0 ? { status: `未完了のワーカー ${waiting}件`, task: null } : null
 }
 
 /** The bot's workers in words for a screen reader and the sheets: "ワーカー 2 件実行中". */

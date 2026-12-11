@@ -4,7 +4,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import { Pressable, Text, TextInput } from 'react-native'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
-import type { PodChatFacade } from '../core/pod-chat-facade'
+import type { PodBotNotice, PodChatFacade } from '../core/pod-chat-facade'
 import type { PodThread, PodThreadDeletion } from '../core/pod-chat-model'
 import { PodChatShell } from './PodChatShell'
 import { podThreadDeletion } from '../adapters/rpc-pod-chat-sessions'
@@ -301,6 +301,56 @@ describe('tidying chats from a long press', () => {
     expect(texts()).toContain('デスクトップのタブを閉じられませんでした')
     expect(selectedQuick()).toBe('pod-quick-triage:followup')
     expect(pressable('pod-thread-actions-close-tab')?.props.disabled).toBe(false)
+  })
+
+  it('updates worker safety copy in the same tidy sheet as the thread starts and settles', async () => {
+    const mock = createMockPodChat()
+    let listener: ((notice: PodBotNotice) => void) | undefined
+    let running = false
+    const facade: PodChatFacade = {
+      ...mock,
+      subscribeBotChanges: (onNotice) => {
+        listener = onNotice
+        return () => {
+          listener = undefined
+        }
+      },
+      async listThreads(botId, signal) {
+        const threads = await mock.listThreads(botId, signal)
+        return threads.map((thread) =>
+          thread.itemsChatId === 'triage:followup' && running
+            ? {
+                ...thread,
+                running: [{ key: 'side', title: '新規仕分け', state: 'running', startedAt: 1 }],
+                runningTotal: 1
+              }
+            : thread
+        )
+      }
+    }
+    await render(facade, 'triage')
+    await press('pod-quick-triage:followup', 'long')
+    expect(shown('pod-thread-actions-workers')).toBe(false)
+    expect(texts()).toContain('接続先のデスクトップからも削除します')
+    vi.useFakeTimers()
+    try {
+      for (const change of [true, false]) {
+        running = change
+        await act(async () => {
+          listener?.({ kind: 'changed', botIds: ['triage'] })
+          await vi.advanceTimersByTimeAsync(1_000)
+        })
+        expect(shown('pod-sheet-thread-actions')).toBe(true)
+        expect(shown('pod-thread-actions-workers')).toBe(change)
+        expect(texts()).toContain(
+          change
+            ? 'ワーカーが終わるまでは削除できない場合があります'
+            : '接続先のデスクトップからも削除します'
+        )
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('updates deletion while the same sheet stays open across status arrival and disconnect', async () => {

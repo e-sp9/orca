@@ -15,6 +15,7 @@ import { readHostMethodReply } from '../../host-screen/sidebar-feed/host-sidebar
 import { isLogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { podBotWithThreads } from '../core/pod-bot-activity'
+import type { PodBotListReadOptions } from '../core/pod-chat-facade'
 import type {
   PodBot,
   PodMessage,
@@ -201,7 +202,7 @@ export function createRpcPodChatLists(
   delaysMs?: readonly number[],
   seenPreviews?: ReadonlyMap<string, SeenPodPreview>
 ): {
-  listBots: (signal?: AbortSignal) => Promise<PodBot[]>
+  listBots: (signal?: AbortSignal, options?: PodBotListReadOptions) => Promise<PodBot[]>
   listThreads: (botId: string, signal?: AbortSignal) => Promise<PodThread[]>
   readBotAvatar: (botId: string, signal?: AbortSignal) => Promise<string | null | undefined>
 } {
@@ -213,7 +214,7 @@ export function createRpcPodChatLists(
       return []
     }
     const answer = readHostMethodReply(
-      await retryRead(() => botChatTreeRead.request(client, { botId }), signal),
+      await retryRead(() => botChatTreeRead.request(client, { botId }, { signal }), signal),
       botChatTreeRead.interpret
     )
     if (answer.kind !== 'answered') {
@@ -224,12 +225,16 @@ export function createRpcPodChatLists(
     )
   }
 
-  const listBots = async (signal?: AbortSignal): Promise<PodBot[]> => {
-    const reply = await retryRead(() => botsListRead.request(client), signal).catch(
-      (error: unknown) => {
-        throw listFailure(error)
-      }
-    )
+  const listBots = async (
+    signal?: AbortSignal,
+    options?: PodBotListReadOptions
+  ): Promise<PodBot[]> => {
+    const reply = await retryRead(
+      () => botsListRead.request(client, undefined, { signal }),
+      signal
+    ).catch((error: unknown) => {
+      throw listFailure(error)
+    })
     if (signal?.aborted) {
       return []
     }
@@ -242,13 +247,20 @@ export function createRpcPodChatLists(
     }
     const bots = answer.value.bots.map((bot) => podBotFromListing(bot, answer.value.needsYou))
     // Every tree supplies activity; only the first rows use its Home Chat for a preview.
-    for (let start = 0; start < bots.length && !signal?.aborted; start += TREE_READ_BATCH) {
+    for (let start = 0; start < bots.length; start += TREE_READ_BATCH) {
+      if (signal?.aborted || options?.canRead?.() === false) {
+        break
+      }
       await Promise.all(
         bots.slice(start, start + TREE_READ_BATCH).map(async (bot, offset) => {
+          if (bot.id === options?.skipTreeBotId) {
+            return
+          }
           const threads = await listThreads(bot.id, signal).catch(() => null)
           if (!threads || signal?.aborted) {
             return
           }
+          options?.onTree?.(bot.id, threads)
           bots[start + offset] = podBotWithThreads(
             bot,
             threads,

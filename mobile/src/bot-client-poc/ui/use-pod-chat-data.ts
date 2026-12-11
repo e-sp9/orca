@@ -139,7 +139,12 @@ export function usePodItemAsks(
   }>()
   const readItems = useCallback(
     function read(force: boolean) {
-      if (!target.active || !botId || !itemsChatId || (!force && deferPodReload(target))) {
+      if (
+        !target.active ||
+        !botId ||
+        !itemsChatId ||
+        (!force && deferPodReload(target, () => read(false)))
+      ) {
         return
       }
       const { mine, signal } = beginPodRead(target)
@@ -154,9 +159,7 @@ export function usePodItemAsks(
         })
         .catch(() => {})
         .then(() => {
-          if (finishPodRead(target, mine)) {
-            read(false)
-          }
+          finishPodRead(target, mine)
         })
     },
     [facade, botId, itemsChatId, target]

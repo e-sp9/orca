@@ -171,6 +171,37 @@ describe("a chat's workers from the chat tree", () => {
   })
 })
 
+it('publishes only successful chat trees and leaves the selected tree to its own reader', async () => {
+  const { client, calls } = fakeClient({
+    'bots.list': () => ({
+      bots: [bot('selected'), bot('failed'), bot('empty')],
+      botsEnabled: true,
+      hideBotCreatedWorkspaces: false,
+      needsYou: { failed: 2 }
+    }),
+    'bots.chatTree': (params) => {
+      if (params && typeof params === 'object' && 'botId' in params && params.botId === 'failed') {
+        throw new Error('Tree read failed')
+      }
+      return { chats: [], workspaceChats: {} }
+    }
+  })
+  const pod = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+  const readIds: string[] = []
+  const [selected, failed, empty] = await pod.listBots(undefined, {
+    skipTreeBotId: 'selected',
+    onTree: (botId) => readIds.push(botId)
+  })
+  expect(
+    calls.filter((call) => call.method === 'bots.chatTree').map((call) => call.params)
+  ).toEqual([{ botId: 'failed' }, { botId: 'empty' }])
+  expect(readIds).toEqual(['empty'])
+  expect(selected?.chatIds).toBeUndefined()
+  expect(failed).toMatchObject({ needsYou: 2, working: null })
+  expect(failed?.chatIds).toBeUndefined()
+  expect(empty).toMatchObject({ chatIds: { open: [], past: [] }, runningWorkerCount: 0 })
+})
+
 describe("the host's notices about its bots", () => {
   it('names the bots whose work changed, and passes the stream coming and going', async () => {
     const { client, calls, streams } = fakeClient({})

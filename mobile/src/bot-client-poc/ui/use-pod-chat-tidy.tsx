@@ -13,7 +13,6 @@ import {
   type PodThreadShelf
 } from '../core/pod-thread-shelves'
 import { podThreadNeeds, type PodThreadCounts } from '../core/pod-thread-switch'
-import { podBotWorkersOf } from '../core/pod-workers'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodThreadActionSheet, type PodThreadActionTarget } from './PodThreadActionSheet'
 import type { PodShowToast } from './PodToast'
@@ -27,7 +26,7 @@ export type PodChatTidy = ReturnType<typeof usePodChatTidy>
 export function usePodChatTidy(input: {
   facade: PodChatFacade
   hostId: string
-  botList: Pick<PodBotsRead, 'bots' | 'reload' | 'forgetThread'>
+  botList: Pick<PodBotsRead, 'bots' | 'reload' | 'forgetThread' | 'threadsByBot' | 'readThreads'>
   selectedBotId: string | null
   threads: ReturnType<typeof usePodChatThreads>
   /** The open bot's Needs you per chat: a chat waiting on the person is open. */
@@ -40,8 +39,10 @@ export function usePodChatTidy(input: {
   const { bots } = botList
   const { history } = threads
   const marks = usePodChatMarks({ demo: facade.source === 'mock', hostId: input.hostId })
-  const [shown, setShown] = useState<{
-    target: PodThreadActionTarget
+  const [picked, setPicked] = useState<{
+    botId: string
+    itemsChatId: string
+    fallback: PodThread
     origin: PodFocusTarget
   } | null>(null)
   const marksOf = (botId: string | null) =>
@@ -54,24 +55,16 @@ export function usePodChatTidy(input: {
   const shelves = podThreadShelves(history.threads, counts, marksOf(selectedBotId))
   const threadsRead = history.loaded && !history.failed
   const openCount = shelves.open.length
-  // The open bot's chats are read more often than the list's (each notice about it, the fallback):
-  // its line on the list takes their replies and workers as soon as they are read.
-  const selectedThreads = history.threads
   const countedBots = useMemo(
     () =>
       bots.map((each): PodBot => {
         if (each.id === selectedBotId && threadsRead) {
-          return {
-            ...each,
-            chatCount: openCount,
-            working: selectedThreads.some((thread) => thread.live === 'replying'),
-            ...podBotWorkersOf(selectedThreads)
-          }
+          return { ...each, chatCount: openCount }
         }
         const botMarks = podBotThreadMarks(marks.hidden, marks.kept, each.id)
         return each.chatIds ? { ...each, chatCount: podBotOpenCount(each.chatIds, botMarks) } : each
       }),
-    [bots, selectedBotId, threadsRead, openCount, selectedThreads, marks.hidden, marks.kept]
+    [bots, selectedBotId, threadsRead, openCount, marks.hidden, marks.kept]
   )
   const deleteAvailability = facade.deleteThread
     ? (input.deleteAvailability ?? facade.threadDeletion?.() ?? 'available')
@@ -84,15 +77,37 @@ export function usePodChatTidy(input: {
     forgetThread: botList.forgetThread,
     reloadBots: botList.reload,
     showToast: input.showToast,
-    onDone: () => setShown(null)
+    onDone: () => setPicked(null)
   })
   const needsOf = (botId: string, thread: PodThread) =>
     podThreadNeeds(thread, botId === selectedBotId ? counts : null)
+
+  const shown = (() => {
+    if (!picked || threads.changesOf(picked.botId).gone.has(picked.itemsChatId)) {
+      return null
+    }
+    const { botId, itemsChatId, fallback, origin } = picked
+    const latest = botList.threadsByBot.get(botId)?.threads
+    const thread =
+      (botId === selectedBotId ? history.threads : latest)?.find(
+        (each) => each.itemsChatId === itemsChatId
+      ) ?? fallback
+    const botMarks = marksOf(botId)
+    const kept = botMarks.kept.has(itemsChatId) || botMarks.kept.has(thread.chatId)
+    const target: PodThreadActionTarget = {
+      botId,
+      thread,
+      shelf: podThreadShelf(thread, botId === selectedBotId ? counts : null, botMarks),
+      closable: !thread.home && !podThreadIsTerminalRun(thread) && (thread.tab === true || kept)
+    }
+    return { target, origin }
+  })()
 
   return {
     marks,
     marksOf,
     changesOf: threads.changesOf,
+    readThreads: botList.readThreads,
     shelves,
     threadsRead,
     countedBots,
@@ -104,21 +119,11 @@ export function usePodChatTidy(input: {
     deleteAvailability,
     shown,
     needsOf,
-    close: () => setShown(null),
+    close: () => setPicked(null),
     /** Opens a chat's tidy-up sheet (Home's note, for Home). */
-    open: (botId: string, picked: PodThread, origin: PodFocusTarget) => {
+    open: (botId: string, thread: PodThread, origin: PodFocusTarget) => {
       input.closeMenu()
-      const botMarks = marksOf(botId)
-      const kept = botMarks.kept.has(picked.itemsChatId) || botMarks.kept.has(picked.chatId)
-      setShown({
-        target: {
-          botId,
-          thread: picked,
-          shelf: podThreadShelf(picked, botId === selectedBotId ? counts : null, botMarks),
-          closable: !picked.home && !podThreadIsTerminalRun(picked) && (picked.tab === true || kept)
-        },
-        origin
-      })
+      setPicked({ botId, itemsChatId: thread.itemsChatId, fallback: thread, origin })
     },
     /** A chat opened from the history or the hidden ones becomes an open tab on this phone. */
     markPicked: (botId: string, picked: PodThread, shelf: PodThreadShelf) => {
@@ -152,7 +157,7 @@ export function PodChatTidySheet(props: {
   const { botId, thread } = shown.target
   return (
     <PodThreadActionSheet
-      key={thread.chatId}
+      key={JSON.stringify([botId, thread.itemsChatId])}
       bot={bot}
       target={shown.target}
       needs={tidy.needsOf(botId, thread)}

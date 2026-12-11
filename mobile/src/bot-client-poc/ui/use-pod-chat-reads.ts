@@ -20,9 +20,9 @@ export function usePodChatReads({
   chatId: string | null
   itemsChatId: string | null
   bot: PodBot | null
-  botList: Pick<PodBotsRead, 'bots' | 'reload' | 'refreshBots'>
+  botList: Pick<PodBotsRead, 'bots' | 'reloadLive' | 'refreshBots'>
   /** The open bot's chats. */
-  reloadThreads: () => void
+  reloadThreads: (canRead: () => boolean) => void
   connected: boolean
 }) {
   const { bots } = botList
@@ -32,10 +32,9 @@ export function usePodChatReads({
     facade,
     connected,
     selectedBotId,
-    bots,
-    readAll: () => {
-      botList.reload()
-      reloadThreads()
+    readAll: (canRead) => {
+      botList.reloadLive(selectedBotId, canRead)
+      reloadThreads(canRead)
     },
     readBots: botList.refreshBots,
     readSelected: reloadThreads

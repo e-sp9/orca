@@ -157,10 +157,6 @@ describe('workers across the demo', () => {
     await act(async () => {
       tree = create(shell('triage', 'list'))
     })
-    const triage = tree?.root.findAllByProps({ testID: 'pod-bot-workers-triage' })[0]
-    expect(triage?.props.children).toBe(
-      'ワーカー実行中: 受信箱の仕分けルールを更新して、未分類のメールを振り分け直す'
-    )
     expect(pressable('pod-bot-row-triage')?.props.accessibilityLabel).toContain(
       'ワーカー 1 件実行中'
     )

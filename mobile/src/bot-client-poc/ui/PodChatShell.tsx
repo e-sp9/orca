@@ -78,7 +78,7 @@ export function PodChatShell(
 
   const bot = podSelectedBot(bots, requestedBotId, wide ? fallbackBot : null)
   const selectedBotId = bot?.id ?? null
-  const threadState = usePodChatThreads(facade, bot)
+  const threadState = usePodChatThreads(facade, bot, botList.readThreads)
   const { thread, chatId, itemsChatId, resetChoice, pickChoice, addCreated } = threadState
   const { reload: reloadThreads } = threadState.history
   const showSidebar = podShowsBotList(sidebarOpen, bot)
@@ -113,7 +113,7 @@ export function PodChatShell(
     itemsChatId,
     bot,
     botList,
-    reloadThreads,
+    reloadThreads: threadState.reloadLive,
     connected: host.state === 'connected'
   })
   const actions = usePodChatActions({

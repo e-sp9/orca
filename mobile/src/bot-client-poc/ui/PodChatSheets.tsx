@@ -62,6 +62,7 @@ export function PodChatSheets(props: {
   creatingThread: boolean
   onClose: () => void
   sharedThreads?: PodThreadHistoryData
+  readThreads?: PodChatFacade['listThreads']
   /** This phone's hidden and kept chats of the sheet's bot. */
   marks: PodThreadMarks
   changes: PodThreadChanges
