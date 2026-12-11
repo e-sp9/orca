@@ -12,6 +12,7 @@ import {
   podShowsBotList,
   podNeedsYouTotal,
   podPinnedBots,
+  podPlacePin,
   podRelativeTime,
   podWorkingTotal,
   setPodPin,
@@ -265,5 +266,39 @@ describe('podRelativeTime', () => {
     expect(podRelativeTime(new Date(2026, 11, 5, 23, 0).getTime(), now)).toBe('昨日')
     expect(podRelativeTime(new Date(2026, 11, 2, 12, 0).getTime(), now)).toBe('12/2')
     expect(podRelativeTime(null, now)).toBe('')
+  })
+})
+
+describe('podPlacePin', () => {
+  const pins = ['a', 'b', 'c', 'd']
+
+  it('moves a pin to its new place among the pins', () => {
+    expect(podPlacePin(pins, 'a', 2)).toEqual(['b', 'c', 'a', 'd'])
+    expect(podPlacePin(pins, 'd', 0)).toEqual(['d', 'a', 'b', 'c'])
+    expect(podPlacePin(pins, 'b', 99)).toEqual(['a', 'c', 'd', 'b'])
+    expect(podPlacePin(pins, 'c', 2)).toEqual(pins)
+  })
+
+  it('pins a new bot straight into its place', () => {
+    expect(podPlacePin(pins, 'x', 1)).toEqual(['a', 'x', 'b', 'c', 'd'])
+    expect(podPlacePin([], 'x', 0)).toEqual(['x'])
+    expect(podPlacePin(pins, 'x', 4)).toEqual([...pins, 'x'])
+  })
+
+  it('places among the pins on screen, keeping the others where they are', () => {
+    // A group is picked: only b and d are on the stage.
+    const shown = new Set(['b', 'd', 'x'])
+    expect(podPlacePin(pins, 'd', 0, shown)).toEqual(['a', 'd', 'b', 'c'])
+    expect(podPlacePin(pins, 'x', 1, shown)).toEqual(['a', 'b', 'c', 'x', 'd'])
+    expect(podPlacePin(pins, 'x', 2, shown)).toEqual(['a', 'b', 'c', 'd', 'x'])
+    expect(podPlacePin(['a'], 'x', 0, new Set(['x']))).toEqual(['a', 'x'])
+  })
+
+  it('refuses a pin past the cap, unless pins of bots the host no longer lists make room', () => {
+    const full = Array.from({ length: POD_PINNED_MAX }, (_, index) => `p${index}`)
+    expect(podPlacePin(full, 'x', 0)).toEqual(full)
+    const known = new Set([...full.slice(1), 'x'])
+    expect(podPlacePin(full, 'x', 0, undefined, known)).toEqual(['x', ...full.slice(1)])
+    expect(podPlacePin(pins, 'gone', 0, undefined, new Set(pins))).toEqual(pins)
   })
 })

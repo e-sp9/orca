@@ -23,6 +23,7 @@ import {
   type PodAvatarPatch
 } from '../core/pod-shapes'
 import type { PodPinnedStore } from '../core/pod-pinned-store'
+import type { PodTalkDrop } from '../core/pod-talk-dnd'
 import type { PodFocusTarget } from './PodOverlay'
 import type { PodBotsRead } from './use-pod-chat-data'
 import type { PodOrganizeSheet } from './pod-organize-sheet'
@@ -84,7 +85,7 @@ export function usePodOrganize(input: {
   )
   const [groupId, setGroupId] = useState<string | null>(options.initialGroupId ?? null)
 
-  const { pinnedIds, ready: pinsReady, toggle, move } = pins
+  const { pinnedIds, ready: pinsReady, toggle, move, place } = pins
   const pinned = useMemo(() => podPinnedBots(bots, pinnedIds), [bots, pinnedIds])
   const scopedPins = groups.groups.some((group) => group.id === groupId)
     ? pinned.filter((bot) => groups.memberOf.get(bot.id) === groupId)
@@ -139,6 +140,48 @@ export function usePodOrganize(input: {
       delta,
       shown.map((bot) => bot.id)
     )
+  const groupLabel = (groupId: string | null, state: PodBotGroups = groups) =>
+    groupId === null ? null : (state.groups.find((group) => group.id === groupId)?.name ?? null)
+  /** What a drop on the talk list asked for: a pin placed, a pin taken off, a group joined. */
+  const dropBot = (drop: PodTalkDrop, shown: readonly PodBot[] = scopedPins) => {
+    if (drop.kind === 'assign') {
+      return assignGroup(drop.botId, drop.groupId)
+    }
+    const pinned = pinnedIds.includes(drop.botId)
+    if (!pinsReady || (drop.kind === 'unpin' && !pinned)) {
+      return false
+    }
+    if (drop.kind === 'place-pin') {
+      const ids = shown.map((bot) => bot.id)
+      const next = place(drop.botId, drop.index, ids, knownBots)
+      if (next === null && !pinned) {
+        showToast(`ピン留めは ${POD_PINNED_MAX} 件までです`)
+      } else if (next !== null && !pinned) {
+        showToast('ピン留めしました')
+      }
+      return next !== null
+    }
+    if (toggle(drop.botId, knownBots, true) === null) {
+      return false
+    }
+    if (drop.groupId === undefined) {
+      showToast('ピン留めを外しました')
+      return true
+    }
+    const updated = changeGroups({ kind: 'assign', botId: drop.botId, groupId: drop.groupId }, true)
+    const name = updated ? groupLabel(drop.groupId, updated) : null
+    showToast(
+      name
+        ? `ピン留めを外して「${name}」に入れました`
+        : drop.groupId === null && updated
+          ? 'ピン留めを外してグループから外しました'
+          : 'ピン留めを外しました'
+    )
+    return true
+  }
+  /** Puts a group at `index` in the order (a drag in the groups sheet or along the pills). */
+  const placeGroup = (groupId: string, index: number) =>
+    changeGroups({ kind: 'place', groupId, index }, true) !== null
   const setAvatar = (botId: string, choice: PodAvatarPatch | null) => {
     avatars.setAvatar(botId, choice)
     if (choice === null) {
@@ -193,6 +236,8 @@ export function usePodOrganize(input: {
     setGroupId,
     togglePin,
     movePin,
+    dropBot,
+    placeGroup,
     setAvatar,
     assignGroup,
     createGroup,
@@ -215,6 +260,8 @@ export function podOrganizeListProps(
     onTogglePin: organize.togglePin,
     onBotMenu: (botId: string, origin: PodFocusTarget) =>
       open({ kind: 'bot-actions', botId }, origin),
+    onDropBot: organize.dropBot,
+    onPlaceGroup: organize.placeGroup,
     onGroup: organize.setGroupId,
     onToggleSection: (sectionId: string, collapsed: boolean) =>
       organize.changeGroup({ kind: 'collapse', sectionId, collapsed }),

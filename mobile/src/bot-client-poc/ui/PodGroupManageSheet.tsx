@@ -1,8 +1,10 @@
-// The person's groups in one sheet: each with how many bots are in it, moved up or down the order,
-// renamed in place, or deleted (its bots go back to no group, nothing else about them changes; a
-// second tap confirms). New groups are made at the bottom, by name or from a suggested one.
+// The person's groups in one sheet: each with how many bots are in it, moved up or down the order
+// (dragged by its grip, or a step at a time with its arrows), renamed in place, or deleted (its
+// bots go back to no group, nothing else about them changes; a second tap confirms). New groups
+// are made at the bottom, by name or from a suggested one. While a name is being edited, no row
+// can be dragged.
 import { useMemo, useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import {
   podGroupInputName,
   podGroupNameProblem,
@@ -17,7 +19,9 @@ import { CheckIcon, CloseIcon, PencilIcon } from './PodIcons'
 import { ArrowDownIcon, ArrowUpSmallIcon, TrashIcon } from './PodOrganizeIcons'
 import type { PodFocusTarget } from './PodOverlay'
 import { PodSheet } from './PodSheet'
+import { PodSortHandleRow } from './PodSortHandleRow'
 import { usePodTheme, type PodTheme } from './pod-theme'
+import { usePodSortable } from './use-pod-sortable'
 
 const BUTTON = 40
 
@@ -37,6 +41,13 @@ export function PodGroupManageSheet(props: {
     null
   )
   const { groups } = props.groups
+  const ids = useMemo(() => groups.map((group) => group.id), [groups])
+  const sortable = usePodSortable({
+    ids,
+    axis: 'y',
+    onPlace: (groupId, index) => props.onChange({ kind: 'place', groupId, index })
+  })
+  const sorting = sortable.drag
   const count = (group: PodBotGroup) =>
     props.bots.filter((bot) => props.groups.memberOf.get(bot.id) === group.id).length
   const problem = editing ? podGroupNameProblem(props.groups, editing.name, editing.id) : null
@@ -74,6 +85,11 @@ export function PodGroupManageSheet(props: {
       topInset={props.topInset}
       origin={props.origin}
       testID="pod-sheet-groups"
+      scroll={{
+        ...sortable.scroller.props,
+        // A mouse never scrolls the sheet by dragging; a finger on a grip is held by the grip.
+        scrollEnabled: Platform.OS === 'web' || !sortable.locked
+      }}
     >
       {groups.length === 0 ? (
         <Text style={styles.intro}>
@@ -148,7 +164,25 @@ export function PodGroupManageSheet(props: {
             )}
           </View>
         ) : (
-          <View key={group.id} style={styles.row} testID={`pod-group-row-${group.id}`}>
+          <PodSortHandleRow
+            key={group.id}
+            testID={`pod-group-row-${group.id}`}
+            handleTestID={`pod-group-grip-${group.id}`}
+            measureRef={sortable.itemRef(group.id)}
+            slide={
+              sorting
+                ? sorting.id === group.id
+                  ? sorting.move
+                  : sorting.slides.get(group.id)
+                : undefined
+            }
+            active={sorting?.id === group.id}
+            sensor={{
+              canDrag: editing === null && groups.length >= 2,
+              disabled: editing !== null || groups.length < 2 || sorting?.landing === true,
+              ...sortable.sensorFor(group.id)
+            }}
+          >
             <View style={styles.rowBody}>
               <Text numberOfLines={1} style={styles.rowName}>
                 {group.name}
@@ -181,7 +215,7 @@ export function PodGroupManageSheet(props: {
               ),
               () => setEditing({ id: group.id, name: group.name, deleting: false })
             )}
-          </View>
+          </PodSortHandleRow>
         )
       )}
       <Text style={styles.heading}>新しいグループ</Text>
@@ -194,15 +228,15 @@ function createStyles(theme: PodTheme) {
   return StyleSheet.create({
     intro: { fontSize: 13.5, lineHeight: 20, color: theme.ink2, paddingHorizontal: 10 },
     heading: { fontSize: 13, color: theme.ink3, paddingHorizontal: 10, paddingTop: 14 },
-    row: {
+    // The count wraps under a long name (a narrow screen, large text) instead of cutting it short.
+    rowBody: {
+      flex: 1,
+      minWidth: 0,
       flexDirection: 'row',
-      alignItems: 'center',
-      gap: 2,
-      minHeight: 54,
-      paddingLeft: 12,
-      paddingRight: 4
+      flexWrap: 'wrap',
+      alignItems: 'baseline',
+      columnGap: 8
     },
-    rowBody: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'baseline', gap: 8 },
     rowName: { flexShrink: 1, fontSize: 15.5, color: theme.ink },
     rowCount: { flexShrink: 0, fontSize: 12.5, color: theme.ink3, fontVariant: ['tabular-nums'] },
     button: {

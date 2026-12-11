@@ -1,16 +1,21 @@
 // The compact list under the pinned stage: one row per bot (avatar, name, the last line said, the
 // time, a dot when it waits on the person). Once the person has groups, the rows come in sections
 // under a quiet heading (the group's name, how many bots, a chevron) that folds on a tap; a folded
-// section keeps a small dot when a bot inside waits on the person or is working.
+// section keeps a small dot when a bot inside waits on the person or is working. A row can be
+// dragged up onto the stage or into another section (a folded one by its heading); the section it
+// would land in lights up.
 import { useMemo } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { podRelativeTime } from '../core/pod-bot-list'
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
 import type { PodListSection } from '../core/pod-group-view'
-import { PodBotGlyph } from './PodBotGlyph'
+import { PodDragItem } from './PodDragItem'
 import { ChevronDownIcon } from './PodIcons'
 import { ChevronRightIcon } from './PodMenuIcons'
+import type { PodView } from './PodOverlay'
+import { POD_ROW_RADIUS, PodBotRowFace, usePodTalkFaceStyles } from './PodTalkFaces'
 import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
+import type { PodDragSensorConfig } from './use-pod-drag-sensor'
+import type { PodTalkDragView } from './use-pod-talk-dnd'
 
 export function PodTalkListSections(props: {
   sections: readonly PodListSection[]
@@ -21,99 +26,148 @@ export function PodTalkListSections(props: {
   glyphOf: (bot: PodBot) => PodGlyph
   onSelectBot: (botId: string) => void
   onToggleSection: (sectionId: string, collapsed: boolean) => void
-  /** Long press, right click and the screen reader's actions (podBotPress). */
+  /** The screen reader's actions, the label and the right click (podBotPress). */
   pressOf: (bot: PodBot) => object
+  /** The row's press: a tap, the quick menu, a drag. */
+  sensorOf: (bot: PodBot, sectionId: string) => PodDragSensorConfig
+  drag: PodTalkDragView | null
+  sectionRef: (sectionId: string) => (node: PodView | null) => void
+  rowRef: (botId: string) => (node: PodView | null) => void
+  /** Where an unpinned bot's row will show: the list opens a gap there as the drop lands. */
+  incoming: { sectionId: string; beforeId: string | null } | null
 }) {
   const theme = usePodTheme()
+  const look = usePodTalkFaceStyles()
   const styles = useMemo(() => createStyles(theme), [theme])
+  const { drag } = props
+  const dropId = drag?.target?.zone === 'list' && drag.drop ? drag.target.sectionId : null
+  const draggedRow = drag?.item.kind === 'row' ? drag.item.botId : null
+  /** The gap an unpinned bot's row opens before `beforeId` (null: the section's end). */
+  const gapAt = (sectionId: string, beforeId: string | null) =>
+    drag && props.incoming?.sectionId === sectionId && props.incoming.beforeId === beforeId ? (
+      <Animated.View
+        key={`gap-${beforeId ?? 'end'}`}
+        testID="pod-unpin-gap"
+        style={{
+          height: drag.expand.interpolate({ inputRange: [0, 1], outputRange: [0, drag.rowHeight] })
+        }}
+      />
+    ) : null
   return (
     <>
-      {props.sections.map((section) => (
-        <View key={section.id}>
-          {section.name === null ? null : (
-            <Pressable
-              testID={`pod-section-${section.id}`}
-              accessibilityRole="button"
-              accessibilityState={{ expanded: !section.collapsed }}
-              accessibilityLabel={`${section.name}（${section.bots.length} 件）`}
-              onPress={() => props.onToggleSection(section.id, !section.collapsed)}
-              style={({ pressed }) => [styles.heading, pressed && styles.headingPressed]}
-            >
-              <Text numberOfLines={1} style={styles.headingName}>
-                {section.name}
-              </Text>
-              <Text style={styles.headingCount}>{section.bots.length}</Text>
-              <View style={styles.headingSpace} />
-              {section.collapsed && section.mark ? (
-                <View
-                  testID={`pod-section-mark-${section.id}`}
-                  style={[
-                    styles.needsDot,
-                    {
-                      backgroundColor: section.mark === 'needs-you' ? theme.accent : theme.online
+      {props.sections.map((section) => {
+        const lit = section.id === dropId
+        const row = (bot: PodBot) => {
+          const selected = bot.id === props.selectedBotId
+          const folding = bot.id === draggedRow && drag ? drag : null
+          return (
+            <Animated.View
+              key={bot.id}
+              style={
+                folding
+                  ? {
+                      height: folding.collapse.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [folding.size.height, 0]
+                      }),
+                      overflow: 'hidden'
                     }
-                  ]}
-                />
-              ) : null}
-              {section.collapsed ? (
-                <ChevronRightIcon color={theme.ink3} size={15} />
-              ) : (
-                <ChevronDownIcon color={theme.ink3} size={15} />
-              )}
-            </Pressable>
-          )}
-          {section.collapsed
-            ? null
-            : section.bots.map((bot) => {
-                const selected = bot.id === props.selectedBotId
-                return (
+                  : null
+              }
+            >
+              <PodDragItem
+                sensor={props.sensorOf(bot, section.id)}
+                measureRef={props.rowRef(bot.id)}
+                ghost={bot.id === draggedRow ? 'faded' : null}
+                radius={POD_ROW_RADIUS}
+              >
+                {(pressed) => (
                   <Pressable
-                    key={bot.id}
                     testID={`pod-bot-row-${bot.id}`}
                     accessibilityRole="button"
                     {...props.pressOf(bot)}
                     onPress={() => props.onSelectBot(bot.id)}
-                    style={({ pressed }) => [
-                      styles.row,
-                      (selected || pressed) && styles.rowSelected
-                    ]}
+                    style={[look.styles.row, (selected || pressed) && styles.rowSelected]}
                   >
-                    <PodBotGlyph
+                    <PodBotRowFace
+                      bot={bot}
                       glyph={props.glyphOf(bot)}
-                      size={props.wide ? 44 : 48}
-                      working={bot.working === true}
-                      ringColor={selected ? theme.surfaceHover : props.canvas}
+                      wide={props.wide}
+                      ringColor={selected || pressed ? theme.surfaceHover : props.canvas}
+                      now={props.now}
+                      look={look}
                     />
-                    <View style={styles.rowBody}>
-                      <View style={styles.rowLine}>
-                        <Text numberOfLines={1} style={styles.rowName}>
-                          {bot.name}
-                        </Text>
-                        <Text numberOfLines={1} style={styles.rowTime}>
-                          {podRelativeTime(bot.lastActiveAt, props.now)}
-                        </Text>
-                      </View>
-                      <View style={styles.rowLine}>
-                        <Text numberOfLines={1} style={styles.rowPreview}>
-                          {bot.preview ?? (bot.paused ? '一時停止中' : ' ')}
-                        </Text>
-                        {bot.chatCount && bot.chatCount > 1 ? (
-                          <Text style={styles.rowTime}>{bot.chatCount} チャット</Text>
-                        ) : null}
-                        {bot.needsYou > 0 ? <View style={styles.needsDot} /> : null}
-                      </View>
-                    </View>
                   </Pressable>
-                )
-              })}
-        </View>
-      ))}
+                )}
+              </PodDragItem>
+            </Animated.View>
+          )
+        }
+        return (
+          <View
+            key={section.id}
+            ref={props.sectionRef(section.id)}
+            testID={`pod-section-box-${section.id}`}
+            style={[styles.section, lit && styles.sectionLit]}
+          >
+            {section.name === null ? null : (
+              <Pressable
+                testID={`pod-section-${section.id}`}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: !section.collapsed }}
+                accessibilityLabel={`${section.name}（${section.bots.length} 件）`}
+                onPress={() => props.onToggleSection(section.id, !section.collapsed)}
+                style={({ pressed }) => [styles.heading, pressed && styles.headingPressed]}
+              >
+                <Text numberOfLines={1} style={[styles.headingName, lit && styles.headingLit]}>
+                  {section.name}
+                </Text>
+                <Text style={styles.headingCount}>{section.bots.length}</Text>
+                <View style={styles.headingSpace} />
+                {section.collapsed && section.mark ? (
+                  <View
+                    testID={`pod-section-mark-${section.id}`}
+                    style={[
+                      styles.needsDot,
+                      {
+                        backgroundColor: section.mark === 'needs-you' ? theme.accent : theme.online
+                      }
+                    ]}
+                  />
+                ) : null}
+                {section.collapsed ? (
+                  <ChevronRightIcon color={theme.ink3} size={15} />
+                ) : (
+                  <ChevronDownIcon color={theme.ink3} size={15} />
+                )}
+              </Pressable>
+            )}
+            {section.collapsed
+              ? null
+              : [
+                  ...section.bots.flatMap((bot) => [gapAt(section.id, bot.id), row(bot)]),
+                  gapAt(section.id, null)
+                ]}
+            {lit ? (
+              <View pointerEvents="none" style={styles.outline} testID="pod-section-drop" />
+            ) : null}
+          </View>
+        )
+      })}
     </>
   )
 }
 
 function createStyles(theme: PodTheme) {
   return StyleSheet.create({
+    section: { borderRadius: 20 },
+    sectionLit: { backgroundColor: theme.surfaceSoft },
+    outline: {
+      ...StyleSheet.absoluteFill,
+      borderRadius: 20,
+      borderWidth: 1.5,
+      borderColor: theme.ink3
+    },
     heading: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -126,6 +180,7 @@ function createStyles(theme: PodTheme) {
     },
     headingPressed: { backgroundColor: theme.surfaceHover },
     headingName: { flexShrink: 1, fontSize: 13, fontWeight: '600', color: theme.ink2 },
+    headingLit: { color: theme.ink },
     headingCount: { fontSize: 12.5, color: theme.ink3, fontVariant: ['tabular-nums'] },
     headingSpace: { flex: 1 },
     // What waits on you: one small quiet dot, never a number.
@@ -136,26 +191,6 @@ function createStyles(theme: PodTheme) {
       borderRadius: 4,
       backgroundColor: theme.accent
     },
-    row: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 14,
-      minHeight: 72,
-      marginHorizontal: 6,
-      paddingHorizontal: 12,
-      paddingVertical: 11,
-      borderRadius: 18
-    },
-    rowSelected: { backgroundColor: theme.surfaceHover },
-    rowBody: { flex: 1, minWidth: 0, gap: 3 },
-    rowLine: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: 10
-    },
-    rowName: { flex: 1, fontSize: 16, fontWeight: '500', color: theme.ink, letterSpacing: -0.1 },
-    rowTime: { flexShrink: 0, fontSize: 12, color: theme.ink3, fontVariant: ['tabular-nums'] },
-    rowPreview: { flex: 1, fontSize: 14, lineHeight: 20, color: theme.ink3 }
+    rowSelected: { backgroundColor: theme.surfaceHover }
   })
 }

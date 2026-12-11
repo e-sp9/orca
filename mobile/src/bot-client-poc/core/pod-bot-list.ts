@@ -135,6 +135,39 @@ export function movePodPin(
   return next
 }
 
+/**
+ * Puts a bot's pin at `index` among the pins on screen (`shown`; every pin when left out): a pinned
+ * bot moves there, an unpinned one is pinned there. It goes in before the shown pin now at `index`,
+ * or after the last shown pin past the end, so pins of bots off screen keep their places. A new pin
+ * past POD_PINNED_MAX is refused as setPodPin refuses it.
+ */
+export function podPlacePin(
+  pinnedIds: readonly string[],
+  botId: string,
+  index: number,
+  shown?: ReadonlySet<string>,
+  known?: ReadonlySet<string>
+): string[] {
+  let base = pinnedIds.filter((id) => id !== botId)
+  if (!pinnedIds.includes(botId)) {
+    const pinned = setPodPin(pinnedIds, botId, true, known)
+    if (!pinned.includes(botId)) {
+      return [...pinnedIds]
+    }
+    base = pinned.filter((id) => id !== botId)
+  }
+  const visible = base.filter((id) => !shown || shown.has(id))
+  const before = visible[Math.max(0, index)]
+  const last = visible[visible.length - 1]
+  const at =
+    before !== undefined
+      ? base.indexOf(before)
+      : last !== undefined
+        ? base.indexOf(last) + 1
+        : base.length
+  return [...base.slice(0, at), botId, ...base.slice(at)]
+}
+
 export function normalizePodQuery(value: string): string {
   return value.normalize('NFKC').trim().toLowerCase()
 }

@@ -99,6 +99,24 @@ describe('applyPodGroupOp', () => {
     expect(applyPodGroupOp(two, { kind: 'move', groupId: 'gone', delta: 1 })).toBe(two)
   })
 
+  it('puts a dragged group at its new place, the ones between sliding over', () => {
+    const four = run(
+      [
+        { kind: 'create', id: 'money', name: 'お金・経理' },
+        { kind: 'create', id: 'notes', name: '発信・メモ' }
+      ],
+      two
+    )
+    const place = (groupId: string, index: number) =>
+      names(applyPodGroupOp(four, { kind: 'place', groupId, index }))
+    expect(place('work', 2)).toEqual(['個人開発', 'お金・経理', '仕事', '発信・メモ'])
+    expect(place('notes', 0)).toEqual(['発信・メモ', '仕事', '個人開発', 'お金・経理'])
+    expect(place('dev', 99)).toEqual(['仕事', 'お金・経理', '発信・メモ', '個人開発'])
+    expect(applyPodGroupOp(four, { kind: 'place', groupId: 'dev', index: 1 })).toBe(four)
+    expect(applyPodGroupOp(four, { kind: 'place', groupId: 'gone', index: 0 })).toBe(four)
+    expect(applyPodGroupOp(four, { kind: 'place', groupId: 'dev', index: Number.NaN })).toBe(four)
+  })
+
   it('keeps a bot in one group at most', () => {
     const state = run(
       [

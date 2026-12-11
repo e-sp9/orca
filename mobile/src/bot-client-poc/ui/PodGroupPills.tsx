@@ -1,6 +1,8 @@
 // The group pills under the list's top buttons, once the person has made a group: "すべて", one
 // pill per group (a small dot when a bot inside waits on the person, or is working), and a quiet
-// chip at the end that opens the groups for editing. One row that scrolls sideways.
+// chip at the end that opens the groups for editing. One row that scrolls sideways. With two
+// groups or more a pill can be dragged along the row to change the order; a bot dragged over a
+// pill lights it up, and letting go there puts the bot in that group.
 import { useMemo, type Ref } from 'react'
 import {
   type GestureResponderEvent,
@@ -11,9 +13,13 @@ import {
   View
 } from 'react-native'
 import type { PodGroupPill } from '../core/pod-group-view'
+import { PodDragItem } from './PodDragItem'
 import type { PodView } from './PodOverlay'
 import { PencilIcon } from './PodIcons'
 import { usePodTheme, type PodTheme } from './pod-theme'
+import type { PodScroller } from './pod-scroller'
+import { usePodSortable } from './use-pod-sortable'
+import type { PodTalkDragView } from './use-pod-talk-dnd'
 
 const PILL = 36
 
@@ -22,70 +28,138 @@ export function PodGroupPills(props: {
   /** The pill picked, or null for "すべて". */
   groupId: string | null
   activeRef: Ref<PodView>
+  /** A bot being dragged on the talk list: the pill it would land on lights up. */
+  drag: PodTalkDragView | null
+  /** The row of pills, and each group's pill, for that drag to measure. */
+  rowRef: Ref<PodView>
+  pillRef: (groupId: string) => (node: PodView | null) => void
+  onPlace: (groupId: string, index: number) => void
+  /** The row's scroll view, shared with the talk list's drag (which scrolls it near its ends). */
+  strip: PodScroller
   onGroup: (groupId: string | null) => void
   onManage: (event: GestureResponderEvent) => void
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
-  const all = { id: null, name: 'すべて', mark: null, count: null }
+  const ids = useMemo(() => props.pills.map((pill) => pill.id), [props.pills])
+  const sortable = usePodSortable({ ids, axis: 'x', onPlace: props.onPlace, scroller: props.strip })
+  const sorting = sortable.drag
+  const target = props.drag?.target
+  const dropId = target?.zone === 'pill' && props.drag?.drop ? target.groupId : null
+  const label = (pill: { name: string; count: number | null; mark: PodGroupPill['mark'] }) => {
+    const state =
+      pill.mark === 'needs-you' ? '、要確認あり' : pill.mark === 'working' ? '、実行中あり' : ''
+    return pill.count === null ? pill.name : `${pill.name}（${pill.count} 件${state}）`
+  }
+  const face = (pill: { name: string; mark: PodGroupPill['mark'] }, active: boolean) => (
+    <>
+      {pill.mark ? (
+        <View
+          style={[
+            styles.dot,
+            { backgroundColor: pill.mark === 'needs-you' ? theme.accent : theme.online }
+          ]}
+        />
+      ) : null}
+      <Text numberOfLines={1} style={[styles.text, active && styles.textActive]}>
+        {pill.name}
+      </Text>
+    </>
+  )
+  const allActive = props.groupId === null
   return (
-    <ScrollView
-      horizontal
-      testID="pod-group-pills"
-      style={styles.scroll}
-      contentContainerStyle={styles.row}
-      showsHorizontalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-    >
-      {[all, ...props.pills].map((pill) => {
-        const active = pill.id === props.groupId
-        const state =
-          pill.mark === 'needs-you' ? '、要確認あり' : pill.mark === 'working' ? '、実行中あり' : ''
-        return (
-          <Pressable
-            ref={active ? props.activeRef : undefined}
-            key={pill.id ?? 'all'}
-            testID={`pod-group-pill-${pill.id ?? 'all'}`}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active }}
-            accessibilityLabel={
-              pill.count === null ? pill.name : `${pill.name}（${pill.count} 件${state}）`
-            }
-            hitSlop={6}
-            onPress={() => props.onGroup(pill.id)}
-            style={[styles.pill, active && styles.pillActive]}
-          >
-            {pill.mark ? (
-              <View
-                style={[
-                  styles.dot,
-                  { backgroundColor: pill.mark === 'needs-you' ? theme.accent : theme.online }
-                ]}
-              />
-            ) : null}
-            <Text numberOfLines={1} style={[styles.text, active && styles.textActive]}>
-              {pill.name}
-            </Text>
-          </Pressable>
-        )
-      })}
-      <Pressable
-        testID="pod-group-manage"
-        accessibilityRole="button"
-        accessibilityLabel="グループを編集"
-        hitSlop={6}
-        onPress={props.onManage}
-        style={[styles.pill, styles.manage]}
+    <View ref={props.rowRef} style={styles.strip}>
+      <ScrollView
+        {...props.strip.props}
+        horizontal
+        testID="pod-group-pills"
+        style={styles.scroll}
+        contentContainerStyle={styles.row}
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        scrollEnabled={!sortable.locked}
       >
-        <PencilIcon color={theme.ink2} size={13} />
-        <Text style={styles.manageText}>編集</Text>
-      </Pressable>
-    </ScrollView>
+        <Pressable
+          ref={allActive ? props.activeRef : undefined}
+          testID="pod-group-pill-all"
+          accessibilityRole="button"
+          accessibilityState={{ selected: allActive }}
+          accessibilityLabel="すべて"
+          hitSlop={6}
+          onPress={() => props.onGroup(null)}
+          style={[styles.pill, allActive && styles.pillActive]}
+        >
+          {face({ name: 'すべて', mark: null }, allActive)}
+        </Pressable>
+        {props.pills.map((pill) => {
+          const active = pill.id === props.groupId
+          const lit = pill.id === dropId
+          return (
+            <PodDragItem
+              key={pill.id}
+              inPlace
+              active={sorting?.id === pill.id}
+              radius={PILL / 2}
+              measureRef={sortable.itemRef(pill.id)}
+              slide={
+                sorting
+                  ? sorting.id === pill.id
+                    ? sorting.move
+                    : sorting.slides.get(pill.id)
+                  : undefined
+              }
+              sensor={{
+                canDrag: props.pills.length >= 2,
+                disabled: sorting?.landing === true || props.drag !== null,
+                onTap: () => props.onGroup(pill.id),
+                // A held pill let go without a drag picks it, as a tap does.
+                onMenu: () => props.onGroup(pill.id),
+                ...sortable.sensorFor(pill.id)
+              }}
+            >
+              {(pressed) => (
+                <View ref={props.pillRef(pill.id)} collapsable={false}>
+                  <Pressable
+                    ref={active ? props.activeRef : undefined}
+                    testID={`pod-group-pill-${pill.id}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={label(pill)}
+                    hitSlop={6}
+                    onPress={() => props.onGroup(pill.id)}
+                    style={[
+                      styles.pill,
+                      active && styles.pillActive,
+                      pressed && !active && styles.pillPressed,
+                      lit && styles.pillLit
+                    ]}
+                  >
+                    {face(pill, active)}
+                  </Pressable>
+                </View>
+              )}
+            </PodDragItem>
+          )
+        })}
+        <Pressable
+          testID="pod-group-manage"
+          accessibilityRole="button"
+          accessibilityLabel="グループを編集"
+          hitSlop={6}
+          onPress={props.onManage}
+          style={[styles.pill, styles.manage]}
+        >
+          <PencilIcon color={theme.ink2} size={13} />
+          <Text style={styles.manageText}>編集</Text>
+        </Pressable>
+      </ScrollView>
+    </View>
   )
 }
 
 function createStyles(theme: PodTheme) {
   return StyleSheet.create({
+    strip: { flexShrink: 0 },
     scroll: { flexGrow: 0, flexShrink: 0 },
     row: {
       flexDirection: 'row',
@@ -107,6 +181,9 @@ function createStyles(theme: PodTheme) {
       backgroundColor: theme.surfaceHover
     },
     pillActive: { backgroundColor: theme.pillButton },
+    pillPressed: { backgroundColor: theme.borderStrong },
+    // A bot held over this pill: a ring the width of the pill's own edge, so nothing moves.
+    pillLit: { outlineWidth: 2, outlineStyle: 'solid', outlineColor: theme.ink, outlineOffset: 2 },
     text: { flexShrink: 1, fontSize: 14, fontWeight: '500', color: theme.ink },
     textActive: { color: theme.pillButtonText },
     dot: { width: 7, height: 7, borderRadius: 3.5, flexShrink: 0 },

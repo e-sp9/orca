@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { movePodPin, setPodPin } from '../core/pod-bot-list'
+import { movePodPin, podPlacePin, setPodPin } from '../core/pod-bot-list'
 import {
   createPodPinnedStore,
   parsePodPinned,
@@ -27,6 +27,13 @@ const EMPTY_PINS: readonly string[] = []
 type PinOp =
   | { kind: 'pin'; botId: string; pinned: boolean; known?: ReadonlySet<string> }
   | { kind: 'move'; botId: string; delta: -1 | 1; shown: readonly string[] }
+  | {
+      kind: 'place'
+      botId: string
+      index: number
+      shown: readonly string[]
+      known?: ReadonlySet<string>
+    }
 
 function applyPinOp(ids: readonly string[], op: PinOp): readonly string[] {
   switch (op.kind) {
@@ -38,6 +45,10 @@ function applyPinOp(ids: readonly string[], op: PinOp): readonly string[] {
     case 'move': {
       const next = movePodPin(ids, op.botId, op.delta, new Set(op.shown))
       return next.every((id, index) => id === ids[index]) ? ids : next
+    }
+    case 'place': {
+      const next = podPlacePin(ids, op.botId, op.index, new Set([...op.shown, op.botId]), op.known)
+      return next.length === ids.length && next.every((id, index) => id === ids[index]) ? ids : next
     }
   }
 }
@@ -55,6 +66,16 @@ export function usePodPinned(
   ) => readonly string[] | null
   /** Moves a pin one place earlier (-1) or later (1) among the pins on screen (`shown`). */
   move: (botId: string, delta: -1 | 1, shown: readonly string[]) => void
+  /**
+   * Puts a bot's pin at `index` among the pins on screen (a drag), pinning it if it wasn't; the
+   * pins after the change, or null when nothing changed (a full stage, or before the read).
+   */
+  place: (
+    botId: string,
+    index: number,
+    shown: readonly string[],
+    known?: ReadonlySet<string>
+  ) => readonly string[] | null
 } {
   const { value, ready, change } = usePodStored<readonly string[], PinOp>(
     store,
@@ -71,5 +92,13 @@ export function usePodPinned(
       change({ kind: 'move', botId, delta, shown }),
     [change]
   )
-  return useMemo(() => ({ pinnedIds: value, ready, toggle, move }), [value, ready, toggle, move])
+  const place = useCallback(
+    (botId: string, index: number, shown: readonly string[], known?: ReadonlySet<string>) =>
+      change({ kind: 'place', botId, index, shown, known }, true),
+    [change]
+  )
+  return useMemo(
+    () => ({ pinnedIds: value, ready, toggle, move, place }),
+    [value, ready, toggle, move, place]
+  )
 }

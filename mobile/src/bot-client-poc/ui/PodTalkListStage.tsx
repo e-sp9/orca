@@ -1,25 +1,32 @@
 // The pinned stage at the top of the talk list: the bots the person pinned, large, and no others.
 // One stands alone in the middle, two share a row, three fill it, and from four on they wrap three
 // to a row. Each wears its star; a green dot says it is working and a small orange one that it
-// waits on the person.
-import { useMemo } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+// waits on the person. A pin can be dragged: the others slide aside on the grid to make room, a
+// row from the list opens a seat where it would land, and a full stage says so instead.
+import type { Ref } from 'react'
+import { Animated, Pressable, StyleSheet, View } from 'react-native'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
-import { PodBotGlyph } from './PodBotGlyph'
-import { usePodTheme, type PodTheme } from './pod-theme'
+import {
+  POD_STAGE_PAD_BOTTOM,
+  POD_STAGE_PAD_TOP,
+  POD_STAGE_PAD_X,
+  POD_STAGE_ROW_GAP,
+  podStageColumn,
+  podStageGlyphSize
+} from '../core/pod-dnd-stage'
+import { PodDragItem, type PodDragGhost } from './PodDragItem'
+import type { PodView } from './PodOverlay'
+import { POD_TILE_RADIUS, PodStageTileFace, usePodTalkFaceStyles } from './PodTalkFaces'
+import type { PodDragSensorConfig } from './use-pod-drag-sensor'
+import type { PodTalkDragView } from './use-pod-talk-dnd'
 
-/** One bot stands large; more share the width. */
-export function podStageGlyphSize(count: number, wide: boolean): number {
-  if (count <= 1) {
-    return wide ? 84 : 92
+export { podStageGlyphSize }
+
+function ghostOf(drag: PodTalkDragView | null, botId: string): PodDragGhost {
+  if (drag?.item.kind !== 'pin' || drag.item.botId !== botId) {
+    return null
   }
-  if (count === 2) {
-    return wide ? 74 : 80
-  }
-  if (count === 3) {
-    return wide ? 68 : 72
-  }
-  return wide ? 60 : 66
+  return drag.zone === 'stage' ? 'seat' : 'hidden'
 }
 
 export function PodTalkListStage(props: {
@@ -29,97 +36,121 @@ export function PodTalkListStage(props: {
   selectedBotId: string | null
   glyphOf: (bot: PodBot) => PodGlyph
   onSelectBot: (botId: string) => void
-  /** Long press, right click and the screen reader's actions (podBotPress). */
+  /** The screen reader's actions, the label and the right click (podBotPress). */
   pressOf: (bot: PodBot) => object
+  /** The tile's press: a tap, the quick menu, a drag. */
+  sensorOf: (bot: PodBot) => PodDragSensorConfig
+  drag: PodTalkDragView | null
+  stageRef: Ref<PodView>
+  tileRef: (botId: string) => (node: PodView | null) => void
 }) {
-  const theme = usePodTheme()
-  const styles = useMemo(() => createStyles(theme), [theme])
+  const look = usePodTalkFaceStyles()
+  const { styles, theme } = look
   const count = props.bots.length
   const size = podStageGlyphSize(count, props.wide)
-  const column = count === 1 ? styles.one : count === 2 ? styles.two : styles.three
+  const column = podStageColumn(count)
+  const columnStyle = { width: `${column.share * 100}%` as const, maxWidth: column.max }
+  const { drag } = props
+  const seat = drag?.item.kind === 'row' && drag.target?.zone === 'stage' ? drag.slot : null
   return (
-    <View style={styles.stage} testID="pod-pinned-stage">
-      {props.bots.map((bot) => {
-        const selected = bot.id === props.selectedBotId
-        return (
-          <View key={bot.id} style={column}>
-            <Pressable
-              testID={`pod-pinned-${bot.id}`}
-              accessibilityRole="button"
-              {...props.pressOf(bot)}
-              onPress={() => props.onSelectBot(bot.id)}
-              style={({ pressed }) => [styles.item, (selected || pressed) && styles.selected]}
+    <>
+      <View ref={props.stageRef} style={stageStyles.stage} testID="pod-pinned-stage">
+        {props.bots.map((bot) => {
+          const selected = bot.id === props.selectedBotId
+          return (
+            <PodDragItem
+              key={bot.id}
+              style={columnStyle}
+              sensor={props.sensorOf(bot)}
+              measureRef={props.tileRef(bot.id)}
+              slide={drag?.slides.get(bot.id)}
+              ghost={ghostOf(drag, bot.id)}
+              radius={POD_TILE_RADIUS}
             >
-              <PodBotGlyph
-                glyph={props.glyphOf(bot)}
-                size={size}
-                starred
-                working={bot.working === true}
-                ringColor={selected ? theme.surfaceHover : props.canvas}
-              />
-              <View style={styles.label}>
-                <Text numberOfLines={2} style={[styles.name, selected && styles.nameSelected]}>
-                  {bot.name}
-                </Text>
-                {bot.needsYou > 0 ? <View style={styles.needsDot} /> : null}
-              </View>
-              {bot.chatCount && bot.chatCount > 1 ? (
-                <Text style={{ color: theme.ink3, fontSize: 12 }}>{bot.chatCount} チャット</Text>
-              ) : null}
-            </Pressable>
-          </View>
-        )
-      })}
-    </View>
+              {(pressed) => (
+                <Pressable
+                  testID={`pod-pinned-${bot.id}`}
+                  accessibilityRole="button"
+                  {...props.pressOf(bot)}
+                  onPress={() => props.onSelectBot(bot.id)}
+                  style={[styles.tile, (selected || pressed) && styles.selected]}
+                >
+                  <PodStageTileFace
+                    bot={bot}
+                    glyph={props.glyphOf(bot)}
+                    size={size}
+                    selected={selected}
+                    ringColor={selected || pressed ? theme.surfaceHover : props.canvas}
+                    look={look}
+                  />
+                </Pressable>
+              )}
+            </PodDragItem>
+          )
+        })}
+        {seat ? (
+          <View
+            pointerEvents="none"
+            testID="pod-stage-seat"
+            style={[
+              stageStyles.seat,
+              { left: seat.x + 2, top: seat.y, width: seat.width - 4, height: seat.height },
+              { borderColor: theme.ink3, backgroundColor: theme.surfaceSoft }
+            ]}
+          />
+        ) : null}
+        {drag?.target?.zone === 'stage-full' ? (
+          <View
+            pointerEvents="none"
+            testID="pod-stage-full"
+            style={[stageStyles.full, { borderColor: theme.accent }]}
+          />
+        ) : null}
+      </View>
+      {drag ? (
+        // Room for a row the drag adds to the stage (or, negative, the row it empties), so the
+        // pins sliding into it never cover the list; the list moves to make room, then stays.
+        <Animated.View
+          testID="pod-stage-growth"
+          style={{
+            height: drag.growth.interpolate({
+              inputRange: [0, 4000],
+              outputRange: [0, 4000],
+              extrapolateLeft: 'clamp'
+            }),
+            marginBottom: drag.growth.interpolate({
+              inputRange: [-4000, 0],
+              outputRange: [-4000, 0],
+              extrapolateRight: 'clamp'
+            })
+          }}
+        />
+      ) : null}
+    </>
   )
 }
 
-function createStyles(theme: PodTheme) {
-  return StyleSheet.create({
-    stage: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      justifyContent: 'center',
-      rowGap: 2,
-      paddingHorizontal: 10,
-      paddingTop: 10,
-      paddingBottom: 12
-    },
-    one: { width: '62%', maxWidth: 240 },
-    two: { width: '44%', maxWidth: 200 },
-    three: { width: '33.333%', maxWidth: 190 },
-    item: {
-      alignItems: 'center',
-      gap: 10,
-      marginHorizontal: 2,
-      paddingTop: 12,
-      paddingBottom: 10,
-      paddingHorizontal: 4,
-      borderRadius: 22
-    },
-    selected: { backgroundColor: theme.surfaceHover },
-    label: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-      maxWidth: '100%'
-    },
-    name: {
-      flexShrink: 1,
-      textAlign: 'center',
-      fontSize: 13,
-      fontWeight: '400',
-      color: theme.ink2
-    },
-    nameSelected: { color: theme.ink, fontWeight: '500' },
-    // What waits on you: one small quiet dot, never a number.
-    needsDot: {
-      flexShrink: 0,
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      backgroundColor: theme.accent
-    }
-  })
-}
+const stageStyles = StyleSheet.create({
+  stage: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    rowGap: POD_STAGE_ROW_GAP,
+    paddingHorizontal: POD_STAGE_PAD_X,
+    paddingTop: POD_STAGE_PAD_TOP,
+    paddingBottom: POD_STAGE_PAD_BOTTOM
+  },
+  seat: {
+    position: 'absolute',
+    borderRadius: POD_TILE_RADIUS,
+    borderWidth: 1.5,
+    borderStyle: 'dashed'
+  },
+  full: {
+    ...StyleSheet.absoluteFill,
+    margin: 4,
+    borderRadius: 26,
+    borderWidth: 1.5,
+    borderStyle: 'dashed'
+  }
+})

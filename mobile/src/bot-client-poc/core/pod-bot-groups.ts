@@ -35,6 +35,8 @@ export type PodGroupOp =
   | { kind: 'create'; id: string; name: string; botId?: string }
   | { kind: 'rename'; groupId: string; name: string }
   | { kind: 'move'; groupId: string; delta: -1 | 1 }
+  /** Puts a group at `index` in the order (a drag): the groups between slide over by one. */
+  | { kind: 'place'; groupId: string; index: number }
   | { kind: 'remove'; groupId: string }
   | { kind: 'assign'; botId: string; groupId: string | null }
   | { kind: 'collapse'; sectionId: string; collapsed: boolean }
@@ -160,6 +162,20 @@ export function applyPodGroupOp(state: PodBotGroups, op: PodGroupOp): PodBotGrou
       const groups = [...state.groups]
       groups[from] = other
       groups[from + op.delta] = moved
+      return { ...state, groups }
+    }
+    case 'place': {
+      const from = state.groups.findIndex((group) => group.id === op.groupId)
+      const moved = state.groups[from]
+      if (!moved || !Number.isFinite(op.index)) {
+        return state
+      }
+      const to = Math.max(0, Math.min(Math.trunc(op.index), state.groups.length - 1))
+      if (to === from) {
+        return state
+      }
+      const groups = state.groups.filter((group) => group.id !== op.groupId)
+      groups.splice(to, 0, moved)
       return { ...state, groups }
     }
     case 'remove': {

@@ -7,23 +7,38 @@ import type { GestureResponderEvent } from 'react-native'
 // the canvas on a phone, a sidebar tone beside an open chat. Tapping search opens the search
 // screen: filter chips across the top and every bot in one list. Pull down to read the list again;
 // a failed read shows PodBotsFailure's card, or its slim row above a list it couldn't refresh.
+// On the plain list a held bot can be dragged (usePodTalkDnd): along the stage, from the list onto
+// it, off it, into another group's section or onto a group pill.
 import { useMemo, useRef, useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import {
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View
+} from 'react-native'
 import type { PodBot, PodGlyph, PodHostLink } from '../core/pod-chat-model'
 import type { PodReadFailure } from '../core/pod-read-recovery'
 import { podNeedsYouTotal, podWorkingTotal, type PodListFilter } from '../core/pod-bot-list'
 import { podGroupOf, type PodBotGroups } from '../core/pod-bot-groups'
-import { podGroupPills, podTalkListView } from '../core/pod-group-view'
+import { podGroupPills, podListStaged, podTalkListView } from '../core/pod-group-view'
+import type { PodTalkDrop } from '../core/pod-talk-dnd'
+import { podUnpinPlace } from '../core/pod-talk-unpin'
 import { PodBotsFailure, PodBotsStaleRow } from './PodBotsFailure'
 import { PodFade, podFadeStops } from './PodFade'
 import { PodGroupPills } from './PodGroupPills'
 import { podPressOrigin, type PodFocusTarget, type PodView } from './PodOverlay'
+import { PodPinShelf, PodTalkDragOverlay, podDropNote } from './PodTalkDragOverlay'
 import { PodTalkListDock } from './PodTalkListDock'
 import { PodTalkListSections } from './PodTalkListSections'
 import { PodTalkListStage } from './PodTalkListStage'
 import { PodTalkListFilters, PodTalkListTop } from './PodTalkListTop'
 import { podBotPress } from './pod-bot-press'
 import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
+import type { PodDragSensorConfig } from './use-pod-drag-sensor'
+import { usePodTalkDnd } from './use-pod-talk-dnd'
 
 export type PodTalkListProps = {
   /** Beside an open chat (two panes): the list takes the sidebar's tone. */
@@ -49,6 +64,10 @@ export type PodTalkListProps = {
   now: number
   onSelectBot: (botId: string) => void
   onTogglePin: (botId: string) => void
+  /** A drag let go on the talk list: a pin placed or taken off, a group joined. */
+  onDropBot: (drop: PodTalkDrop, shown: readonly PodBot[]) => void
+  /** A group pill dragged to a new place along the pills. */
+  onPlaceGroup: (groupId: string, index: number) => void
   /** A long press (or a right click) on a bot: its quick menu. */
   onBotMenu: (botId: string, origin: PodFocusTarget) => void
   onGroup: (groupId: string | null) => void
@@ -89,13 +108,40 @@ export function PodTalkList(props: PodTalkListProps) {
   const botTargets = useRef(new Map<string, PodView>())
   const groupTarget = useRef<PodView>(null)
   const dockTarget = useRef<PodView>(null)
+  const originOf = (botId: string) => () =>
+    botTargets.current.get(botId) ?? groupTarget.current ?? dockTarget.current
+  const staged = podListStaged(props)
+  const dnd = usePodTalkDnd({
+    wide: props.wide,
+    pinTotal: props.pinned.length,
+    stageIds: view.stage.map((bot) => bot.id),
+    dockHeight,
+    onDrop: (drop) => props.onDropBot(drop, view.stage)
+  })
+  const { drag } = dnd
+  const sensorOf = (bot: PodBot, sectionId: string | null): PodDragSensorConfig => {
+    const kind = sectionId === null ? 'pin' : 'row'
+    const groupId = podGroupOf(props.groups, bot.id)?.id ?? null
+    return {
+      canDrag: staged,
+      disabled: drag?.landing === true,
+      onTap: () => props.onSelectBot(bot.id),
+      onMenu: () => props.onBotMenu(bot.id, originOf(bot.id)),
+      ...dnd.sensorFor({ kind, botId: bot.id, groupId, sectionId }, () =>
+        (kind === 'pin' ? dnd.refs.tiles : dnd.refs.rows).nodes.get(bot.id)
+      )
+    }
+  }
+  const draggedBot = drag ? (props.bots.find((bot) => bot.id === drag.item.botId) ?? null) : null
+  // Only a phone's scroll view would take a held finger; a mouse never scrolls by dragging.
+  const scrollLocked = dnd.locked && Platform.OS !== 'web'
   const pressOf = (bot: PodBot) => ({
     ...podBotPress(
       bot,
       pinnedIds.has(bot.id),
       podGroupOf(props.groups, bot.id)?.name ?? null,
       { onMenu: props.onBotMenu, onTogglePin: props.onTogglePin },
-      () => botTargets.current.get(bot.id) ?? groupTarget.current ?? dockTarget.current
+      originOf(bot.id)
     ),
     ref: (node: PodView | null) => {
       if (node) {
@@ -114,7 +160,7 @@ export function PodTalkList(props: PodTalkListProps) {
   const emptyGroupId = view.emptyGroup ? view.groupId : null
 
   return (
-    <View style={styles.pane} testID="pod-talk-list">
+    <View ref={dnd.refs.pane} style={styles.pane} testID="pod-talk-list">
       {props.searchOpen ? (
         <PodTalkListFilters
           filter={props.filter}
@@ -138,87 +184,109 @@ export function PodTalkList(props: PodTalkListProps) {
           pills={pills}
           groupId={view.groupId}
           activeRef={groupTarget}
+          drag={drag}
+          rowRef={dnd.refs.pillsRow}
+          pillRef={dnd.refs.pills.ref}
+          onPlace={props.onPlaceGroup}
+          strip={dnd.strip}
           onGroup={props.onGroup}
           onManage={(event) => props.onManageGroups(podPressOrigin(event))}
         />
       ) : null}
 
-      <ScrollView
-        testID="pod-talk-scroll"
-        style={styles.scroll}
-        contentContainerStyle={{ paddingBottom: dockHeight + 12 }}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl
-            refreshing={props.refreshing}
-            onRefresh={props.onRefresh}
-            tintColor={theme.ink3}
-            colors={[theme.ink]}
-            progressBackgroundColor={theme.floating}
-          />
-        }
-      >
-        {failedStale && props.error ? (
-          <PodBotsStaleRow failure={props.error} onRetry={props.onRetry} />
-        ) : null}
+      <View ref={dnd.refs.viewport} style={styles.scroll}>
+        <ScrollView
+          {...dnd.list.props}
+          testID="pod-talk-scroll"
+          style={styles.scroll}
+          contentContainerStyle={{ paddingBottom: dockHeight + 12 }}
+          keyboardShouldPersistTaps="handled"
+          scrollEnabled={!scrollLocked}
+          refreshControl={
+            <RefreshControl
+              enabled={!dnd.locked}
+              refreshing={props.refreshing}
+              onRefresh={props.onRefresh}
+              tintColor={theme.ink3}
+              colors={[theme.ink]}
+              progressBackgroundColor={theme.floating}
+            />
+          }
+        >
+          {failedStale && props.error ? (
+            <PodBotsStaleRow failure={props.error} onRetry={props.onRetry} />
+          ) : null}
 
-        {view.stage.length > 0 ? (
-          <PodTalkListStage
-            bots={view.stage}
+          {view.stage.length > 0 ? (
+            <PodTalkListStage
+              bots={view.stage}
+              wide={props.wide}
+              canvas={canvas}
+              selectedBotId={props.selectedBotId}
+              glyphOf={props.glyphOf}
+              onSelectBot={props.onSelectBot}
+              pressOf={pressOf}
+              sensorOf={(bot) => sensorOf(bot, null)}
+              drag={drag}
+              stageRef={dnd.refs.stage}
+              tileRef={dnd.refs.tiles.ref}
+            />
+          ) : null}
+
+          {!props.searchOpen && needsActive ? (
+            <Text style={styles.sectionLabel} accessibilityRole="header">
+              要確認 {view.needsTotal} 件
+            </Text>
+          ) : null}
+
+          {failedEmpty && props.error ? (
+            <PodBotsFailure failure={props.error} onRetry={props.onRetry} />
+          ) : null}
+          {props.loading && props.bots.length === 0 && !failedEmpty ? (
+            <Text style={styles.notice}>読み込み中…</Text>
+          ) : null}
+          {nothing && emptyGroupId !== null ? (
+            <View style={styles.emptyGroup} testID="pod-group-empty">
+              <Text style={styles.emptyText}>このグループにはまだ Bot がありません</Text>
+              <Pressable
+                testID="pod-group-add"
+                accessibilityRole="button"
+                onPress={(event) => props.onAddToGroup(emptyGroupId, podPressOrigin(event))}
+                style={styles.emptyButton}
+              >
+                <Text style={styles.emptyButtonText}>このグループに Bot を追加</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          {nothing && emptyGroupId === null ? (
+            <Text style={styles.notice}>
+              {props.filter === 'working' && workingIncomplete
+                ? '実行状況を取得できなかった Bot があります'
+                : EMPTY_NOTICE[props.filter]}
+            </Text>
+          ) : null}
+
+          <PodTalkListSections
+            sections={view.sections}
             wide={props.wide}
             canvas={canvas}
             selectedBotId={props.selectedBotId}
+            now={props.now}
             glyphOf={props.glyphOf}
             onSelectBot={props.onSelectBot}
+            onToggleSection={props.onToggleSection}
             pressOf={pressOf}
+            sensorOf={sensorOf}
+            drag={drag}
+            sectionRef={dnd.refs.sections.ref}
+            rowRef={dnd.refs.rows.ref}
+            incoming={drag?.landing && drag.drop ? podUnpinPlace(props, drag.drop) : null}
           />
+        </ScrollView>
+        {drag?.item.kind === 'row' && staged && view.stage.length === 0 ? (
+          <PodPinShelf lit={drag.target?.zone === 'stage'} />
         ) : null}
-
-        {!props.searchOpen && needsActive ? (
-          <Text style={styles.sectionLabel} accessibilityRole="header">
-            要確認 {view.needsTotal} 件
-          </Text>
-        ) : null}
-
-        {failedEmpty && props.error ? (
-          <PodBotsFailure failure={props.error} onRetry={props.onRetry} />
-        ) : null}
-        {props.loading && props.bots.length === 0 && !failedEmpty ? (
-          <Text style={styles.notice}>読み込み中…</Text>
-        ) : null}
-        {nothing && emptyGroupId !== null ? (
-          <View style={styles.emptyGroup} testID="pod-group-empty">
-            <Text style={styles.emptyText}>このグループにはまだ Bot がありません</Text>
-            <Pressable
-              testID="pod-group-add"
-              accessibilityRole="button"
-              onPress={(event) => props.onAddToGroup(emptyGroupId, podPressOrigin(event))}
-              style={styles.emptyButton}
-            >
-              <Text style={styles.emptyButtonText}>このグループに Bot を追加</Text>
-            </Pressable>
-          </View>
-        ) : null}
-        {nothing && emptyGroupId === null ? (
-          <Text style={styles.notice}>
-            {props.filter === 'working' && workingIncomplete
-              ? '実行状況を取得できなかった Bot があります'
-              : EMPTY_NOTICE[props.filter]}
-          </Text>
-        ) : null}
-
-        <PodTalkListSections
-          sections={view.sections}
-          wide={props.wide}
-          canvas={canvas}
-          selectedBotId={props.selectedBotId}
-          now={props.now}
-          glyphOf={props.glyphOf}
-          onSelectBot={props.onSelectBot}
-          onToggleSection={props.onToggleSection}
-          pressOf={pressOf}
-        />
-      </ScrollView>
+      </View>
 
       <PodFade
         id={props.wide ? 'pod-fade-sidebar' : 'pod-fade-list'}
@@ -240,6 +308,21 @@ export function PodTalkList(props: PodTalkListProps) {
         onHeight={setDockHeight}
         fallbackRef={dockTarget}
       />
+      {drag && draggedBot ? (
+        <PodTalkDragOverlay
+          drag={drag}
+          bot={draggedBot}
+          glyph={props.glyphOf(draggedBot)}
+          wide={props.wide}
+          now={props.now}
+          stageCount={view.stage.length}
+          onTileHeight={dnd.noteTile}
+          note={podDropNote(
+            drag,
+            (groupId) => props.groups.groups.find((group) => group.id === groupId)?.name ?? null
+          )}
+        />
+      ) : null}
     </View>
   )
 }

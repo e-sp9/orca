@@ -4,7 +4,13 @@
 // the seam between the list and the chat. A round ✕ and the title stay put at its top left, its
 // rows scroll when there are more than its height holds, and an optional footer stays under them.
 // A tap outside, Android's back or Esc closes it.
-import { useRef, type ComponentRef, type ReactElement, type ReactNode } from 'react'
+import {
+  useRef,
+  type ComponentProps,
+  type ComponentRef,
+  type ReactElement,
+  type ReactNode
+} from 'react'
 import {
   type GestureResponderEvent,
   Platform,
@@ -49,6 +55,7 @@ export function PodSheet({
   bottomInset = 0,
   topInset = 0,
   origin,
+  scroll,
   testID
 }: {
   title: string
@@ -64,6 +71,10 @@ export function PodSheet({
   bottomInset?: number
   topInset?: number
   origin: PodFocusTarget
+  /** For a sheet whose rows can be dragged: its scroll view, and the scroll held still. */
+  scroll?: Partial<ComponentProps<typeof ScrollView>> & {
+    ref?: (node: ComponentRef<typeof ScrollView> | null) => void
+  }
   testID?: string
 }) {
   const theme = usePodTheme()
@@ -143,6 +154,7 @@ export function PodSheet({
               style={[styles.scroll, fixedHeight && styles.historyScroll]}
               testID={testID ? `${testID}-scroll` : undefined}
               keyboardShouldPersistTaps="handled"
+              {...scroll}
             >
               {children}
               {scrollFooter ? footerView : null}

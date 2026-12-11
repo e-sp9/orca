@@ -75,3 +75,12 @@ export function TrashIcon({ color, size = 18 }: IconProps) {
     </Svg>
   )
 }
+
+/** Three short lines: a grip to drag a row by. */
+export function GripIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M5 8h14M5 12h14M5 16h14" {...stroke(color, 2)} />
+    </Svg>
+  )
+}
