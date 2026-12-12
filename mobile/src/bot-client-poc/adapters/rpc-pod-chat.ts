@@ -19,19 +19,14 @@ import {
 import { mobileStructuredSendDelivery } from '../../session/native-chat/composer/delivery/mobile-structured-send-delivery'
 import { subscribeTranscriptAfterHold } from '../../session/native-chat/agent-session/mobile-structured-transcript-subscription'
 import { structuredSessionOperationId } from '../../session/native-chat/agent-session/structured-session-operation-id'
-import { readMobileNativeChatVisual } from '../../session/native-chat/visual/mobile-native-chat-visual-read'
+import { createPodMediaReader } from './rpc-pod-media'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { podAnswerRequest } from '../core/pod-ask-answer'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodConnectionPath, PodHostLink, PodWriteOutcome } from '../core/pod-chat-model'
-import { podReadAgainIfSwitched } from '../core/pod-read-recovery'
-import {
-  answerPodItemAsk,
-  readPodHostImage,
-  readPodItemAsks,
-  readPodNeedsYouByChat
-} from './rpc-pod-chat-items'
+
+import { answerPodItemAsk, createPodItemReader, readPodNeedsYouByChat } from './rpc-pod-chat-items'
 import {
   createRpcPodChatLists,
   rememberPodTranscriptPreview,
@@ -281,23 +276,7 @@ export function createRpcPodChat(deps: {
     },
     listNeedsYouByChat: (botId, staleDays, signal) =>
       readPodNeedsYouByChat(client, botId, staleDays, Date.now(), { signal, delaysMs }),
-    listItemAsks: (botId, itemsChatId, signal) =>
-      readPodItemAsks(client, botId, itemsChatId, Date.now(), { signal, delaysMs }),
-    readImage: (path, workspaceId, signal) =>
-      readPodHostImage(client, path, workspaceId, signal, delaysMs),
-    async readVisual(chatId, file, signal) {
-      const read = await podReadAgainIfSwitched(
-        () => readMobileNativeChatVisual({ client, sessionId: chatId }, file, signal),
-        {
-          missed: (each) => each.kind === 'unreachable',
-          epoch: () => client.getGeneration?.(),
-          signal,
-          delaysMs
-        }
-      )
-      return read.kind === 'ready'
-        ? { kind: 'ready', html: read.html }
-        : { kind: 'unavailable', reason: read.kind }
-    }
+    listItemAsks: createPodItemReader(client, delaysMs),
+    ...createPodMediaReader(client, delaysMs)
   }
 }

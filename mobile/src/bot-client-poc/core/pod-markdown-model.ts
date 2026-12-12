@@ -1,3 +1,4 @@
+import type { PodMedia } from './pod-media'
 // The block tree PodChat draws a bot's Markdown as: paragraphs, headings, lists, quotes, code,
 // tables and rules, holding bold / italic / strike / code / link spans. What a link may do is
 // decided once, when the reply is read (pod-markdown-link.ts).
@@ -7,8 +8,8 @@ export type PodLinkTarget =
   | { kind: 'web'; url: string }
   /** `[title](item:261)`: one of the bot's items, drawn as a chip. */
   | { kind: 'item'; number: number }
-  /** A file on the desktop (`file://…` or a path): its name is shown, nothing opens. */
-  | { kind: 'file' }
+  /** Only a recognized preview can be opened, through the paired host. */
+  | { kind: 'file'; media?: PodMedia }
   /** Any other scheme (`javascript:`, `intent:`, app deep links…): the words only. */
   | { kind: 'none' }
 

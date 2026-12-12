@@ -1,9 +1,6 @@
-// A bot's Markdown drawn in PodChat's own type: paragraphs and headings with room between them,
-// numbered and bulleted lists on a hanging indent behind quiet grey marks, task boxes, quotes, code
-// that scrolls sideways with a copy button, tables ruled between their rows, and links that open
-// only on the web or in mail (marked on standalone lines). Item and file links show their
-// words as quiet chips and open nothing.
-import { useMemo, type ReactNode } from 'react'
+import { podBlockMedia } from '../core/pod-media'
+import { PodMediaContext, PodMediaCards } from './PodMediaCards'
+import { useContext, useMemo, type ReactNode } from 'react'
 import {
   Platform,
   Pressable,
@@ -60,8 +57,35 @@ function textStyle(draw: Draw, block: PodMdBlock): StyleProp<TextStyle> {
 }
 
 function drawBlocks(blocks: readonly PodMdBlock[], draw: Draw, depth: number): ReactNode[] {
+  const mediaCounts = new Map<string, number>()
   return blocks.map((block, index) => {
     const top = { marginTop: gapBefore(blocks[index - 1], block, draw.metrics) }
+    if (draw.interactive && draw.media && block.type !== 'list' && block.type !== 'quote') {
+      const items = podBlockMedia(block)
+      const html =
+        block.type === 'code' && /^html?$/i.test(block.lang ?? '') ? block.value : undefined
+      if (items.length || html) {
+        const identity = items[0]?.path ?? 'html'
+        const occurrence = mediaCounts.get(identity) ?? 0
+        mediaCounts.set(identity, occurrence + 1)
+        const onlyMedia =
+          block.type === 'paragraph' &&
+          block.spans.every(
+            (span) =>
+              (span.type === 'link' &&
+                span.target.kind === 'file' &&
+                span.target.media &&
+                span.children[0]?.type !== 'code') ||
+              (span.type === 'text' && !span.value.trim())
+          )
+        return (
+          <View key={`${identity}:${occurrence}`} style={[top, { gap: 8 }]}>
+            {!onlyMedia ? drawBlocks([block], { ...draw, media: false }, depth) : null}
+            <PodMediaCards items={items} html={html} />
+          </View>
+        )
+      }
+    }
     switch (block.type) {
       case 'paragraph':
       case 'heading': {
@@ -234,11 +258,14 @@ export function PodMarkdown({
     const read = parsed ?? podParseMarkdown(streaming ? podCloseStreamingTail(text) : text)
     return streaming ? podWithCaret(read) : read
   }, [parsed, text, streaming])
+  const actions = useContext(PodMediaContext)
   const draw: Draw = {
     styles,
     metrics: POD_MARKDOWN_METRICS[tone],
     selectable,
     interactive,
+    media: actions !== null && !streaming,
+    actions: interactive && !streaming ? actions : null,
     muted: false,
     linkMark: { color: theme.ink2, tile: theme.chipBg }
   }

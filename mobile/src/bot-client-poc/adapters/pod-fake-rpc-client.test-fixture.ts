@@ -1,12 +1,13 @@
 // A fake RpcClient for adapter tests: canned replies by method (a reply that throws rejects the
 // request), a record of every call, the subscribe listeners so a test can push stream frames, and
 // the connection epoch a switch moves.
+import { folderIdOfSelector } from '../../../../src/shared/workspace/identity/workspace-scope'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 
 export type FakeRpcCall = { method: string; params: unknown }
 export type FakeRpcReplies = Record<string, (params: unknown) => unknown>
 
-export function fakeRpcClient(replies: FakeRpcReplies) {
+export function fakeRpcClient(replies: FakeRpcReplies, folderId?: string) {
   const calls: FakeRpcCall[] = []
   const streams: Array<(raw: unknown) => void> = []
   let next = 0
@@ -15,9 +16,25 @@ export function fakeRpcClient(replies: FakeRpcReplies) {
     sendRequest: async (method: string, params?: unknown) => {
       calls.push({ method, params })
       next += 1
+      if (
+        folderId &&
+        method.startsWith('files.') &&
+        (!params ||
+          typeof params !== 'object' ||
+          !('worktree' in params) ||
+          typeof params.worktree !== 'string' ||
+          !params.worktree.startsWith('id:folder:') ||
+          folderIdOfSelector(params.worktree) !== folderId)
+      ) {
+        return {
+          id: String(next),
+          ok: false as const,
+          error: { code: 'not_found', message: 'Workspace not found' }
+        }
+      }
       const reply = replies[method]
       return reply
-        ? { id: String(next), ok: true as const, result: reply(params) }
+        ? { id: String(next), ok: true as const, result: await reply(params) }
         : {
             id: String(next),
             ok: false as const,
@@ -32,6 +49,7 @@ export function fakeRpcClient(replies: FakeRpcReplies) {
     getState: () => 'connected' as const,
     getActivePath: () => 'relay' as const,
     getGeneration: () => generation,
+    getLastConnectedAt: () => 1,
     onStateChange: () => () => {}
   }
   return {

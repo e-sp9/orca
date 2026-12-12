@@ -14,6 +14,8 @@ import type {
   PodThreadDeletion,
   PodTranscript,
   PodVisualRead,
+  PodVisualSource,
+  PodMessage,
   PodWriteOutcome
 } from './pod-chat-model'
 import type { PodUsageRefreshOutcome, PodUsageState } from './pod-usage-model'
@@ -83,15 +85,29 @@ export interface PodChatFacade {
   listItemAsks(
     botId: string,
     itemsChatId: string | null,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    /** Recent comments can arrive after the asks. Aborting the read cancels delivery. */
+    onMedia?: (messages: PodMessage[]) => void
   ): Promise<PodItemAskMessage[]>
   /** Answers a chat's question or approval, or an item's ask (a comment naming the ask). */
   answer(chatId: string, prompt: PodPromptMessage, pick: PodPromptPick): Promise<PodWriteOutcome>
   /** An image on the host as a data URI; null when it can't be read (the bubble keeps a placeholder).
    *  `workspaceId`: the chat's workspace, for images outside the attachment store. `signal` stops
    *  the read when the image leaves the screen; an aborted read resolves to null. */
-  readImage(path: string, workspaceId: string | null, signal?: AbortSignal): Promise<string | null>
-  readVisual(chatId: string, file: string, signal?: AbortSignal): Promise<PodVisualRead>
+  readImage(
+    path: string,
+    workspaceId: string | null,
+    signal?: AbortSignal,
+    chatId?: string,
+    refresh?: boolean
+  ): Promise<string | null>
+  readVisual(
+    chatId: string,
+    file: string,
+    signal?: AbortSignal,
+    source?: PodVisualSource,
+    workspaceId?: string | null
+  ): Promise<PodVisualRead>
   /** The picture the desktop set for a bot (its `upload:<version>` avatar) as a
    *  `data:image/png;base64,…` URI, null for an empty upload read, undefined for an unsupported host.
    *  Rejects when the read itself failed, so it can go again later. */

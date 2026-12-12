@@ -19,7 +19,7 @@ import { mockListedBots } from './mock-pod-chat-lists'
 import { mockPodChatTidy } from './mock-pod-chat-tidy'
 import {
   DEMO_ITEM_CHATS,
-  DEMO_VISUAL,
+  demoReadVisual,
   demoHostBots,
   demoItemAsks,
   demoNeedsYouByChat
@@ -106,11 +106,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     }
     found.chat.thread = { ...found.chat.thread, lastActiveAt: now() }
     recount(found.bot)
-    found.bot.bot = {
-      ...found.bot.bot,
-      working: found.bot.chats.some((chat) => chat.replying),
-      lastActiveAt: now()
-    }
+    found.bot.bot = { ...found.bot.bot, lastActiveAt: now() }
     listeners.get(chatId)?.forEach((listener) => listener(view(chatId, found.chat), false))
   }
 
@@ -189,6 +185,11 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       if (!found) {
         onError('チャットが見つかりません')
         return () => {}
+      }
+      if (chatId === 'research:home' && itemAsks.research?.some((ask) => ask.state === 'pending')) {
+        found.chat.replying = true
+        found.chat.thread = { ...found.chat.thread, live: 'replying' }
+        recount(found.bot)
       }
       const set = listeners.get(chatId) ?? new Set()
       set.add(listener)
@@ -305,9 +306,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
         )
       })
     },
-    async readVisual(_chatId, file) {
-      return { kind: 'ready', html: DEMO_VISUAL(file.replace(/\.html$/, '')) }
-    },
+    readVisual: demoReadVisual,
     // A desktop picture takes a moment over the link, as a host image does.
     readBotAvatar: demoReadBotAvatar(schedule, delay * 4),
     ...demoUsageFacade(options.usage ?? 'normal', now, schedule)

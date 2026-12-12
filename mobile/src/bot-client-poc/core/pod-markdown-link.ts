@@ -1,4 +1,4 @@
-// Only web and mail links open. Item and desktop file links are local display tokens.
+import { podMediaTarget } from './pod-media'
 import { botItemReferenceNumber } from '../../../../src/shared/bots/bot-item-references'
 import type { PodLinkTarget } from './pod-markdown-model'
 
@@ -51,6 +51,10 @@ export function podLinkTarget(href: string): PodLinkTarget {
   const item = botItemReferenceNumber(href)
   if (item !== null) {
     return { kind: 'item', number: item }
+  }
+  const media = podMediaTarget(href)
+  if (media) {
+    return { kind: 'file', media }
   }
   if (href.startsWith(NATIVE_FILE_HREF) || FILE_PATH.test(href) || /^file:/i.test(href)) {
     return { kind: 'file' }
