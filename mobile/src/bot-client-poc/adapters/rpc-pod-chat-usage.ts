@@ -2,8 +2,7 @@
 // (the official decoder reads it), shared by every listener and closed with the last one, so the
 // desktop never keeps polling for a phone that went to the background. A snapshot the official
 // decoder refuses whole (one provider's value out of its range) is read once more through PodChat's
-// own typed `accounts.list`, whose per-provider reading keeps the providers that are fine. A whole
-// snapshot is told from a usage update by what the decoder hands over (rpc-pod-chat-usage-stream).
+// own typed `accounts.list`, whose per-provider reading keeps the providers that are fine.
 // 今すぐ更新 asks the host to fetch again, one request at a time and then not again for a while:
 // a forced fetch skips the providers' Retry-After, and Claude's usage endpoint limits callers hard.
 // Who is listed and in use follows the order things happened in (rpc-pod-chat-usage-roster), each
@@ -44,7 +43,7 @@ import { createPodUsageRevisions } from './rpc-pod-chat-usage-revise'
 import { createPodUsageRosters, type PodUsageSentMark } from './rpc-pod-chat-usage-roster'
 import { createPodClaudeSystemSignIn } from './rpc-pod-chat-usage-signin'
 import { createPodUsageStandIns } from './rpc-pod-chat-usage-standin'
-import { subscribePodUsageFrames, type PodUsageFrameKind } from './rpc-pod-chat-usage-stream'
+import { subscribePodUsageFrames } from './rpc-pod-chat-usage-stream'
 import { createPodUsageSwitching } from './rpc-pod-chat-usage-switching'
 import type { PodUsageRoster, PodUsageWire } from './rpc-pod-chat-usage-wire'
 
@@ -171,8 +170,8 @@ export function createRpcPodChatUsage(
     }
   })
 
-  const takeStream = (wire: PodUsageWire, kind: PodUsageFrameKind) => {
-    const taken = rosters.takeStream(wire, kind)
+  const takeStream = (wire: PodUsageWire) => {
+    const taken = rosters.takeStream(wire)
     gemini.noteRoster(rosters.gemini())
     lastWire = wire
     streamUp = true
@@ -262,10 +261,10 @@ export function createRpcPodChatUsage(
     merge.streamOpened()
     distrust()
     stopStream = subscribePodUsageFrames(client, {
-      onFrame: (wire, kind) => {
+      onFrame: (wire) => {
         if (epoch === rosters.stream()) {
           standIns.goodFrame()
-          takeStream(wire, kind)
+          takeStream(wire)
         }
       },
       onUnreadable: () => {
@@ -305,6 +304,7 @@ export function createRpcPodChatUsage(
     state: () => state,
     emit,
     takeList,
+    stream: rosters.stream,
     failedWithNothing,
     switching: () => switching.busy(),
     readsMoved

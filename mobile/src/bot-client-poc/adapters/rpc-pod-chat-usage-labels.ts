@@ -33,13 +33,14 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
 const PATH =
   /(?:^|[\s=:;,|(){}[\]<>"'`“”‘’：；，、。（）［］｛｝〈〉《》「」『』【】＝・･→⇒➡])(?:\/(?=\S)|~[^\s\\/]*[\\/]|[A-Za-z]:[\\/]|\\\\)/
 /**
- * A folder anywhere, whatever comes before it (`仕事・/Users/…`, `領収書→/home/太郎/…`, `組織#C:\…`),
- * its folders named in any script (`/利用者/例/鍵`): two or more levels with no space around a slash
- * (`/Users/demo/key`; `A / B` and `R&D/営業` are names), a hidden folder (`/.config`), a home folder
- * (`~/`, `~someone/`), a Windows drive (`C:\`, `C:/`) or share (`\\server\`).
+ * A folder anywhere, whatever comes before it (`仕事▶/Users/…`, `領収書→/home/太郎/…`, `組織#C:\…`),
+ * its folders named in any script and with spaces inside them (`/共有 資料/山田 太郎/鍵`): two
+ * slashes or more, each with no space either side (`x/Users/demo`; `A / B` and `R&D/営業` are
+ * names), a hidden folder (`/.config`), a home folder (`~/`, `~someone/`), a Windows drive (`C:\`,
+ * `C:/`) or share (`\\server\`).
  */
 const PATH_ANYWHERE = [
-  /\/(?:[^\s/\\]+\/)+[^\s/\\]+/u,
+  /\S\/\S(?:[^/\\]*\S)?\/\S/u,
   /\/\.[^\s/\\.]/u,
   /~[^\s/\\~]*[\\/]/u,
   /[A-Za-z]:\\/,
@@ -188,4 +189,15 @@ export function podSystemIdentity(
         roster.systemDefault?.providerAccountId ?? null,
         roster.systemDefault?.workspaceLabel ?? null
       ]
+}
+
+/** The host holds a login at ChatGPT's System default of a kind its contract names (not none, one
+ *  of a kind PodChat doesn't know, nor one it can't tell); an older host that names no kind is
+ *  taken at its word. */
+export function podCodexSystemSignedIn(roster: PodUsageRoster): boolean {
+  const authKind = roster.systemDefault?.authKind
+  return (
+    roster.systemDefault?.hasAuth === true &&
+    (authKind === undefined || authKind === 'oauth' || authKind === 'api-key')
+  )
 }

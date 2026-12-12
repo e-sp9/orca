@@ -5,12 +5,14 @@
 // frame as it arrives, each switch as it is sent, each frame PodChat couldn't take, each stream
 // opened. Every list and switch is asked on one stream (it moves each time the stream opens or
 // closes): an answer asked on another changes nothing.
-// - A whole snapshot (the host's `ready` or `snapshot`, its roster revision moved; the usage adapter
-//   tells one from a usage update by what the official decoder hands over) says every provider's
-//   roster anew, even the very roster of the frame before: every provider's roster is taken from it.
-//   So is a frame whose roster differs from the stream's last frame for any provider.
-//   A usage update repeats the stream's last roster: where that differs from the roster in force,
-//   the provider is held from that frame on.
+// - A frame whose roster differs from the stream's last frame for any provider says every
+//   provider's roster anew: every provider's roster is taken from it. A frame repeating the stream's
+//   last roster for every provider may be a usage update, or a snapshot the host sends for one on a
+//   link that doesn't take usage updates (its last roster, however old): PodChat can't tell it from
+//   a whole snapshot going back to that roster, so it never puts that roster in force. Where it
+//   differs from the roster in force, the provider is held from that frame on; where it takes back a
+//   login the roster in force lets one switch to (gone, signed out, needing a sign-in, someone else
+//   signed in), held whatever a read settled before (rpc-pod-chat-usage-doubt).
 // - A list's answer (or a switch's) moves a provider's roster where it was asked after the roster
 //   in force (each request has its own number, so two lists asked together never shut each other
 //   out). Where a frame arrived after it was asked and says another roster, the two can't be put
@@ -30,6 +32,7 @@ import {
   podComposeUsage,
   podLoginIdentity,
   podRosterPartsOf,
+  podRosterWithdraws,
   type PodUsageGeminiParts,
   type PodUsageRosterParts
 } from './rpc-pod-chat-usage-compose'
@@ -87,9 +90,14 @@ export function createPodUsageRosters() {
   let barrierKind: 'opening' | 'invalid' = 'opening'
   /** Moves each time the stream opens or closes. */
   let stream = 0
-  /** The stream's own last frame: when it arrived and its roster per provider. Null until its
-   *  first whole frame; each roster null after a frame PodChat couldn't read (at `unreadAt`). */
-  let last: { at: number; keys: PerProvider<string | null> } | null = null
+  /** The stream's own last frame: when it arrived, its roster per provider as text, and its rosters.
+   *  Null until its first frame; each roster null after a frame PodChat couldn't read (at
+   *  `unreadAt`). */
+  let last: {
+    at: number
+    keys: PerProvider<string | null>
+    parts: PodUsageRosterParts | null
+  } | null = null
   let unreadAt = 0
   /** Gemini's own list or a switch's answer: who agy is signed in to and who is selected. */
   let google: { state: AntigravityAccountState; at: number } | null = null
@@ -186,14 +194,19 @@ export function createPodUsageRosters() {
     return doubts.settle(id, at)
   }
 
+  /** A frame's rosters take back a login the roster in force lets one switch to. */
+  const withdrawn = (id: PodUsageProviderId, frame: PodUsageRosterParts | null | undefined) =>
+    base !== null && frame != null && podRosterWithdraws(base, frame, id)
+
   /** A roster known as of `at` (a list's or a switch's answer) put in force: where a frame arrived
    *  since and says another, the provider is held from that frame on, whatever an earlier read
-   *  settled. Only a read that settled a hold with this answer (asked after the hold's frame, and
-   *  counted) stands for the same frame repeated meanwhile. */
+   *  settled. A read that settled a hold with this answer (asked after the hold's frame, and
+   *  counted) stands for the same frame repeated meanwhile, unless that frame takes back a login
+   *  this answer lets one switch to. */
   const placeAgainstStream = (id: PodUsageProviderId, at: number, settledHold: boolean) => {
     const streamKey = last?.keys[id]
     if (
-      !settledHold &&
+      (!settledHold || withdrawn(id, last?.parts)) &&
       last &&
       base &&
       last.at > at &&
@@ -234,8 +247,8 @@ export function createPodUsageRosters() {
     /** What the rosters said of the switch since it was sent (rpc-pod-chat-usage-watch). */
     verdict: watch.verdict,
     unwatch: watch.stop,
-    /** A stream frame: a whole snapshot, or a usage update of the stream's last one. */
-    takeStream(wire: PodUsageWire, kind: 'whole' | 'usage'): PodUsageRosterTake {
+    /** A stream frame, a whole snapshot or a usage update alike. */
+    takeStream(wire: PodUsageWire): PodUsageRosterTake {
       const at = (clock += 1)
       const incoming = podRosterPartsOf(wire)
       const keys: PerProvider<string> = {
@@ -244,9 +257,8 @@ export function createPodUsageRosters() {
         gemini: keyOf(incoming, 'gemini')
       }
       const previous = last
-      last = { at, keys }
-      const whole =
-        kind === 'whole' ||
+      last = { at, keys, parts: incoming }
+      const moved =
         previous === null ||
         POD_USAGE_PROVIDERS.some(
           (id) => previous.keys[id] != null && previous.keys[id] !== keys[id]
@@ -256,10 +268,10 @@ export function createPodUsageRosters() {
       }
       for (const id of POD_USAGE_PROVIDERS) {
         // After a frame PodChat couldn't read: newer than anything in force from before it.
-        if (whole || (previous?.keys[id] == null && accepted[id] < unreadAt)) {
+        if (moved || (previous?.keys[id] == null && accepted[id] < unreadAt)) {
           adopt(id, incoming[id], at)
         } else if (keys[id] !== keyOf(base, id)) {
-          doubts.disagree(id, at, keys[id])
+          doubts.disagree(id, at, keys[id], withdrawn(id, incoming))
         }
       }
       doubts.review()
@@ -330,7 +342,7 @@ export function createPodUsageRosters() {
       if (kind === 'refused') {
         last = null
       } else {
-        last = { at: barrier, keys: perProvider<string | null>(null) }
+        last = { at: barrier, keys: perProvider<string | null>(null), parts: null }
         unreadAt = barrier
       }
       doubts.review()

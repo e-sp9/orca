@@ -1,7 +1,8 @@
-// Gemini's saved Google logins where the snapshot leaves an email out, from the Round 4 reviews'
-// own sequences: a reading stamped with another email than the host's list names the login by is
-// never shown (the card in use, a cached one, nor one shown before the list said so), and the host
-// marking only the selected login still says which one new launches put back.
+// Gemini's saved Google logins where the snapshot leaves an email out, from the Round 4 and 5
+// reviews' own sequences: a reading stamped with another email than the host's list names the login
+// by is never shown (the card in use, a cached one, nor one shown before the list said so, even
+// where that email is one the sheet doesn't show), and the host marking only the selected login
+// still says which one new launches put back.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ANTIGRAVITY_ACCOUNTS_RUNTIME_CAPABILITY,
@@ -173,6 +174,61 @@ describe('a Gemini reading stamped with another email than the host’s list nam
     await settle()
     expect(setup.names('gemini')).toEqual([FIRST, SECOND])
     expect(shows(setup, 87)).toBe(false)
+  })
+})
+
+/** An email the sheet doesn't show (it holds an id), naming a login all the same. */
+const HIDDEN = 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6@example.test'
+
+/** The host's own list naming the first login by `first` and the second by `second`. */
+function listedAs(first: string | null, second: string | null) {
+  const list = listed(second)
+  list.accounts[0].email = first
+  return list
+}
+
+/** Gemini's own list read again as the sheet opens, answered with `answer`. */
+async function readGoogleAgain(setup: ReturnType<typeof usageHarness>, answer: unknown) {
+  await vi.advanceTimersByTimeAsync(POD_GEMINI_LIST_GAP_MS)
+  setup.usage.readStaleUsage()
+  const asked = setup.pending.filter((request) => request.method === GOOGLE)
+  expect(asked).toHaveLength(2)
+  asked[1].reply(answer)
+  await settle()
+}
+
+describe('a Gemini login named by an email the sheet doesn’t show', () => {
+  it('never keeps the card in use stamped with another email once the host’s list names it (Astra R5 M2)', async () => {
+    const setup = usageHarness(BOTH)
+    setup.push({
+      type: 'ready',
+      rosterRevision: 1,
+      snapshot: snapshot(noEmail('ag-account-55'), card(83, OTHER))
+    })
+    // Neither the snapshot nor the host's list names the login in use: nothing says whose it is.
+    nth(setup, 0, GOOGLE).reply(listedAs(null, SECOND))
+    await settle()
+    expect(shows(setup, 83)).toBe(true)
+    // The host's list names it now, by an email the sheet doesn't show.
+    await readGoogleAgain(setup, listedAs(HIDDEN, SECOND))
+    expect(shows(setup, 83)).toBe(false)
+    expect(JSON.stringify(setup.states)).not.toContain('f81d4fae')
+  })
+
+  it('never keeps another login’s cached reading stamped with another email once the host’s list names it (Astra R5 M2)', async () => {
+    const setup = usageHarness(BOTH)
+    setup.push({
+      type: 'ready',
+      rosterRevision: 1,
+      snapshot: snapshot(noEmail('ag-account-66'), cached(87, OTHER))
+    })
+    nth(setup, 0, GOOGLE).reply(listed(null))
+    await settle()
+    expect(shows(setup, 87)).toBe(true)
+    await readGoogleAgain(setup, listed(HIDDEN))
+    expect(setup.names('gemini')?.[0]).toBe(FIRST)
+    expect(shows(setup, 87)).toBe(false)
+    expect(JSON.stringify(setup.states)).not.toContain('f81d4fae')
   })
 })
 

@@ -22,6 +22,7 @@ import type {
 } from '../core/pod-usage-model'
 import type { PodAccountKeyIssuer } from './rpc-pod-chat-usage-keys'
 import {
+  podCodexSystemSignedIn,
   podKnownIds,
   podShownEmail,
   podShownName,
@@ -219,15 +220,9 @@ export function hostAccountList(input: HostListInput): PodUsageListed | null {
     }
   })
 
-  // ChatGPT's System default is listed while it is in use, or while the host holds a login there
-  // of a kind its contract names (not when it holds none, one of a kind PodChat doesn't know, or
-  // the host can't tell); an older host that names no kind is taken at its word.
+  // ChatGPT's System default is listed while it is in use, or while the host holds a login there.
   const systemActive = activeId === null
-  const authKind = roster.systemDefault?.authKind
-  const systemSignedIn =
-    provider === 'claude' ||
-    (roster.systemDefault?.hasAuth === true &&
-      (authKind === undefined || authKind === 'oauth' || authKind === 'api-key'))
+  const systemSignedIn = provider === 'claude' || podCodexSystemSignedIn(roster)
   if (systemActive || systemSignedIn) {
     const usageId = HOST_SYSTEM_DEFAULT_USAGE_IDS[provider]
     const entry = cached.get(usageId)

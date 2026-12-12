@@ -1,8 +1,9 @@
 // 今すぐ更新: one forced read however often it is pressed, never beside a switch, and then not
 // again for a while: a forced fetch skips the providers' Retry-After, and Claude's usage endpoint
 // limits callers hard. A timeout or an answer PodChat couldn't read pauses it too, as the host may
-// still be fetching. An answer asked on a stream since closed is thrown away: it is not said done,
-// and the stream there is now may be read at once.
+// still be fetching. One asked on a stream since closed is thrown away however it ended (answered,
+// unreadable, timed out): it is said as the stream having changed, never done, and the stream
+// there is now may be read at once.
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { PodUsageRefreshOutcome, PodUsageState } from '../core/pod-usage-model'
 import {
@@ -25,6 +26,8 @@ export function createPodUsageRefresh(deps: {
   emit: (next: Partial<PodUsageState>) => void
   /** Takes a list's answer: false when it was asked on a stream since closed. */
   takeList: (answer: PodUsageListAnswer) => boolean
+  /** The stream there is now: a failure of a read asked on another says nothing of this one. */
+  stream: () => number
   /** A failure with nothing read yet, said once. */
   failedWithNothing: (reason: PodUsageRefreshFailure) => void
   /** A switch is on its way. */
@@ -56,6 +59,7 @@ export function createPodUsageRefresh(deps: {
 
   const run = async (): Promise<PodUsageRefreshOutcome> => {
     emit({ refresh: { ...deps.state().refresh, running: true, availableAt: null } })
+    const stream = deps.stream()
     try {
       const answer = await deps.reader.request(
         { refreshUsage: true, displayedAccounts: ['claude', 'codex'] },
@@ -66,6 +70,9 @@ export function createPodUsageRefresh(deps: {
       }
       return { status: 'ok' }
     } catch (error) {
+      if (deps.stream() !== stream) {
+        return { status: 'failed', reason: 'connection-changed' }
+      }
       const reason = podUsageFailureReason(error, client.getState() === 'connected')
       deps.failedWithNothing(reason)
       return { status: 'failed', reason }

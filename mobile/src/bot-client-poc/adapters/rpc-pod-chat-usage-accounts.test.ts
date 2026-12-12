@@ -621,6 +621,31 @@ describe('names and emails in any script (Round 4)', () => {
     }
   })
 
+  it('never shows a name holding a folder of two or more levels with spaces inside its folders, after any mark (Astra R5 m2)', () => {
+    for (const displayName of [
+      '仕事▶/共有 資料/山田 太郎/鍵',
+      '原本｜/共有 会計/領収書',
+      '控え★/共有 資料/年度',
+      'メモ/共有 資料/山田',
+      'Team ▸/Shared Docs/key'
+    ]) {
+      expect(podShownName(displayName, new Set()), displayName).toBeNull()
+      const [claude] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName })
+      })
+      expect(rows(claude)[0], displayName).toMatchObject({ name: 'person@example.test' })
+      const [twins] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName: undefined })
+        Object.assign(snapshot.claude.accounts[1], { organizationName: displayName })
+      })
+      expect(JSON.stringify(rows(twins)), displayName).not.toContain(displayName)
+    }
+    // Spaces around a slash, or one slash between two words, still make a name.
+    for (const displayName of ['A / B', 'R&D/営業', '開発/営業', '共有 資料 / 山田 太郎']) {
+      expect(podShownName(displayName, new Set()), displayName).toBe(displayName)
+    }
+  })
+
   it('keeps a name with spaces around its slash, or one slash between two words', () => {
     for (const displayName of ['A / B', 'R&D/営業', '開発/営業', '仕事 / 個人']) {
       expect(podShownName(displayName, new Set()), displayName).toBe(displayName)

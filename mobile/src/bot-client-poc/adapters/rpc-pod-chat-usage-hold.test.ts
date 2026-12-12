@@ -30,6 +30,7 @@ const settle = () => vi.advanceTimersByTimeAsync(0)
 const host = (accountId: string | null) => ({ accountId, runtime: 'host', wslDistro: null })
 const SYSTEM = 'システム既定'
 const B = 'person@example.test'
+const SECOND = 'second@example.test'
 
 function snapshot(...bends: ((value: HostUsageSnapshot) => void)[]): HostUsageSnapshot {
   const value = hostUsageSnapshot(NOW)
@@ -45,6 +46,11 @@ const codexDefault = (hasAuth: boolean) => (value: HostUsageSnapshot) => {
     systemDefault: { hasAuth, authKind: hasAuth ? 'oauth' : 'none', email: 'cli@example.test' }
   })
   Object.assign(value.rateLimits.codex, { usageMetadata: { readingAccount: host('acct-codex-a') } })
+}
+
+/** A second saved ChatGPT account, so the list stays with System default gone. */
+const secondCodex = (value: HostUsageSnapshot) => {
+  value.codex.accounts.push({ ...value.codex.accounts[0], id: 'acct-codex-b', email: SECOND })
 }
 
 /** A usage update of Claude's card alone, as the host sends it between whole snapshots. */
@@ -190,26 +196,36 @@ describe('a list asked on a stream since closed', () => {
 })
 
 describe('the same disagreement repeating', () => {
-  it('never holds the provider on and on, nor asks a list for each frame; once reads found it often enough, stays held without asking more (Sol M3, Astra B1)', async () => {
+  it('never holds the provider on and on where the stream takes back nothing, nor asks a list for each frame; once reads found it often enough, stays held without asking more (Sol M3, Astra R5 B1)', async () => {
     const setup = usageHarness()
-    setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot(codexDefault(false)) })
+    // The stream (its roster as old as the subscription) says System default is signed in; the
+    // sheet's own read says it signed out.
+    setup.push({
+      type: 'ready',
+      rosterRevision: 1,
+      snapshot: snapshot(codexDefault(true), secondCodex)
+    })
     void setup.usage.refreshUsage()
-    setup.pending[0].reply(snapshot(codexDefault(true)))
+    setup.pending[0].reply(snapshot(codexDefault(false), secondCodex))
     await settle()
+    expect(setup.names('chatgpt')).toEqual([B, SECOND])
     // A usage update of Claude alone holds ChatGPT; one read asked.
     setup.push(claudeUpdate(5))
     expect(setup.accounts('chatgpt')?.held).toBe(true)
     expect(setup.sentOf('accounts.list')).toHaveLength(2)
     // The same update again before that read answers: the read still counts.
     setup.push(claudeUpdate(6))
-    setup.pending[1].reply(snapshot(codexDefault(true)))
+    setup.pending[1].reply(snapshot(codexDefault(false), secondCodex))
     await settle()
     expect(setup.accounts('chatgpt')?.held).toBe(false)
-    // The same update five times more: neither held nor read again for a while.
+    expect(setup.names('chatgpt')).toEqual([B, SECOND])
+    // The same update five times more: neither held nor read again for a while, and System
+    // default never comes back.
     for (const used of [7, 8, 9, 10, 11]) {
       setup.push(claudeUpdate(used))
       await settle()
       expect(setup.accounts('chatgpt')?.held).toBe(false)
+      expect(setup.names('chatgpt')).toEqual([B, SECOND])
     }
     expect(setup.sentOf('accounts.list')).toHaveLength(2)
     // After the pause it is checked again, a few times at most, each answered alike: the last
@@ -218,7 +234,7 @@ describe('the same disagreement repeating', () => {
       await vi.advanceTimersByTimeAsync(POD_USAGE_RECHECK_GAP_MS)
       setup.push(claudeUpdate(20 + round))
       expect(setup.accounts('chatgpt')?.held).toBe(true)
-      setup.pending.at(-1)?.reply(snapshot(codexDefault(true)))
+      setup.pending.at(-1)?.reply(snapshot(codexDefault(false), secondCodex))
       await settle()
       expect(setup.accounts('chatgpt')?.held).toBe(round === POD_USAGE_RECHECK_LIMIT - 1)
     }
@@ -234,6 +250,58 @@ describe('the same disagreement repeating', () => {
       status: 'failed',
       reason: 'gone'
     })
+    expect(setup.sentOf('accounts.selectCodex')).toEqual([])
+    // A whole snapshot saying what the reads said ends the disagreement.
+    setup.push({
+      type: 'snapshot',
+      rosterRevision: 2,
+      snapshot: snapshot(codexDefault(false), secondCodex)
+    })
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: false, checkFailed: false })
+    expect(setup.names('chatgpt')).toEqual([B, SECOND])
+  })
+
+  it('holds at once on each frame taking back a login the reads let one switch to, a few reads at most, then stays held (Sol M3, Sol B1)', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot(codexDefault(false)) })
+    void setup.usage.refreshUsage()
+    setup.pending[0].reply(snapshot(codexDefault(true)))
+    await settle()
+    expect(setup.names('chatgpt')).toEqual([B, SYSTEM])
+    // A usage update repeating the stream's signed-out roster: held, one read asked.
+    setup.push(claudeUpdate(5))
+    expect(setup.accounts('chatgpt')?.held).toBe(true)
+    // Another arrives while it is out: the read answering signed in can't speak for it.
+    setup.push(claudeUpdate(6))
+    setup.pending[1].reply(snapshot(codexDefault(true)))
+    await settle()
+    expect(setup.accounts('chatgpt')?.held).toBe(true)
+    expect(setup.sentOf('accounts.list')).toHaveLength(3)
+    setup.pending[2].reply(snapshot(codexDefault(true)))
+    await settle()
+    expect(setup.accounts('chatgpt')?.held).toBe(false)
+    // Within the minute, the same roster again: held at once, whatever the reads found.
+    setup.push(claudeUpdate(7))
+    expect(setup.accounts('chatgpt')?.held).toBe(true)
+    await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toMatchObject({ status: 'failed' })
+    setup.pending.at(-1)?.reply(snapshot(codexDefault(true)))
+    await settle()
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: true, checkFailed: true })
+    expect(setup.sentOf('accounts.list')).toHaveLength(1 + POD_USAGE_RECHECK_LIMIT)
+    // An hour on, more of the same: still held, nothing asked on its own, nothing sent.
+    await vi.advanceTimersByTimeAsync(60 * MINUTE)
+    for (const used of [30, 31, 32]) {
+      setup.push(claudeUpdate(used))
+      await settle()
+    }
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: true, checkFailed: true })
+    expect(setup.sentOf('accounts.list')).toHaveLength(1 + POD_USAGE_RECHECK_LIMIT)
+    await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toMatchObject({ status: 'failed' })
+    // 今すぐ更新 answering alike leaves it held too.
+    void setup.usage.refreshUsage()
+    setup.pending.at(-1)?.reply(snapshot(codexDefault(true)))
+    await settle()
+    expect(setup.accounts('chatgpt')?.held).toBe(true)
     expect(setup.sentOf('accounts.selectCodex')).toEqual([])
     // A whole snapshot saying what the reads said ends the disagreement.
     setup.push({ type: 'snapshot', rosterRevision: 2, snapshot: snapshot(codexDefault(true)) })

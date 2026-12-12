@@ -4,9 +4,11 @@
 // - A hold that is already there keeps its start while the same frame repeats.
 // - A read that lifts a hold where the stream's roster still says otherwise notes that
 //   disagreement (the stream's roster and the one in force, when, how many reads in a row found
-//   it). A usage update repeating it holds the provider again only after a pause. A list or a
-//   switch's answer the stream contradicts since it was asked is held whatever was noted, unless
-//   that very answer settled the hold (it was asked after the hold's frame, and is counted).
+//   it). A frame repeating it holds the provider again only after a pause, unless the stream's
+//   roster takes back a login the one in force lets one switch to: that frame may be the host's
+//   newest word, so it holds at once, whatever was noted. A list or a switch's answer the stream
+//   contradicts since it was asked is held whatever was noted, unless that very answer settled the
+//   hold (it was asked after the hold's frame, and is counted) and the stream takes back nothing.
 // - Once reads found the same disagreement a few times in a row, the last one leaves the provider
 //   held, and none is asked on its own any more: it stays held until the two agree or either moves
 //   (今すぐ更新 and the sheet opening still read it).
@@ -15,8 +17,9 @@
 import { POD_USAGE_PROVIDERS, type PodUsageProviderId } from '../core/pod-usage-model'
 
 /** After a read lifted a hold with a roster the stream still contradicts, the same disagreement
- *  holds the provider again from a usage update only this long after; reads that found it this many
- *  times in a row leave the provider held, and none is asked on its own any more. */
+ *  holds the provider again from a frame only this long after (at once where the stream takes back
+ *  a login); reads that found it this many times in a row leave the provider held, and none is asked
+ *  on its own any more. */
 export const POD_USAGE_RECHECK_GAP_MS = 60_000
 export const POD_USAGE_RECHECK_LIMIT = 3
 
@@ -44,8 +47,7 @@ export function createPodUsageDoubts(rosters: {
 
   return {
     /** The roster in force and the stream's (`streamKey`) differ, from `since`: hold the provider,
-     *  unless a hold already waits, or (for a usage update, not `always`) a read just lifted the
-     *  same disagreement. */
+     *  unless a hold already waits, or (not `always`) a read just lifted the same disagreement. */
     disagree(id: PodUsageProviderId, since: number, streamKey: string, always = false) {
       const roster = rosters.inForce(id)
       if (doubt[id] !== null || roster === null) {

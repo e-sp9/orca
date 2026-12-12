@@ -1,12 +1,10 @@
-// What a whole snapshot, a read and a stream opened again settle, from the Round 4 reviews' own
-// sequences: a whole snapshot repeating the stream's last roster is taken at once, a read that
-// settled a disagreement counts only while that same disagreement lasts on that stream (and never
-// keeps a list asked since from being held), reads that found it often enough leave it held,
-// a stand-in asked on a stream since closed never keeps the stream there is now from its own, and
-// 今すぐ更新 whose answer was thrown away is not said done.
+// What a snapshot, a read and a stream opened again settle, from the Round 4 and 5 reviews' own
+// sequences: a snapshot repeating the stream's last roster that takes back a login holds at once,
+// a read that settled a disagreement counts only while that same disagreement lasts on that stream
+// (and never keeps a list asked since from being held), reads that found it often enough leave it
+// held, a stand-in asked on a stream since closed never keeps the stream there is now from its own,
+// and 今すぐ更新 asked on a stream since closed is neither said done nor paused, however it ended.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AccountsSnapshot } from '../../accounts/accounts-snapshot'
-import { subscribeAccountsSnapshots } from '../../accounts/accounts-snapshot-stream'
 import {
   POD_USAGE_FALLBACK_GAP_MS,
   POD_USAGE_RECHECK_GAP_MS,
@@ -15,7 +13,6 @@ import {
 import {
   HOUR,
   MINUTE,
-  deferredRpcClient,
   hostUsageSnapshot,
   usageHarness,
   type HostUsageSnapshot
@@ -108,55 +105,42 @@ async function settledOnce(): Promise<Setup> {
   return setup
 }
 
-/** 今すぐ更新, and before it answers a whole snapshot (System default signed out, the very roster
- *  of the stream's last frame); the read answers signed in. Nothing may go to System default. */
+/** 今すぐ更新, and before it answers a snapshot (System default signed out, the very roster of the
+ *  stream's last frame); the read answers signed in. ChatGPT is held, and nothing may go to System
+ *  default. */
 async function refreshPastSignOut(setup: Setup, rosterRevision: number) {
-  const question = askSystem(setup)
   void setup.usage.refreshUsage()
   const read = lastAsked(setup)
   setup.push({ type: 'snapshot', rosterRevision, snapshot: snapshot(codexDefault(false)) })
   read.reply(snapshot(codexDefault(true)))
   await settle()
-  expect(setup.accounts('chatgpt')).toBeNull()
+  expect(setup.accounts('chatgpt')?.held).toBe(true)
+  expect(setup.sent().at(-1)).toEqual(['accounts.list', { refreshUsage: false }])
+  const question = askSystem(setup)
   await expect(
     setup.usage.switchUsageAccount('chatgpt', question.key, question.revision)
   ).resolves.toMatchObject({ status: 'failed' })
   expect(setup.sentOf('accounts.selectCodex')).toEqual([])
 }
 
-describe('a whole snapshot repeating the stream’s last roster', () => {
-  it('is taken at once, never passed over as a usage update a read just settled (Sol B1)', async () => {
+describe('a snapshot repeating the stream’s last roster', () => {
+  it('holds at once where it takes back a login, never passed over because a read just settled the same (Sol B1)', async () => {
     const setup = await settledOnce()
     const question = askSystem(setup)
     // Within the minute, a whole snapshot: System default signed out, as the stream's last frame.
     await vi.advanceTimersByTimeAsync(10_000)
     setup.push({ type: 'snapshot', rosterRevision: 2, snapshot: snapshot(codexDefault(false)) })
-    expect(setup.accounts('chatgpt')).toBeNull()
-    expect(setup.sentOf('accounts.list')).toHaveLength(2)
+    expect(setup.accounts('chatgpt')?.held).toBe(true)
+    expect(setup.sentOf('accounts.list')).toHaveLength(3)
     await expect(
       setup.usage.switchUsageAccount('chatgpt', question.key, question.revision)
-    ).resolves.toEqual({ status: 'failed', reason: 'gone' })
+    ).resolves.toMatchObject({ status: 'failed' })
     expect(setup.sentOf('accounts.selectCodex')).toEqual([])
-  })
-
-  it('is told from a usage update by what the official decoder hands over: the same rosters only for an update', () => {
-    const rpc = deferredRpcClient()
-    const frames: AccountsSnapshot[] = []
-    subscribeAccountsSnapshots(rpc.client, {
-      onSnapshot: (value) => frames.push(value),
-      onInvalidSnapshot: () => {},
-      onStreamError: () => {}
-    })
-    const push = (payload: unknown) => rpc.streams[0].push(payload)
-    push({ type: 'ready', rosterRevision: 1, snapshot: snapshot() })
-    push(claudeUpdate(9))
-    push({ type: 'snapshot', rosterRevision: 2, snapshot: snapshot() })
-    expect(frames).toHaveLength(3)
-    expect(frames[1].claude).toBe(frames[0].claude)
-    expect(frames[1].codex).toBe(frames[0].codex)
-    expect(frames[1].rateLimits.antigravityAccounts).toBe(frames[0].rateLimits.antigravityAccounts)
-    expect(frames[2].claude).not.toBe(frames[1].claude)
-    expect(frames[2].codex).not.toBe(frames[1].codex)
+    // The read asked after it says signed out: System default goes, nothing went there.
+    lastAsked(setup).reply(snapshot(codexDefault(false)))
+    await settle()
+    expect(setup.accounts('chatgpt')).toBeNull()
+    expect(setup.sentOf('accounts.selectCodex')).toEqual([])
   })
 })
 
@@ -322,5 +306,44 @@ describe('今すぐ更新 asked on a stream since closed', () => {
     setup.pending[1].reply(snapshot())
     await expect(second).resolves.toEqual({ status: 'ok' })
     expect(setup.accounts('claude')?.held).toBe(false)
+  })
+
+  it('is not paused when it fails after the stream opened again, unreadable or timed out (Astra R5 m1)', async () => {
+    for (const end of ['unreadable', 'timeout'] as const) {
+      const fail = (setup: Setup, index: number) => {
+        if (end === 'unreadable') {
+          setup.pending[index].reply({})
+        } else {
+          setup.pending[index].fail(new Error('socket closed'))
+        }
+      }
+      // The same failure on the stream it was asked on pauses the next one.
+      const same = usageHarness()
+      same.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot() })
+      const kept = same.usage.refreshUsage()
+      fail(same, 0)
+      await expect(kept, end).resolves.toEqual({ status: 'failed', reason: end })
+      await expect(same.usage.refreshUsage(), end).resolves.toEqual({
+        status: 'failed',
+        reason: 'cooldown'
+      })
+      // Asked before the stream opened again and its new first frame: not paused.
+      const setup = usageHarness()
+      setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot() })
+      const first = setup.usage.refreshUsage()
+      setup.stop()
+      setup.usage.subscribeUsage((state) => setup.states.push(state))
+      setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot() })
+      fail(setup, 0)
+      await expect(first, end).resolves.toEqual({
+        status: 'failed',
+        reason: 'connection-changed'
+      })
+      expect(setup.last().refresh, end).toMatchObject({ running: false, availableAt: null })
+      const second = setup.usage.refreshUsage()
+      expect(setup.sentOf('accounts.list'), end).toHaveLength(2)
+      setup.pending[1].reply(snapshot())
+      await expect(second, end).resolves.toEqual({ status: 'ok' })
+    }
   })
 })

@@ -108,55 +108,48 @@ function claudeUpdate(rosterRevision: number) {
 }
 
 describe('a frame going back to the login before while the list is read back', () => {
-  it('is never said done while a usage update of the old roster holds the list: one more read after it decides (Astra M1)', async () => {
-    for (const after of ['acct-claude-b', 'acct-claude-a'] as const) {
-      const setup = usageHarness()
-      setup.push({
-        type: 'ready',
-        rosterRevision: 1,
-        snapshot: snapshot(claudeOn('acct-claude-a'))
-      })
-      const outcome = setup.switchTo('claude', B)
-      setup.pending[0].reply(snapshot(claudeOn('acct-claude-b')).claude)
-      await settle()
-      expect(setup.inUse()).toBe(B)
-      // A usage update repeating the stream's roster (A in use) while the read back is out: it
-      // can't be placed.
-      setup.push(claudeUpdate(1))
-      expect(setup.accounts('claude')?.held).toBe(true)
-      setup.pending[1].reply(snapshot(claudeOn('acct-claude-b')))
-      await settle()
-      expect(setup.sent()[2]).toEqual(['accounts.list', { refreshUsage: false }])
-      setup.pending[2].reply(snapshot(claudeOn(after)))
-      await expect(outcome, after).resolves.toEqual(
-        after === 'acct-claude-b'
-          ? { status: 'ok' }
-          : { status: 'failed', reason: 'unknown-result' }
-      )
-      expect(setup.inUse()).toBe(after === 'acct-claude-b' ? B : 'Person')
-      expect(setup.accounts('claude')?.held).toBe(false)
-    }
-  })
-
-  it('is said unknown when a whole snapshot names the login before, even one repeating the stream’s last roster (Sol B1)', async () => {
-    const setup = usageHarness()
-    setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot(claudeOn('acct-claude-a')) })
-    const outcome = setup.switchTo('claude', B)
-    setup.pending[0].reply(snapshot(claudeOn('acct-claude-b')).claude)
-    await settle()
-    // The host's next whole snapshot still names A: it is taken as it is, not held.
-    setup.push({
+  // The stream's roster again (A in use): a usage update, the snapshot a host sends for one on a
+  // link that doesn't take usage updates, or a whole snapshot going back to it. None can be told
+  // from the others, and none can be placed against the read back.
+  const repeats = {
+    'usage update': () => claudeUpdate(1),
+    'snapshot without a revision': () => ({
+      type: 'snapshot',
+      snapshot: snapshot(claudeOn('acct-claude-a'))
+    }),
+    'whole snapshot': () => ({
       type: 'snapshot',
       rosterRevision: 2,
       snapshot: snapshot(claudeOn('acct-claude-a'))
     })
-    expect(setup.inUse()).toBe('Person')
-    expect(setup.accounts('claude')?.held).toBe(false)
-    setup.pending[1].reply(snapshot(claudeOn('acct-claude-b')))
-    await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
-    // The read back was asked before that snapshot: A stays.
-    expect(setup.inUse()).toBe('Person')
-    expect(setup.sentOf('accounts.list')).toHaveLength(1)
+  }
+
+  it('is never said done while it holds the list: one more read after it decides (Astra M1, Sol B1, Astra R5 B1)', async () => {
+    for (const [frame, repeat] of Object.entries(repeats)) {
+      for (const after of ['acct-claude-b', 'acct-claude-a'] as const) {
+        const ready = frame === 'snapshot without a revision' ? {} : { rosterRevision: 1 }
+        const setup = usageHarness()
+        setup.push({ type: 'ready', ...ready, snapshot: snapshot(claudeOn('acct-claude-a')) })
+        const outcome = setup.switchTo('claude', B)
+        setup.pending[0].reply(snapshot(claudeOn('acct-claude-b')).claude)
+        await settle()
+        expect(setup.inUse(), frame).toBe(B)
+        setup.push(repeat())
+        expect(setup.accounts('claude')?.held, frame).toBe(true)
+        expect(setup.inUse(), frame).toBe(B)
+        setup.pending[1].reply(snapshot(claudeOn('acct-claude-b')))
+        await settle()
+        expect(setup.sent()[2], frame).toEqual(['accounts.list', { refreshUsage: false }])
+        setup.pending[2].reply(snapshot(claudeOn(after)))
+        await expect(outcome, `${frame}, ${after}`).resolves.toEqual(
+          after === 'acct-claude-b'
+            ? { status: 'ok' }
+            : { status: 'failed', reason: 'unknown-result' }
+        )
+        expect(setup.inUse(), frame).toBe(after === 'acct-claude-b' ? B : 'Person')
+        expect(setup.accounts('claude')?.held, frame).toBe(false)
+      }
+    }
   })
 })
 

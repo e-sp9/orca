@@ -1,8 +1,8 @@
-// When a switch is said done, from the Round 4 reviews' own sequences: every answer asked since it
-// was sent must name the login switched to signed in as it was, even one the rosters didn't take
-// because a frame had moved them already; where Gemini's new launches put the selected login back,
-// both reads back must come and name it selected; and an email that isn't one never says Claude's
-// System default has a login.
+// When a switch is said done, from the Round 4 and 5 reviews' own sequences: every answer asked since
+// it was sent must name the login switched to signed in as it was (and not needing a sign-in again),
+// even one the rosters didn't take because a frame had moved them already; where Gemini's new
+// launches put the selected login back, both reads back must come and name it selected; and an
+// email that isn't one never says Claude's System default has a login.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ANTIGRAVITY_ACCOUNTS_RUNTIME_CAPABILITY,
@@ -98,6 +98,48 @@ describe('a Claude switch whose answer the rosters didn’t take', () => {
     })
     setup.pending[1].reply(snapshot(claudeOn('acct-claude-b')))
     await expect(outcome).resolves.toEqual({ status: 'ok' })
+  })
+})
+
+/** Claude's saved B, the same id, email and organisation, but the host needs it signed in again. */
+const needsB = (value: HostUsageSnapshot) => {
+  Object.assign(value.claude.accounts[1], { needsSignIn: true })
+}
+
+describe('a Claude switch to a login the host says needs signing in again', () => {
+  it('is said unknown whichever answer says so: the switch’s, the read back’s, or both (Astra R5 M1)', async () => {
+    for (const where of ['answer', 'read back', 'both'] as const) {
+      const setup = usageHarness()
+      setup.push({
+        type: 'ready',
+        rosterRevision: 1,
+        snapshot: snapshot(claudeOn('acct-claude-a'))
+      })
+      const outcome = setup.switchTo('claude', B)
+      const answer = where === 'read back' ? [] : [needsB]
+      const back = where === 'answer' ? [] : [needsB]
+      setup.pending[0].reply(snapshot(claudeOn('acct-claude-b'), ...answer).claude)
+      await settle()
+      setup.pending[1].reply(snapshot(claudeOn('acct-claude-b'), ...back))
+      await expect(outcome, where).resolves.toEqual(UNKNOWN)
+    }
+  })
+
+  it('is said unknown where only a read back the rosters didn’t take says so (Astra R5 M1)', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot(claudeOn('acct-claude-a')) })
+    const outcome = setup.switchTo('claude', B)
+    setup.pending[0].reply(snapshot(claudeOn('acct-claude-b')).claude)
+    await settle()
+    // The stream names B, signed in, while the read back is out: the read back moves nothing.
+    setup.push({
+      type: 'snapshot',
+      rosterRevision: 2,
+      snapshot: snapshot(claudeOn('acct-claude-b'))
+    })
+    setup.pending[1].reply(snapshot(claudeOn('acct-claude-b'), needsB))
+    await expect(outcome).resolves.toEqual(UNKNOWN)
+    expect(setup.inUse()).toBe(B)
   })
 })
 

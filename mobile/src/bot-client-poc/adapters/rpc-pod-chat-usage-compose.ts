@@ -7,7 +7,11 @@
 // same login in use (by id, and by email where both name one).
 import { HOST_SYSTEM_DEFAULT_USAGE_IDS } from '../../../../src/shared/agent-accounts/host-system-default-usage'
 import type { PodUsageProviderId } from '../core/pod-usage-model'
-import { podSavedIdentity, podSystemIdentity } from './rpc-pod-chat-usage-labels'
+import {
+  podCodexSystemSignedIn,
+  podSavedIdentity,
+  podSystemIdentity
+} from './rpc-pod-chat-usage-labels'
 import type { AntigravityAccountState } from '../../accounts/provider-account-operations'
 import type {
   PodUsageAntigravityRoster,
@@ -66,9 +70,10 @@ function signedIn(
     : null
 }
 
-/** Who is signed in to a login of the rosters as text (for ChatGPT's System default, also whether
- *  the host holds a login there); for a Google login, its email in the roster and in Gemini's own
- *  list. Null when the roster doesn't list it. Compared inside the adapter only. */
+/** Who is signed in to a login of the rosters as text, and whether that login still works (a saved
+ *  account the host says needs signing in again; for ChatGPT's System default, whether the host
+ *  holds a login there and of which kind); for a Google login, its email in the roster and in
+ *  Gemini's own list. Null when the roster doesn't list it. Compared inside the adapter only. */
 export function podLoginIdentity(
   parts: PodUsageRosterParts,
   id: PodUsageProviderId,
@@ -89,11 +94,60 @@ export function podLoginIdentity(
     return null
   }
   const signedInAs = signedIn(id === 'claude' ? 'claude' : 'codex', roster.value, accountId)
-  if (signedInAs === null || id !== 'chatgpt' || accountId !== null) {
+  if (signedInAs === null) {
+    return null
+  }
+  if (accountId !== null) {
+    const account = roster.value.accounts.find((each) => each.id === accountId)
+    return JSON.stringify([signedInAs, account?.needsSignIn === true])
+  }
+  if (id !== 'chatgpt') {
     return signedInAs
   }
   const system = roster.value.systemDefault
   return JSON.stringify([signedInAs, system?.hasAuth ?? null, system?.authKind ?? null])
+}
+
+/** The logins of a provider's roster one could switch to as far as signing in goes, each with who
+ *  is signed in to it: its saved accounts but those the host says need signing in again, System
+ *  default (ChatGPT's only where the host holds a login there), and Gemini's saved Google logins. */
+function signedInLogins(
+  parts: PodUsageRosterParts,
+  id: PodUsageProviderId
+): Map<string | null, string | null> {
+  if (id === 'gemini') {
+    const accounts = parts.gemini.accounts
+    const entries = accounts.kind === 'ok' ? accounts.value : []
+    return new Map(
+      entries.map((entry) => [entry.accountId, podLoginIdentity(parts, id, entry.accountId, null)])
+    )
+  }
+  const roster = parts[id].roster
+  if (roster.kind !== 'ok') {
+    return new Map()
+  }
+  const logins = new Map<string | null, string | null>(
+    roster.value.accounts
+      .filter((account) => account.needsSignIn !== true)
+      .map((account) => [account.id, podLoginIdentity(parts, id, account.id, null)])
+  )
+  if (id === 'claude' || podCodexSystemSignedIn(roster.value)) {
+    logins.set(null, podLoginIdentity(parts, id, null, null))
+  }
+  return logins
+}
+
+/** `stream` takes back a login `inForce` lets one switch to: by it, the login is gone, signed out,
+ *  needs signing in again, or someone else is signed in to it. */
+export function podRosterWithdraws(
+  inForce: PodUsageRosterParts,
+  stream: PodUsageRosterParts,
+  id: PodUsageProviderId
+): boolean {
+  const offered = signedInLogins(stream, id)
+  return [...signedInLogins(inForce, id)].some(
+    ([login, who]) => !offered.has(login) || offered.get(login) !== who
+  )
 }
 
 /** The login a reading names by its stamp, else `fallback`. */

@@ -276,10 +276,13 @@ export function geminiAccountList(input: GeminiListInput): PodUsageListed | null
     const active = account.id === activeId
     const email = podShownEmail(account.email ?? entry?.email, ids)
     return {
+      // Who the login is by every email it is named by, shown or not (an email the sheet doesn't
+      // show still tells one sign-in from another): once one is named, nothing read of the login
+      // before carries over.
       key: input.keyFor({
         provider: 'gemini',
         accountId: account.id,
-        identity: [email?.toLowerCase() ?? null]
+        identity: emailsOf(entry, account)
       }),
       kind: 'saved',
       name: email ?? '保存済みの Google アカウント',

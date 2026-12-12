@@ -163,23 +163,24 @@ function claudeUpdate(rosterRevision: number) {
 }
 
 describe('a card without its owner’s stamp', () => {
-  it('never lands under the login switched to from a whole snapshot still naming the one before, which is taken as it is (Sol M1, Sol B1)', async () => {
-    const { setup, outcome } = await asked(unstamped)
-    nth(setup, 2, SELECT).reply(listed('ag-account-66'))
-    await settle()
-    expect(setup.inUse('gemini')).toBe(SECOND)
-    // A whole snapshot still naming the first login in use, its card a moment newer at 92%: the
-    // first login is in use by it, and the card is that login's.
-    setup.push({ type: 'snapshot', rosterRevision: 2, snapshot: snapshot(unstamped, card(92, 1)) })
-    expect(setup.inUse('gemini')).toBe(FIRST)
-    expect(setup.accounts('gemini')?.held).toBe(false)
-    nth(setup, 3, GOOGLE).reply(listed('ag-account-66'))
-    await settle()
-    nth(setup, 4, LIST).reply(snapshot(secondInUse(), unstamped))
-    await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
-    // The read back, asked after that snapshot, names the second login: the 92% never follows it.
-    expect(setup.inUse('gemini')).toBe(SECOND)
-    expect(shows(setup, 92)).toBe(false)
+  it('never lands under the login switched to from a snapshot still naming the one before, its revision moved or not (Sol M1, Astra R5 B1)', async () => {
+    for (const revision of [{ rosterRevision: 2 }, {}]) {
+      const { setup, outcome } = await asked(unstamped)
+      nth(setup, 2, SELECT).reply(listed('ag-account-66'))
+      await settle()
+      expect(setup.inUse('gemini')).toBe(SECOND)
+      // A snapshot repeating the stream's roster (the first login in use), its card a moment newer
+      // at 92%: it can't be told from a usage update on a link that doesn't take them.
+      setup.push({ type: 'snapshot', ...revision, snapshot: snapshot(unstamped, card(92, 1)) })
+      expect(setup.inUse('gemini')).toBe(SECOND)
+      expect(shows(setup, 92)).toBe(false)
+      nth(setup, 3, GOOGLE).reply(listed('ag-account-66'))
+      await settle()
+      nth(setup, 4, LIST).reply(snapshot(secondInUse(), unstamped))
+      await expect(outcome).resolves.toEqual({ status: 'ok' })
+      expect(setup.inUse('gemini')).toBe(SECOND)
+      expect(shows(setup, 92)).toBe(false)
+    }
   })
 
   it('never lands there once switched, nor after the read that lifts the hold; nor one stamped with another email (Astra M3)', async () => {

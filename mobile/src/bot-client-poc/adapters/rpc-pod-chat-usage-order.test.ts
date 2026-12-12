@@ -131,7 +131,7 @@ describe('a usage update of another provider', () => {
 })
 
 describe('a frame repeating the stream’s old roster after a later list', () => {
-  it('takes a whole snapshot going back to signed out at once, though it repeats the stream’s last roster (Astra B2, Sol B1)', async () => {
+  it('holds at once on a snapshot going back to signed out, though it repeats the stream’s last roster, until a read after it (Astra B2, Sol B1)', async () => {
     const setup = usageHarness()
     setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot(codexDefault(false)) })
     expect(setup.accounts('chatgpt')).toBeNull()
@@ -142,11 +142,15 @@ describe('a frame repeating the stream’s old roster after a later list', () =>
     const question = ask(setup, 'chatgpt', SYSTEM)
     // A new whole snapshot: signed out again, the same roster as the stream's last.
     setup.push({ type: 'snapshot', rosterRevision: 2, snapshot: snapshot(codexDefault(false)) })
-    expect(setup.accounts('chatgpt')).toBeNull()
-    expect(setup.sentOf('accounts.list')).toHaveLength(1)
+    expect(setup.accounts('chatgpt')?.held).toBe(true)
+    expect(setup.sent().at(-1)).toEqual(['accounts.list', { refreshUsage: false }])
     await expect(
       setup.usage.switchUsageAccount('chatgpt', question.key, question.revision)
-    ).resolves.toEqual({ status: 'failed', reason: 'gone' })
+    ).resolves.toMatchObject({ status: 'failed' })
+    // The read asked after it says signed out: System default goes.
+    setup.pending[1].reply(snapshot(codexDefault(false)))
+    await settle()
+    expect(setup.accounts('chatgpt')).toBeNull()
     expect(setup.sentOf('accounts.selectCodex')).toEqual([])
   })
 
