@@ -231,11 +231,12 @@ export function demoUsageFacade(
       if (state.refresh.running || (state.refresh.availableAt ?? 0) > now()) {
         return Promise.resolve({ status: 'failed', reason: 'cooldown' })
       }
-      emit({ refresh: { running: true, availableAt: null } })
+      emit({ refresh: { ...state.refresh, running: true, availableAt: null } })
       return new Promise((resolve) => {
         schedule(() => {
           const failed = scenario === 'refresh-fail'
           const at = now()
+          const lastResult = failed ? 'failed' : 'ok'
           emit({
             ...(failed || !state.usage
               ? {}
@@ -246,9 +247,12 @@ export function demoUsageFacade(
                     )
                   }
                 }),
-            refresh: { running: false, availableAt: at + DEMO_COOLDOWN_MS }
+            refresh: { running: false, availableAt: at + DEMO_COOLDOWN_MS, lastResult }
           })
-          schedule(() => emit({ refresh: { running: false, availableAt: null } }), DEMO_COOLDOWN_MS)
+          schedule(
+            () => emit({ refresh: { running: false, availableAt: null, lastResult } }),
+            DEMO_COOLDOWN_MS
+          )
           resolve(failed ? { status: 'failed', reason: 'timeout' } : { status: 'ok' })
         }, DEMO_REFRESH_MS)
       })

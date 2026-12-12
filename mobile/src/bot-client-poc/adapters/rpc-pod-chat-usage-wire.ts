@@ -29,19 +29,27 @@ const ReadingAccountSchema = z.object({
   wslDistro: z.string().min(1).nullable()
 })
 
-// As the official schema reads it: a malformed stamp names no one (or, for Antigravity, an unknown
-// owner) rather than passing for an older host's unstamped reading.
-const UsageMetadataSchema = z.object({
-  failureKind: z.string().optional().catch(undefined),
-  authProvenance: z.string().optional().catch(undefined),
-  readingAccount: ReadingAccountSchema.optional().catch(undefined),
-  attemptedAccount: ReadingAccountSchema.optional().catch(undefined),
-  authFailureAccount: ReadingAccountSchema.extend({ accountId: AccountId })
-    .optional()
-    .catch(undefined),
-  account: z.object({ id: AccountId.nullable() }).optional().catch({ id: null }),
-  unverifiableOwner: z.boolean().optional().catch(true)
-})
+const attributionKeys = ['readingAccount', 'attemptedAccount', 'authFailureAccount'] as const
+
+const UsageMetadataSchema = z
+  .object({
+    failureKind: z.string().optional().catch(undefined),
+    authProvenance: z.string().optional().catch(undefined),
+    readingAccount: ReadingAccountSchema.optional().catch(undefined),
+    attemptedAccount: ReadingAccountSchema.optional().catch(undefined),
+    authFailureAccount: ReadingAccountSchema.extend({ accountId: AccountId })
+      .optional()
+      .catch(undefined),
+    account: z.object({ id: AccountId.nullable() }).optional().catch({ id: null }),
+    unverifiableOwner: z.boolean().optional().catch(true)
+  })
+  .transform((metadata) => ({
+    ...metadata,
+    // The subscription decoder also leaves malformed stamps present with an undefined value.
+    invalidAttribution: attributionKeys.some(
+      (key) => key in metadata && metadata[key] === undefined
+    )
+  }))
 
 const ReadingSchema = z.object({
   provider: z.string().min(1),
@@ -59,7 +67,7 @@ const ReadingSchema = z.object({
     .catch(null),
   updatedAt: Timestamp.catch(0),
   status: z.enum(['idle', 'fetching', 'ok', 'error', 'unavailable']),
-  usageMetadata: UsageMetadataSchema.optional().catch(undefined)
+  usageMetadata: UsageMetadataSchema.optional().catch({ invalidAttribution: true })
 })
 
 export type PodUsageReading = z.output<typeof ReadingSchema>

@@ -16,13 +16,11 @@ import { rpcResultVariant } from '../../transport/rpc/rpc-operation-result-reade
 import { RpcRefusedError } from '../../transport/rpc/rpc-refused-error'
 import {
   POD_USAGE_EMPTY_STATE,
-  POD_USAGE_PROVIDERS,
-  type PodUsageProvider,
-  type PodUsageProviderId,
   type PodUsageRefreshOutcome,
   type PodUsageState
 } from '../core/pod-usage-model'
-import { projectPodUsage, type PodUsageProjection } from './rpc-pod-chat-usage-projection'
+import { createPodUsageMerge } from './rpc-pod-chat-usage-merge'
+import { projectPodUsage } from './rpc-pod-chat-usage-projection'
 import { PodUsageWireSchema, type PodUsageWire } from './rpc-pod-chat-usage-wire'
 
 /** After a 今すぐ更新, the next one waits this long. */
@@ -60,46 +58,6 @@ export function podUsageFailureReason(error: unknown, connected: boolean): Refre
   return connected ? 'timeout' : 'offline'
 }
 
-type Kept = { providers: readonly PodUsageProvider[]; slots: PodUsageProjection['slots'] }
-
-function newer(next: PodUsageProvider, kept: PodUsageProvider): boolean {
-  return next.updatedAt !== null && (kept.updatedAt === null || next.updatedAt > kept.updatedAt)
-}
-
-function older(next: PodUsageProvider, kept: PodUsageProvider): boolean {
-  return next.updatedAt !== null && kept.updatedAt !== null && next.updatedAt < kept.updatedAt
-}
-
-/**
- * Takes each provider from the newer answer. About the same login, an older reading never replaces
- * a newer one. A list answer the stream overtook (`streamedSince`) gives way to the stream unless
- * it carries a strictly newer reading of the same login: the stream already said who is selected.
- */
-export function mergePodUsage(
-  kept: Kept | null,
-  next: PodUsageProjection,
-  streamedSince: boolean
-): Kept {
-  if (!kept) {
-    return next
-  }
-  const providers: PodUsageProvider[] = []
-  const slots: Record<PodUsageProviderId, string | null> = { ...next.slots }
-  POD_USAGE_PROVIDERS.forEach((id, index) => {
-    const before = kept.providers[index]
-    const after = next.providers[index]
-    const sameSlot = kept.slots[id] !== null && kept.slots[id] === next.slots[id]
-    const keepBefore = streamedSince
-      ? !(sameSlot && newer(after, before))
-      : sameSlot && older(after, before)
-    providers.push(keepBefore ? before : after)
-    if (keepBefore) {
-      slots[id] = kept.slots[id]
-    }
-  })
-  return { providers, slots }
-}
-
 type Timer = ReturnType<typeof setTimeout>
 
 type ListParams = {
@@ -111,12 +69,10 @@ type ListParams = {
 export function createRpcPodChatUsage(client: RpcClient) {
   const listeners = new Set<(state: PodUsageState) => void>()
   let state: PodUsageState = POD_USAGE_EMPTY_STATE
-  let kept: Kept | null = null
+  const merge = createPodUsageMerge()
   let stopStream: (() => void) | null = null
   /** Moves each time the stream opens or closes, so a closed stream's late frames are dropped. */
   let streamEpoch = 0
-  /** Counts the snapshots taken from the stream, so a list answer knows the stream overtook it. */
-  let streamed = 0
   let refreshing: Promise<PodUsageRefreshOutcome> | null = null
   let cooldownTimer: Timer | null = null
   const fallback: { running: boolean; lastAt: number; inARow: number; timer: Timer | null } = {
@@ -133,9 +89,9 @@ export function createRpcPodChatUsage(client: RpcClient) {
     }
   }
 
-  const take = (projection: PodUsageProjection, streamedSince: boolean, live: boolean) => {
-    kept = mergePodUsage(kept, projection, streamedSince)
-    emit({ status: 'ready', usage: { providers: kept.providers }, live })
+  const takeList = (wire: PodUsageWire, startedAt: number) => {
+    const providers = merge.takeList(projectPodUsage(wire), startedAt)
+    emit({ status: 'ready', usage: { providers } })
   }
 
   const readWire = (value: unknown): PodUsageWire | null => {
@@ -149,14 +105,22 @@ export function createRpcPodChatUsage(client: RpcClient) {
     timeoutMs: number
   ): Promise<{ wire: PodUsageWire; startedAt: number } | null> => {
     const generation = client.getGeneration?.()
-    const startedAt = streamed
-    const reply = await podUsageRead.request(client, params, {
-      timeoutMs,
-      budgetSpansConnect: true,
-      failWhenDisconnected: true
-    })
-    const wire = podUsageRead.interpret(reply)
-    return client.getGeneration?.() === generation ? { wire, startedAt } : null
+    const startedAt = merge.currentStreamRevision()
+    try {
+      const reply = await podUsageRead.request(client, params, {
+        timeoutMs,
+        budgetSpansConnect: true,
+        failWhenDisconnected: true
+      })
+      return client.getGeneration?.() === generation
+        ? { wire: podUsageRead.interpret(reply), startedAt }
+        : null
+    } catch (error) {
+      if (client.getGeneration?.() !== generation) {
+        return null
+      }
+      throw error
+    }
   }
 
   /** With nothing read yet, a host that refuses or an answer PodChat can't read is said once; a
@@ -199,7 +163,7 @@ export function createRpcPodChatUsage(client: RpcClient) {
     void request({ refreshUsage: false, refreshStaleUsage: true }, FALLBACK_TIMEOUT_MS)
       .then((answer) => {
         if (answer && epoch === streamEpoch) {
-          take(projectPodUsage(answer.wire), streamed !== answer.startedAt, state.live)
+          takeList(answer.wire, answer.startedAt)
         }
       })
       .catch((error: unknown) => {
@@ -226,9 +190,9 @@ export function createRpcPodChatUsage(client: RpcClient) {
           readInstead()
           return
         }
-        streamed += 1
         fallback.inARow = 0
-        take(projectPodUsage(wire), false, true)
+        const providers = merge.takeStream(projectPodUsage(wire))
+        emit({ status: 'ready', usage: { providers }, live: true })
       },
       onInvalidSnapshot: () => {
         if (epoch === streamEpoch) {
@@ -256,36 +220,40 @@ export function createRpcPodChatUsage(client: RpcClient) {
     state = { ...state, live: false }
   }
 
-  const startCooldown = () => {
-    if (cooldownTimer !== null) {
-      clearTimeout(cooldownTimer)
+  const finishRefresh = (outcome: PodUsageRefreshOutcome) => {
+    const pause =
+      outcome.status === 'ok' || outcome.reason === 'timeout' || outcome.reason === 'unreadable'
+    const refresh = { running: false, lastResult: outcome.status }
+    emit({
+      refresh: {
+        ...refresh,
+        availableAt: pause ? Date.now() + POD_USAGE_REFRESH_COOLDOWN_MS : null
+      }
+    })
+    if (pause) {
+      cooldownTimer = setTimeout(() => {
+        cooldownTimer = null
+        emit({ refresh: { ...refresh, availableAt: null } })
+      }, POD_USAGE_REFRESH_COOLDOWN_MS)
     }
-    const availableAt = Date.now() + POD_USAGE_REFRESH_COOLDOWN_MS
-    emit({ refresh: { running: false, availableAt } })
-    cooldownTimer = setTimeout(() => {
-      cooldownTimer = null
-      emit({ refresh: { running: false, availableAt: null } })
-    }, POD_USAGE_REFRESH_COOLDOWN_MS)
   }
 
   const runRefresh = async (): Promise<PodUsageRefreshOutcome> => {
-    emit({ refresh: { running: true, availableAt: null } })
+    emit({ refresh: { ...state.refresh, running: true, availableAt: null } })
     try {
       const answer = await request(
         { refreshUsage: true, displayedAccounts: ['claude', 'codex'] },
         POD_USAGE_REFRESH_TIMEOUT_MS
       )
-      if (answer) {
-        take(projectPodUsage(answer.wire), streamed !== answer.startedAt, state.live)
+      if (!answer) {
+        return { status: 'failed', reason: 'connection-changed' }
       }
+      takeList(answer.wire, answer.startedAt)
       return { status: 'ok' }
     } catch (error) {
       const reason = podUsageFailureReason(error, client.getState() === 'connected')
       failedWithNothing(reason)
       return { status: 'failed', reason }
-    } finally {
-      refreshing = null
-      startCooldown()
     }
   }
 
@@ -314,7 +282,15 @@ export function createRpcPodChatUsage(client: RpcClient) {
       if (client.getState() !== 'connected') {
         return Promise.resolve({ status: 'failed', reason: 'offline' })
       }
-      refreshing = runRefresh()
+      if (cooldownTimer !== null) {
+        clearTimeout(cooldownTimer)
+        cooldownTimer = null
+      }
+      refreshing = runRefresh().then((outcome) => {
+        refreshing = null
+        finishRefresh(outcome)
+        return outcome
+      })
       return refreshing
     }
   }

@@ -211,11 +211,12 @@ type RefreshFailure = Extract<PodUsageRefreshOutcome, { status: 'failed' }>['rea
 
 export const POD_USAGE_REFRESH_FAILURE_TEXT: Record<RefreshFailure, string> = {
   offline: 'ホストに接続できないため更新できません',
+  'connection-changed': 'ホストとの接続が変わったため更新できませんでした',
   timeout: '更新に時間がかかっています。しばらくすると反映されます',
   refused: '使用量を更新できませんでした',
   unsupported: 'このホストでは使用量を更新できません',
   unreadable: '使用量を更新できませんでした',
-  cooldown: 'さきほど更新したばかりです。少し待ってからお試しください'
+  cooldown: '少し待ってからお試しください'
 }
 
 /** The oldest reading among those shown: the footer never makes them look newer than they are. */

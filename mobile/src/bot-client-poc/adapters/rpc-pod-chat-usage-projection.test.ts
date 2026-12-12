@@ -151,6 +151,63 @@ describe('ChatGPT', () => {
   })
 })
 
+it('selects the Claude WSL distro and waits for its own reading', () => {
+  const source = hostUsageSnapshot(NOW)
+  const active = source.rateLimits.claude
+  const wslAccount = {
+    id: 'acct-claude-wsl',
+    email: 'wsl@example.test',
+    managedAuthRuntime: 'wsl',
+    wslDistro: 'Ubuntu'
+  }
+  const base = {
+    ...source,
+    claude: {
+      ...source.claude,
+      accounts: [...source.claude.accounts, wslAccount],
+      activeAccountIdsByRuntime: {
+        host: source.claude.activeAccountId,
+        wsl: { ubuntu: wslAccount.id }
+      }
+    },
+    rateLimits: {
+      ...source.rateLimits,
+      claudeTarget: { runtime: 'wsl', wslDistro: 'Ubuntu' }
+    }
+  }
+  for (const claude of [active, null]) {
+    const withoutUbuntu = { ...base, rateLimits: { ...base.rateLimits, claude } }
+    const [waiting] = projectPodUsage(
+      PodUsageWireSchema.parse(decodeAccountsSnapshot(withoutUbuntu))
+    ).providers
+    expect(waiting).toMatchObject({ state: 'loading', groups: [] })
+  }
+
+  const ubuntu = {
+    accountId: wslAccount.id,
+    updatedAt: active.updatedAt,
+    isFetching: false,
+    rateLimits: {
+      ...active,
+      weekly: { ...active.weekly, usedPercent: 85 },
+      usageMetadata: {
+        readingAccount: { accountId: wslAccount.id, runtime: 'wsl', wslDistro: 'Ubuntu' },
+        authProvenance: 'profile:acct-claude-wsl:wsl:Ubuntu'
+      }
+    }
+  }
+  const [claude] = projectPodUsage(
+    PodUsageWireSchema.parse(
+      decodeAccountsSnapshot({
+        ...base,
+        rateLimits: { ...base.rateLimits, inactiveClaudeAccounts: [ubuntu] }
+      })
+    )
+  ).providers
+  expect(claude.state).toBe('ready')
+  expect(claude.groups[0]?.windows.find((window) => window.kind === 'weekly')?.usedPercent).toBe(85)
+})
+
 describe('Gemini', () => {
   it('sorts buckets without ids by their group and length, and names an unknown one by length only', () => {
     const [, , gemini] = project((snapshot) => {

@@ -83,6 +83,10 @@ function UsageRow({
         {view.shown > 0 ? (
           <View style={[styles.fill, { width: `${view.shown}%`, backgroundColor: color }]} />
         ) : null}
+        <View
+          pointerEvents="none"
+          style={[styles.trackOutline, { borderColor: theme.borderStrong }]}
+        />
       </View>
       <Text
         style={[
@@ -196,7 +200,8 @@ function UsageFooter({
   const running = state.refresh.running
   const disabled = running || pausing || !connected
   const updated = podUsageUpdatedText(podUsageOldestUpdate(state.usage), now)
-  const label = running ? '更新中…' : pausing ? '更新済み' : '今すぐ更新'
+  const completed = pausing && state.refresh.lastResult === 'ok'
+  const label = running ? '更新中…' : completed ? '更新済み' : '今すぐ更新'
   const status = [
     connected ? null : '未接続',
     state.usage ? updated.text : null,
@@ -207,7 +212,7 @@ function UsageFooter({
       <Pressable
         testID="pod-usage-refresh"
         accessibilityRole="button"
-        accessibilityLabel={pausing ? `更新済み。${PAUSE_NOTE}` : label}
+        accessibilityLabel={pausing ? `${label}。${PAUSE_NOTE}` : label}
         accessibilityState={{ disabled, busy: running }}
         disabled={disabled}
         onPress={onRefresh}
@@ -359,6 +364,7 @@ const styles = StyleSheet.create({
   left: { fontSize: 13.5, fontVariant: ['tabular-nums'] },
   badge: { fontSize: 13.5, fontWeight: '700' },
   track: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  trackOutline: { ...StyleSheet.absoluteFill, borderRadius: 3, borderWidth: 1 },
   fill: { height: 6, borderRadius: 3, minWidth: 4 },
   reset: { fontSize: 12.5, lineHeight: 17 },
   resetStrong: { fontWeight: '600' },

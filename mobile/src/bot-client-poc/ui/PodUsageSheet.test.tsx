@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
-import { Pressable, Text, View } from 'react-native'
+import { AccessibilityInfo, Pressable, StyleSheet, Text, View } from 'react-native'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { demoPodUsage, type PodDemoUsageScenario } from '../adapters/mock-pod-chat-demo-usage'
+import { createRpcPodChatUsage } from '../adapters/rpc-pod-chat-usage'
+import { deferredRpcClient, hostUsageSnapshot } from '../adapters/rpc-pod-chat-usage.test-fixture'
 import { POD_USAGE_EMPTY_STATE, type PodUsageState } from '../core/pod-usage-model'
 import { PodChatShell } from './PodChatShell'
 import { PodUsageSheet } from './PodUsageSheet'
-import { POD_LIGHT, PodThemeContext } from './pod-theme'
+import { POD_DARK, POD_LIGHT, PodThemeContext } from './pod-theme'
 
 const dimensions = vi.hoisted(() => ({ width: 390, height: 844, scale: 1, fontScale: 1 }))
 vi.mock('react-native', async () => {
@@ -33,6 +35,7 @@ let tree: ReactTestRenderer | undefined
 afterEach(async () => {
   await act(async () => tree?.unmount())
   tree = undefined
+  vi.restoreAllMocks()
   dimensions.width = 390
   dimensions.fontScale = 1
 })
@@ -47,10 +50,15 @@ function ready(scenario: PodDemoUsageScenario, extra: Partial<PodUsageState> = {
   }
 }
 
-async function renderSheet(state: PodUsageState, connected = true, onRefresh = ignore) {
+async function renderSheet(
+  state: PodUsageState,
+  connected = true,
+  onRefresh = ignore,
+  theme = POD_LIGHT
+) {
   await act(async () => {
     tree = create(
-      <PodThemeContext.Provider value={POD_LIGHT}>
+      <PodThemeContext.Provider value={theme}>
         <PodUsageSheet
           state={state}
           connected={connected}
@@ -95,6 +103,20 @@ async function press(testID: string) {
 }
 
 describe('the usage sheet', () => {
+  it.each([
+    ['light', POD_LIGHT],
+    ['dark', POD_DARK]
+  ] as const)('keeps a track outline for an unused window in %s', async (_, theme) => {
+    await renderSheet(ready('normal'), true, ignore, theme)
+    const unused = row('pod-usage-row-gemini-third-party:five-hour')
+    expect(unused?.props.accessibilityValue.now).toBe(0)
+    const outline = unused?.findAllByType(View).find((node) => node.props.pointerEvents === 'none')
+    expect(StyleSheet.flatten(outline?.props.style)).toMatchObject({
+      borderWidth: 1,
+      borderColor: theme.borderStrong
+    })
+  })
+
   it('shows Claude, ChatGPT and Gemini in order, each window used and left, in PodChat’s words', async () => {
     await renderSheet(ready('normal'))
     const words = texts()
@@ -204,14 +226,22 @@ describe('the usage sheet', () => {
       busy: false
     })
 
-    await renderSheet(ready('normal', { refresh: { running: true, availableAt: null } }))
+    await renderSheet(
+      ready('normal', {
+        refresh: { running: true, availableAt: null, lastResult: null }
+      })
+    )
     expect(texts()).toContain('更新中…')
     expect(pressable('pod-usage-refresh')?.props).toMatchObject({
       disabled: true,
       accessibilityState: { disabled: true, busy: true }
     })
 
-    await renderSheet(ready('normal', { refresh: { running: false, availableAt: NOW + 30_000 } }))
+    await renderSheet(
+      ready('normal', {
+        refresh: { running: false, availableAt: NOW + 30_000, lastResult: 'ok' }
+      })
+    )
     expect(texts()).toEqual(expect.arrayContaining(['更新済み', '少し待つと再度更新できます']))
     expect(pressable('pod-usage-refresh')?.props).toMatchObject({
       disabled: true,
@@ -245,10 +275,14 @@ describe('the usage sheet', () => {
 })
 
 describe('the way in', () => {
-  function shell(scenario: PodDemoUsageScenario, view: 'list' | 'chat' = 'list') {
+  function shell(
+    scenario: PodDemoUsageScenario,
+    view: 'list' | 'chat' = 'list',
+    usage?: ReturnType<typeof createRpcPodChatUsage>
+  ) {
     return (
       <PodChatShell
-        facade={createMockPodChat({ streamDelayMs: 0, usage: scenario })}
+        facade={{ ...createMockPodChat({ streamDelayMs: 0, usage: scenario }), ...usage }}
         initialBotId="release"
         initialView={view}
         insets={{ top: 0, bottom: 0 }}
@@ -260,6 +294,34 @@ describe('the way in', () => {
       />
     )
   }
+
+  it.each([
+    ['refused', '使用量を更新できませんでした'],
+    ['connection changed', 'ホストとの接続が変わったため更新できませんでした']
+  ])('reports a %s refresh without success text or speech', async (failure, toast) => {
+    const announce = vi.spyOn(AccessibilityInfo, 'announceForAccessibility')
+    const rpc = deferredRpcClient()
+    await act(async () => {
+      tree = create(shell('none', 'list', createRpcPodChatUsage(rpc.client)))
+    })
+    await press('pod-usage-open')
+    await press('pod-usage-refresh')
+    await act(async () => {
+      if (failure === 'refused') {
+        rpc.pending[0].refuse('forbidden', 'Refresh refused')
+      } else {
+        rpc.link.generation += 1
+        rpc.pending[0].reply(hostUsageSnapshot(NOW))
+      }
+    })
+    expect(texts()).toContain(toast)
+    expect(texts()).not.toContain('更新済み')
+    expect(pressable('pod-usage-refresh')?.props).toMatchObject({
+      accessibilityLabel: '今すぐ更新',
+      disabled: false
+    })
+    expect(announce).not.toHaveBeenCalledWith('使用量を更新しました')
+  })
 
   async function renderShell(scenario: PodDemoUsageScenario, view: 'list' | 'chat' = 'list') {
     await act(async () => {

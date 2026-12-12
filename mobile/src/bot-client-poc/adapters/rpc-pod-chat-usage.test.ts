@@ -5,9 +5,9 @@ import {
   POD_USAGE_FALLBACK_GAP_MS,
   POD_USAGE_FALLBACK_LIMIT,
   POD_USAGE_REFRESH_COOLDOWN_MS,
-  createRpcPodChatUsage,
-  mergePodUsage
+  createRpcPodChatUsage
 } from './rpc-pod-chat-usage'
+import anonymousMacSnapshot from './rpc-pod-chat-usage-mac.test-fixture.json'
 import {
   MINUTE,
   POD_USAGE_SECRETS,
@@ -168,12 +168,16 @@ describe('今すぐ更新', () => {
     expect(setup.pending.map(({ method, params }) => [method, params])).toEqual([
       ['accounts.list', { refreshUsage: true, displayedAccounts: ['claude', 'codex'] }]
     ])
-    expect(setup.last().refresh).toEqual({ running: true, availableAt: null })
+    expect(setup.last().refresh).toEqual({ running: true, availableAt: null, lastResult: null })
     setup.pending[0].reply(snapshot())
     await expect(first).resolves.toEqual({ status: 'ok' })
     expect(setup.last()).toMatchObject({
       status: 'ready',
-      refresh: { running: false, availableAt: NOW + POD_USAGE_REFRESH_COOLDOWN_MS }
+      refresh: {
+        running: false,
+        availableAt: NOW + POD_USAGE_REFRESH_COOLDOWN_MS,
+        lastResult: 'ok'
+      }
     })
     await expect(setup.usage.refreshUsage()).resolves.toEqual({
       status: 'failed',
@@ -181,7 +185,7 @@ describe('今すぐ更新', () => {
     })
     expect(setup.pending).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(POD_USAGE_REFRESH_COOLDOWN_MS)
-    expect(setup.last().refresh).toEqual({ running: false, availableAt: null })
+    expect(setup.last().refresh).toEqual({ running: false, availableAt: null, lastResult: 'ok' })
     void setup.usage.refreshUsage()
     expect(setup.pending).toHaveLength(2)
   })
@@ -193,6 +197,11 @@ describe('今すぐ更新', () => {
     const outcome = await refused
     expect(outcome).toEqual({ status: 'failed', reason: 'refused' })
     expect(setup.last().status).toBe('unavailable')
+    expect(setup.last().refresh).toEqual({
+      running: false,
+      availableAt: null,
+      lastResult: 'failed'
+    })
     expectNoSecrets([outcome, setup.states])
   })
 
@@ -238,8 +247,13 @@ describe('今すぐ更新', () => {
         value.rateLimits.claude.updatedAt = NOW + MINUTE
       })
     )
-    await expect(refreshed).resolves.toEqual({ status: 'ok' })
+    await expect(refreshed).resolves.toEqual({ status: 'failed', reason: 'connection-changed' })
     expect(setup.firstUse('claude')).toBe(3)
+    expect(setup.last().refresh).toEqual({
+      running: false,
+      availableAt: null,
+      lastResult: 'failed'
+    })
   })
 
   it('never rolls back what the stream delivered while the answer was on its way', async () => {
@@ -266,6 +280,157 @@ describe('今すぐ更新', () => {
     expect(setup.firstUse('gemini')).toBe(9)
     expect(setup.firstUse('claude')).toBe(12)
   })
+
+  it.each(['snapshot', 'usageDelta'])(
+    'takes a Claude failure at the same timestamp after an unrelated %s',
+    async (event) => {
+      const setup = setUp()
+      setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot() })
+      const refreshed = setup.usage.refreshUsage()
+      const first = snapshot((value) => {
+        value.rateLimits.antigravity.buckets[2].usedPercent = 9
+        value.rateLimits.antigravity.updatedAt = NOW
+      })
+      if (event === 'snapshot') {
+        setup.push({ type: 'snapshot', rosterRevision: 1, snapshot: first })
+      } else {
+        const codex = snapshot().rateLimits.codex
+        setup.push({
+          type: 'usageDelta',
+          rosterRevision: 1,
+          updates: [
+            {
+              provider: 'codex',
+              accountId: null,
+              isFetching: false,
+              rateLimits: { ...codex, updatedAt: NOW, weekly: { ...codex.weekly, usedPercent: 72 } }
+            }
+          ]
+        })
+      }
+      const initial = snapshot()
+      const claude = initial.rateLimits.claude
+      setup.pending[0].reply({
+        ...initial,
+        rateLimits: {
+          ...initial.rateLimits,
+          claude: {
+            ...claude,
+            status: 'error',
+            session: null,
+            usageMetadata: { ...claude.usageMetadata, failureKind: 'rate-limited' }
+          }
+        }
+      })
+      await refreshed
+      expect(setup.provider('claude')).toMatchObject({ updatedAt: NOW - MINUTE, issue: 'busy' })
+      expect(setup.firstUse('claude')).toBe(61)
+      expect(setup.firstUse(event === 'snapshot' ? 'gemini' : 'chatgpt')).toBe(
+        event === 'snapshot' ? 9 : 72
+      )
+      setup.push({ type: 'snapshot', rosterRevision: 1, snapshot: first })
+      expect(setup.provider('claude')?.issue).toBe('busy')
+    }
+  )
+
+  it('keeps a same-timestamp failure from the stream over an earlier list reading', async () => {
+    const setup = setUp()
+    const initial = snapshot()
+    setup.push({ type: 'ready', snapshot: initial })
+    const refresh = setup.usage.refreshUsage()
+    const claude = initial.rateLimits.claude
+    setup.push({
+      type: 'snapshot',
+      snapshot: {
+        ...initial,
+        rateLimits: {
+          ...initial.rateLimits,
+          claude: {
+            ...claude,
+            status: 'error',
+            usageMetadata: { ...claude.usageMetadata, failureKind: 'network' }
+          }
+        }
+      }
+    })
+    setup.pending[0].reply(initial)
+    await refresh
+    expect(setup.provider('claude')?.issue).toBe('network')
+  })
+
+  it('accepts a list failure at the current timestamp when the stream read was older', async () => {
+    const setup = setUp()
+    const current = snapshot()
+    setup.push({ type: 'ready', snapshot: current })
+    const refresh = setup.usage.refreshUsage()
+    setup.push({
+      type: 'snapshot',
+      snapshot: snapshot((value) => {
+        value.rateLimits.claude.updatedAt -= MINUTE
+        value.rateLimits.claude.session.usedPercent = 1
+      })
+    })
+    const claude = current.rateLimits.claude
+    setup.pending[0].reply({
+      ...current,
+      rateLimits: {
+        ...current.rateLimits,
+        claude: {
+          ...claude,
+          status: 'error',
+          usageMetadata: { ...claude.usageMetadata, failureKind: 'rate-limited' }
+        }
+      }
+    })
+    await refresh
+    expect(setup.firstUse('claude')).toBe(3)
+    expect(setup.provider('claude')?.issue).toBe('busy')
+  })
+
+  it('shows all eight ordered windows in the anonymized Mac host reply', async () => {
+    const setup = setUp()
+    const refresh = setup.usage.refreshUsage()
+    setup.pending[0].reply(anonymousMacSnapshot)
+    await refresh
+    const providers = setup.last().usage?.providers.map(({ id, state, groups, resetCredits }) => ({
+      id,
+      state,
+      resetCredits,
+      windows: groups.flatMap(({ windows }) =>
+        windows.map(({ id, usedPercent }) => [id, usedPercent])
+      )
+    }))
+    expect(providers).toEqual([
+      {
+        id: 'claude',
+        state: 'ready',
+        resetCredits: null,
+        windows: [
+          ['main:five-hour', 3],
+          ['main:weekly', 61],
+          ['main:fable-weekly', 35]
+        ]
+      },
+      {
+        id: 'chatgpt',
+        state: 'ready',
+        resetCredits: null,
+        windows: [['main:weekly', 60]]
+      },
+      {
+        id: 'gemini',
+        state: 'ready',
+        resetCredits: null,
+        windows: [
+          ['gemini-models:five-hour', 6],
+          ['gemini-models:weekly', 51],
+          ['third-party:five-hour', 0],
+          ['third-party:weekly', 50]
+        ]
+      }
+    ])
+    expect(setup.provider('gemini')?.groups[1]?.windows[0]?.resetsAt).toBeNull()
+  })
 })
 
 describe('a login switch the stream reported', () => {
@@ -290,57 +455,64 @@ describe('a login switch the stream reported', () => {
   })
 })
 
-describe('merging two answers', () => {
-  const claude = (usedPercent: number, updatedAt: number): PodUsageProvider => ({
-    id: 'claude',
-    state: 'ready',
-    groups: [
-      {
-        id: 'main',
-        windows: [
-          { id: 'main:weekly', kind: 'weekly', usedPercent, resetsAt: null, windowMinutes: 10_080 }
-        ]
-      }
-    ],
-    issue: null,
-    updatedAt,
-    resetCredits: null
+it('refuses a list reading from before a switch away and back to the same login', async () => {
+  const setup = setUp()
+  setup.push({ type: 'ready', snapshot: snapshot() })
+  const refresh = setup.usage.refreshUsage()
+  setup.push({
+    type: 'snapshot',
+    snapshot: snapshot((value) => {
+      value.claude.activeAccountId = 'acct-claude-b'
+    })
   })
-  const blank = (id: PodUsageProvider['id']): PodUsageProvider => ({
-    id,
-    state: 'not-set-up',
-    groups: [],
-    issue: null,
-    updatedAt: null,
-    resetCredits: null
-  })
-  const projection = (provider: PodUsageProvider, slot: string) => ({
-    providers: [provider, blank('chatgpt'), blank('gemini')],
-    slots: { claude: slot, chatgpt: null, gemini: null }
-  })
-
-  it('keeps a newer reading of the same login over an older one', () => {
-    const kept = mergePodUsage(null, projection(claude(40, 10), 'a'), false)
-    expect(mergePodUsage(kept, projection(claude(20, 5), 'a'), false).providers[0]).toBe(
-      kept.providers[0]
-    )
-  })
-
-  it('takes another login’s reading whatever its age', () => {
-    const kept = mergePodUsage(null, projection(claude(40, 10), 'a'), false)
-    expect(
-      mergePodUsage(kept, projection(claude(20, 5), 'b'), false).providers[0].groups[0].windows[0]
-        .usedPercent
-    ).toBe(20)
-  })
-
-  it('lets a list answer the stream overtook replace only an older reading of the same login', () => {
-    const kept = mergePodUsage(null, projection(claude(40, 10), 'a'), false)
-    expect(mergePodUsage(kept, projection(claude(20, 5), 'b'), true).providers[0]).toBe(
-      kept.providers[0]
-    )
-    expect(mergePodUsage(kept, projection(claude(60, 11), 'a'), true).providers[0].updatedAt).toBe(
-      11
-    )
-  })
+  setup.push({ type: 'snapshot', snapshot: snapshot() })
+  setup.pending[0].reply(
+    snapshot((value) => {
+      value.rateLimits.claude.session.usedPercent = 95
+      value.rateLimits.claude.updatedAt = NOW
+    })
+  )
+  await refresh
+  expect(setup.firstUse('claude')).toBe(3)
 })
+
+it.each(['list', 'stream'])(
+  'rejects a malformed ChatGPT attribution through %s',
+  async (source) => {
+    const setup = setUp()
+    const initial = snapshot()
+    const codex = initial.rateLimits.codex
+    const unstamped = {
+      ...initial,
+      codex: {
+        accounts: [],
+        activeAccountId: null,
+        activeAccountIdsByRuntime: { host: null, wsl: {} }
+      },
+      rateLimits: { ...initial.rateLimits, codex: { ...codex, usageMetadata: {} } }
+    }
+    setup.push({ type: 'ready', snapshot: unstamped })
+    expect(setup.firstUse('chatgpt')).toBe(60)
+    const malformed = {
+      ...unstamped,
+      rateLimits: {
+        ...unstamped.rateLimits,
+        codex: {
+          ...codex,
+          usageMetadata: {
+            readingAccount: { accountId: 'acct-codex-a', runtime: 'invalid', wslDistro: null }
+          }
+        }
+      }
+    }
+    if (source === 'list') {
+      const refresh = setup.usage.refreshUsage()
+      setup.pending[0].reply(malformed)
+      await refresh
+    } else {
+      setup.push({ type: 'snapshot', snapshot: malformed })
+      expect(setup.pending).toHaveLength(0)
+    }
+    expect(setup.provider('chatgpt')).toMatchObject({ state: 'loading', groups: [] })
+  }
+)

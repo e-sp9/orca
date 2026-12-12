@@ -1,0 +1,193 @@
+{
+  "opencode": { "accounts": [], "activeAccountId": null },
+  "devin": { "accounts": [], "activeAccountId": null },
+  "claude": {
+    "accounts": [
+      {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "managedAuthRuntime": "host",
+        "wslDistro": null,
+        "authMethod": "subscription-oauth"
+      },
+      {
+        "id": "22222222-2222-4222-8222-222222222222",
+        "managedAuthRuntime": "host",
+        "wslDistro": null,
+        "authMethod": "subscription-oauth"
+      }
+    ],
+    "activeAccountId": "11111111-1111-4111-8111-111111111111",
+    "activeAccountIdsByRuntime": { "host": "11111111-1111-4111-8111-111111111111", "wsl": {} }
+  },
+  "codex": {
+    "accounts": [],
+    "activeAccountId": null,
+    "activeAccountIdsByRuntime": { "host": null, "wsl": {} },
+    "systemDefault": {
+      "hasAuth": true,
+      "authKind": "oauth",
+      "providerAccountId": "33333333-3333-4333-8333-333333333333",
+      "workspaceLabel": null
+    }
+  },
+  "antigravity": {
+    "accounts": [],
+    "activeAccountId": null,
+    "selectedAccountId": null,
+    "restoresSelectionAtLaunch": true,
+    "currentAccount": {
+      "subject": null,
+      "authMethod": "",
+      "identityKnown": false,
+      "unread": true
+    },
+    "agyInstalled": true,
+    "chatUsesAgy": true,
+    "chatAgySignedOut": false,
+    "chatAgyVersion": "1.5.27"
+  },
+  "rateLimits": {
+    "claudeTarget": { "runtime": "host", "wslDistro": null },
+    "codexTarget": { "runtime": "host", "wslDistro": null },
+    "antigravityTarget": { "runtime": "host", "wslDistro": null },
+    "inactiveClaudeAccounts": [],
+    "inactiveCodexAccounts": [],
+    "antigravityAccounts": [],
+    "claude": {
+      "provider": "claude",
+      "session": {
+        "usedPercent": 3,
+        "windowMinutes": 300,
+        "resetsAt": 1797055799766,
+        "resetDescription": "3:09 PM"
+      },
+      "weekly": {
+        "usedPercent": 61,
+        "windowMinutes": 10080,
+        "resetsAt": 1797109199766,
+        "resetDescription": "Sun 5:59 AM"
+      },
+      "fableWeekly": {
+        "usedPercent": 35,
+        "windowMinutes": 10080,
+        "resetsAt": 1797109199767,
+        "resetDescription": "Sun 5:59 AM"
+      },
+      "monthly": null,
+      "extraUsage": null,
+      "updatedAt": 1797046859881,
+      "error": null,
+      "status": "ok",
+      "planType": "team",
+      "usageMetadata": {
+        "credentialSource": "scoped-keychain",
+        "authProvenance": "profile:11111111-1111-4111-8111-111111111111",
+        "attemptedAccount": {
+          "accountId": "11111111-1111-4111-8111-111111111111",
+          "runtime": "host",
+          "wslDistro": null
+        },
+        "readingAccount": {
+          "accountId": "11111111-1111-4111-8111-111111111111",
+          "runtime": "host",
+          "wslDistro": null
+        }
+      }
+    },
+    "codex": {
+      "provider": "codex",
+      "session": null,
+      "weekly": {
+        "usedPercent": 60,
+        "windowMinutes": 10080,
+        "resetsAt": 1797499261000,
+        "resetDescription": "Thu 6:21 PM"
+      },
+      "monthly": null,
+      "rateLimitResetCredits": { "availableCount": 0, "nextExpiresAt": null },
+      "planType": "self_serve_business_prolite",
+      "updatedAt": 1797046860351,
+      "error": null,
+      "status": "ok",
+      "usageMetadata": {
+        "attemptedAccount": { "accountId": null, "runtime": "host", "wslDistro": null },
+        "readingAccount": { "accountId": null, "runtime": "host", "wslDistro": null }
+      }
+    },
+    "antigravity": {
+      "provider": "antigravity",
+      "session": {
+        "usedPercent": 6,
+        "windowMinutes": 300,
+        "resetsAt": 1797061829000,
+        "resetDescription": null
+      },
+      "weekly": {
+        "usedPercent": 51,
+        "windowMinutes": 10080,
+        "resetsAt": 1797112299000,
+        "resetDescription": null
+      },
+      "buckets": [
+        {
+          "id": "gemini-weekly",
+          "name": "Gemini Models · Weekly",
+          "group": "Gemini Models",
+          "windowName": "Weekly Limit Remaining",
+          "usedPercent": 51,
+          "windowMinutes": 10080,
+          "resetsAt": 1797112299000,
+          "resetDescription": null
+        },
+        {
+          "id": "gemini-5h",
+          "name": "Gemini Models · Five Hour",
+          "group": "Gemini Models",
+          "windowName": "Five Hour Limit Remaining",
+          "usedPercent": 6,
+          "windowMinutes": 300,
+          "resetsAt": 1797061829000,
+          "resetDescription": null
+        },
+        {
+          "id": "3p-weekly",
+          "name": "Claude and GPT models · Weekly",
+          "group": "Claude and GPT models",
+          "windowName": "Weekly Limit Remaining",
+          "usedPercent": 50,
+          "windowMinutes": 10080,
+          "resetsAt": 1797619646000,
+          "resetDescription": null
+        },
+        {
+          "id": "3p-5h",
+          "name": "Claude and GPT models · Five Hour",
+          "group": "Claude and GPT models",
+          "windowName": "Five Hour Limit Remaining",
+          "usedPercent": 0,
+          "windowMinutes": 300,
+          "resetsAt": null,
+          "resetDescription": null
+        }
+      ],
+      "updatedAt": 1797046863687,
+      "error": null,
+      "status": "ok",
+      "usageMetadata": {
+        "source": "cli",
+        "attemptedSources": ["cli"],
+        "lastSuccessfulSource": "cli",
+        "credentialSource": "antigravity-cli",
+        "authProvenance": "host"
+      }
+    },
+    "gemini": {
+      "provider": "gemini",
+      "session": null,
+      "weekly": null,
+      "updatedAt": 0,
+      "error": null,
+      "status": "unavailable"
+    }
+  }
+}

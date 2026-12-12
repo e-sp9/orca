@@ -58,15 +58,26 @@ export type PodUsageState = {
   usage: PodUsageSnapshot | null
   /** The host's stream is delivering changes; false shows the last reading as it was. */
   live: boolean
-  /** A refresh is on its way, or the time (phone clock) the next one may be asked for. */
-  refresh: { running: boolean; availableAt: number | null }
+  refresh: {
+    running: boolean
+    /** Time on the phone when another request may be sent. */
+    availableAt: number | null
+    lastResult: 'ok' | 'failed' | null
+  }
 }
 
 export type PodUsageRefreshOutcome =
   | { status: 'ok' }
   | {
       status: 'failed'
-      reason: 'offline' | 'timeout' | 'refused' | 'unsupported' | 'unreadable' | 'cooldown'
+      reason:
+        | 'offline'
+        | 'connection-changed'
+        | 'timeout'
+        | 'refused'
+        | 'unsupported'
+        | 'unreadable'
+        | 'cooldown'
     }
 
 export const POD_USAGE_PROVIDERS: readonly PodUsageProviderId[] = ['claude', 'chatgpt', 'gemini']
@@ -75,5 +86,5 @@ export const POD_USAGE_EMPTY_STATE: PodUsageState = {
   status: 'loading',
   usage: null,
   live: false,
-  refresh: { running: false, availableAt: null }
+  refresh: { running: false, availableAt: null, lastResult: null }
 }
