@@ -39,6 +39,9 @@ export const POD_USAGE_SIGN_IN_DETAIL = '接続先の PC でサインインし�
 export const POD_USAGE_OFFLINE_SWITCH = '接続すると切り替えられます'
 /** The host's list is being read again: a switch waits until it is. */
 export const POD_USAGE_HELD_SWITCH = 'アカウントの一覧を確認しています'
+/** The read that would settle a held list failed: 今すぐ更新 reads it again. */
+export const POD_USAGE_HELD_FAILED_SWITCH =
+  'アカウントの一覧を確認できませんでした。今すぐ更新で再試行できます'
 export const POD_USAGE_SAME_NAME_SUMMARY = '同じ名前のアカウントがあります'
 export const POD_USAGE_SAME_NAME_DETAIL = '接続先の PC で名前を付けて区別すると選べます'
 

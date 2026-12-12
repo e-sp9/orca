@@ -403,6 +403,16 @@ describe('the logins of a provider with two or more', () => {
     expect(onSwitch).not.toHaveBeenCalled()
   })
 
+  it('says 今すぐ更新 reads a held list again once its read failed, never that it is still being read (Astra m1)', async () => {
+    const onSwitch = vi.fn<Switch>()
+    await render(multi({ usage: demoPodUsage('held-fail', NOW) }), onSwitch)
+    await press(PERSONAL)
+    expect(texts()).toContain('アカウントの一覧を確認できませんでした。今すぐ更新で再試行できます')
+    expect(texts()).not.toContain('アカウントの一覧を確認しています')
+    expect(pressable(`${PERSONAL}-switch`)).toBeUndefined()
+    expect(onSwitch).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['light', POD_LIGHT],
     ['dark', POD_DARK]

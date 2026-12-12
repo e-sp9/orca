@@ -74,9 +74,12 @@ export type PodUsageAccount = {
 export type PodUsageAccountList = {
   /** This phone may switch here (the host's own logins, on a host that takes a phone's switch). */
   switchable: boolean
-  /** The host's list is being read again (after a frame PodChat couldn't take, or one it couldn't
-   *  place in order): nothing is switched here until it is. */
+  /** The host's list is being read again (since the stream opened, after a frame PodChat couldn't
+   *  take, or one it couldn't place in order): nothing is switched here until it is. */
   held: boolean
+  /** While held: the read that would settle it failed and nothing reads it again on its own;
+   *  今すぐ更新 (or opening the sheet again) reads it. */
+  checkFailed: boolean
   /** Moves whenever who is listed, who is in use, their names or whether one can be picked change
    *  (and whenever the host's list can't be trusted for a while); never comes back to an earlier
    *  number. A question asked under one revision is withdrawn under the next, and a switch names

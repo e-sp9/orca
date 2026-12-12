@@ -188,6 +188,7 @@ describe('the usage button', () => {
         accounts: {
           switchable: true,
           held: false,
+          checkFailed: false,
           revision: 1,
           list: [
             {

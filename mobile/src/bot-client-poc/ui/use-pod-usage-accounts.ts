@@ -74,6 +74,7 @@ export function usePodUsageAccounts(props: {
     ui,
     view: (provider) => {
       const held = listOf(provider)?.held === true
+      const checkFailed = held && listOf(provider)?.checkFailed === true
       return {
         ready:
           !offline &&
@@ -83,6 +84,7 @@ export function usePodUsageAccounts(props: {
           !state.refresh.running,
         offline: offline || props.onSwitch === undefined,
         held,
+        checkFailed,
         switchingKey: state.switching?.provider === provider ? state.switching.accountKey : null
       }
     },

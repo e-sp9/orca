@@ -5,12 +5,14 @@
 // in use or selected, or another email for one, than the last read did; when the sheet opens while
 // two or more are named (also when the first read failed or the host's capabilities came later);
 // at most every half minute either way; and right before a switch, which goes ahead only if that
-// read succeeds. Each read is numbered on the adapter's clock as it is asked: what it says (who is
-// in use and selected) moves Gemini's roster unless something newer did, and a switch's own answer
-// replaces the list unless a read asked after it did. Every answer is checked against the
-// connection it was asked on before it changes anything. This phone may switch them only where the
-// host says new chats run on agy (`chatUsesAgy: true`): a host that can't tell, or runs them
-// elsewhere, keeps the comparison without a switch.
+// read succeeds. What is compared is the roster in force, never an answer the rosters didn't take.
+// Each read is numbered on the adapter's clock as it is asked: what it says (who is in use and
+// selected) is shown over Gemini's roster unless something newer said otherwise, and a switch's own
+// answer replaces the list unless a read asked after it did. Every answer is checked against the
+// connection and the stream it was asked on before it changes anything; none of it ever says
+// where new chats run, which logins the host keeps, or lifts a hold (that is the rosters' alone).
+// This phone may switch them only where the host says new chats run on agy (`chatUsesAgy: true`):
+// a host that can't tell, or runs them elsewhere, keeps the comparison without a switch.
 import {
   ANTIGRAVITY_ACCOUNTS_RUNTIME_CAPABILITY,
   PHONE_PROVIDER_ACCOUNT_SWITCH_RUNTIME_CAPABILITY
@@ -22,8 +24,8 @@ import {
 } from '../../accounts/provider-account-operations'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { podGeminiEmailsAgree } from './rpc-pod-chat-usage-gemini-card'
+import type { PodUsageGeminiParts } from './rpc-pod-chat-usage-compose'
 import { podUsageFailureReason, type PodUsageRefreshFailure } from './rpc-pod-chat-usage-read'
-import type { PodUsageWire } from './rpc-pod-chat-usage-wire'
 
 export const POD_GEMINI_LIST_GAP_MS = 30_000
 const LIST_TIMEOUT_MS = 20_000
@@ -44,8 +46,10 @@ export function createPodGeminiLogins(
   deps: {
     /** A number on the adapter's clock for a read being asked. */
     ask: () => number
-    /** A read answered, asked at `asked`. */
-    onList: (state: AntigravityAccountState, asked: number) => void
+    /** The stream there is now: an answer asked on another changes nothing. */
+    stream: () => number
+    /** A read answered, asked at `asked` on the stream `stream`. */
+    onList: (state: AntigravityAccountState, asked: number, stream: number) => void
   }
 ) {
   let listed: AntigravityAccountState | null = null
@@ -80,8 +84,9 @@ export function createPodGeminiLogins(
     }
     lastAt = Date.now()
     const generation = client.getGeneration?.()
+    const stream = deps.stream()
     const asked = deps.ask()
-    const sameConnection = () => generation === client.getGeneration?.()
+    const sameConnection = () => generation === client.getGeneration?.() && stream === deps.stream()
     reading = listAntigravityAccounts
       .request(client, ANTIGRAVITY_HOST_TARGET, {
         timeoutMs: LIST_TIMEOUT_MS,
@@ -97,7 +102,7 @@ export function createPodGeminiLogins(
           listedOn = generation
           listedAt = asked
         }
-        deps.onList(state, asked)
+        deps.onList(state, asked, stream)
         return 'ok'
       })
       .catch((error: unknown): PodGeminiRead =>
@@ -146,14 +151,12 @@ export function createPodGeminiLogins(
         ]
       )
     },
-    /** A snapshot or a list arrived: read the host's list when it names other saved logins,
-     *  another one in use or selected, or another email for one. */
-    noteSnapshot(wire: PodUsageWire) {
-      const limits = wire.rateLimits
-      const roster =
-        limits.antigravityAccounts.kind === 'ok' ? limits.antigravityAccounts.value : []
+    /** Gemini's roster in force after a snapshot or a list: read the host's list when it names
+     *  other saved logins, another one in use or selected, or another email for one. */
+    noteRoster(parts: PodUsageGeminiParts | null) {
+      const roster = parts?.accounts.kind === 'ok' ? parts.accounts.value : []
       const host =
-        limits.antigravityTarget.kind !== 'ok' || limits.antigravityTarget.value.runtime === 'host'
+        parts !== null && (parts.target.kind !== 'ok' || parts.target.value.runtime === 'host')
       wanted = host && roster.length >= 2
       if (!wanted) {
         return

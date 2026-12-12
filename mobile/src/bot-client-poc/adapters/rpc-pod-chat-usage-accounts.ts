@@ -7,7 +7,8 @@
 // or workspace that is an id, a folder path or one of the host's internal names is never shown
 // (the next name in line is). Two rows nothing on the screen tells apart can't be picked. A row
 // whose PC needs a sign-in says so in its reading, which the merge keeps until a reading of that
-// login says otherwise, so a snapshot that only leaves the reading out never makes it pickable.
+// login says otherwise, so a snapshot that only leaves the reading out never makes it pickable;
+// Claude's System default known to have no login is held apart from its reading.
 import { HOST_SYSTEM_DEFAULT_USAGE_IDS } from '../../../../src/shared/agent-accounts/host-system-default-usage'
 import {
   getObservedAccountUsage,
@@ -36,11 +37,13 @@ import type {
 } from './rpc-pod-chat-usage-wire'
 
 /** What a projection needs besides the snapshot: the keys of this connection's logins, the marks
- *  of whose login a card reads, and the host's list of saved Google logins (read on its own) with
- *  whether this phone may switch them. */
+ *  of whose login a card reads, whether Claude's System default on the host is known to have no
+ *  login (rpc-pod-chat-usage-signin), and the host's list of saved Google logins (read on its own)
+ *  with whether this phone may switch them. */
 export type PodUsageProjectionContext = {
   keyFor: PodAccountKeyIssuer
   markFor: (slot: string) => string
+  claudeSystemSignedOut: boolean
   gemini: {
     listed: {
       accounts: readonly { id: string; email: string | null }[]
@@ -61,6 +64,7 @@ export const POD_USAGE_NO_CONTEXT: PodUsageProjectionContext = {
     looseKeys += 1
     return `mark-0-${looseKeys}`
   },
+  claudeSystemSignedOut: false,
   gemini: { listed: null, switchable: false }
 }
 
@@ -134,6 +138,8 @@ type HostListInput = {
   /** The provider's card: the reading of the login in use, as the projection chose it. */
   activeView: PodUsageReadingView
   keyFor: PodAccountKeyIssuer
+  /** Claude's System default is known to have no login (rpc-pod-chat-usage-signin). */
+  systemSignedOut: boolean
 }
 
 /** A listed login while the list is built: where it sorts, and what holds it. */
@@ -238,15 +244,9 @@ export function hostAccountList(input: HostListInput): PodUsageListed | null {
       provider === 'claude' ? roster.systemDefaultEmail : roster.systemDefault?.email,
       ids
     )
-    // Claude's System default with no credentials found and no login named: the phone can't tell
-    // a login is there to switch to (an API key may be in use), so it isn't one to pick. Its
-    // reading says so, and the merge keeps it until this login (no email still) is read fine.
-    const noLogin =
-      provider === 'claude' &&
-      !systemActive &&
-      email === null &&
-      raw?.status === 'unavailable' &&
-      raw.usageMetadata?.failureKind === 'missing-credentials'
+    // Claude's System default known to have no login: the phone can't tell a login is there to
+    // switch to (an API key may be in use), so it isn't one to pick until one shows.
+    const noLogin = provider === 'claude' && !systemActive && input.systemSignedOut
     rows.push({
       key: keyFor({
         provider: id,
@@ -258,12 +258,8 @@ export function hostAccountList(input: HostListInput): PodUsageListed | null {
       detail: email,
       active: systemActive,
       blocked: null,
-      hold: sharedInUse ? 'shared' : null,
-      reading: sharedInUse
-        ? POD_USAGE_UNREAD
-        : noLogin
-          ? { ...reading, issue: 'sign-in' }
-          : reading,
+      hold: sharedInUse ? 'shared' : noLogin ? 'needs-sign-in' : null,
+      reading: sharedInUse ? POD_USAGE_UNREAD : reading,
       order: systemActive ? 0 : 1 + saved.length
     })
   }
@@ -307,5 +303,11 @@ export function podListOf(rows: PodUsageRow[], switchable: boolean): PodUsageLis
       blocked: null,
       reading: row.reading
     }))
-  return { list: podSettleAccounts({ switchable, held: false, revision: 0, list }, holds), holds }
+  return {
+    list: podSettleAccounts(
+      { switchable, held: false, checkFailed: false, revision: 0, list },
+      holds
+    ),
+    holds
+  }
 }

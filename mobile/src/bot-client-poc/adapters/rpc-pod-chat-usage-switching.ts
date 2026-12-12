@@ -1,13 +1,14 @@
 // The usage sheet's two ways to other logins: a quiet read of the ones unread or a few minutes old
-// (or of every roster, while one is held) when the sheet opens, and a switch to one of them. A
-// switch is checked against what the sheet shows now, right before it is sent: the stream is live
-// and the provider's roster not held, the key is one of this connection and stream, the list is
-// still at the revision the question was asked under, the login is listed, not in use and can be
-// picked (its merged reading included), and the host takes this phone's switch for that provider.
-// For Gemini, the host's own list is read first and must answer: what it says (who is in use and
-// selected, which logins, where new chats run) moves the list, so a question asked before anything
-// there changed is withdrawn rather than sent. It runs alone (not beside another switch or
-// 今すぐ更新) and is said in the usage state while it runs, so every button can wait for it.
+// (or of every roster, while one is held; at once, while a held list is read again by nothing on
+// its own) when the sheet opens, and a switch to one of them. A switch is checked against what the
+// sheet shows now, right before it is sent: the stream is live and the provider's roster not held,
+// the key is one of this connection and stream, the list is still at the revision the question was
+// asked under, the login is listed, not in use and can be picked (its merged reading included), and
+// the host takes this phone's switch for that provider. For Gemini, the host's own list is read
+// first and must answer: what it says (who is in use and selected, which logins, whether new chats
+// run on agy) moves the list's revision, so a question asked before anything there changed is
+// withdrawn rather than sent. It runs alone (not beside another switch or 今すぐ更新) and is said in
+// the usage state while it runs, so every button can wait for it.
 import { podUsageWantsStaleRead } from '../core/pod-usage-accounts'
 import type {
   PodUsageProviderId,
@@ -16,15 +17,12 @@ import type {
 } from '../core/pod-usage-model'
 import type { AntigravityAccountState } from '../../accounts/provider-account-operations'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
-import {
-  runPodAccountSwitch,
-  type PodReadBack,
-  type PodShownInUse
-} from './rpc-pod-chat-account-switch'
+import { runPodAccountSwitch, type PodReadBack } from './rpc-pod-chat-account-switch'
 import type { PodGeminiLogins, PodGeminiRead } from './rpc-pod-chat-usage-gemini'
 import type { PodAccountRef, PodUsageAccountKeys } from './rpc-pod-chat-usage-keys'
 import type { PodUsageListAnswer, PodUsageListReader } from './rpc-pod-chat-usage-read'
 import type { PodUsageSentMark } from './rpc-pod-chat-usage-roster'
+import type { PodSwitchVerdict } from './rpc-pod-chat-usage-watch'
 import type { PodUsageRoster, PodUsageWire } from './rpc-pod-chat-usage-wire'
 
 /** The sheet's own read of other logins' stale usage waits this long after any read. */
@@ -75,16 +73,31 @@ export function createPodUsageSwitching(deps: {
   refreshing: () => boolean
   /** A screen listens. */
   listening: () => boolean
-  takeList: (answer: PodUsageListAnswer) => void
-  mark: () => PodUsageSentMark
-  /** The login the host uses for the provider by the roster in force (null: System default). */
-  inUse: (provider: PodUsageProviderId) => string | null | undefined
+  /** Takes a list's answer: false when it was asked on another stream. */
+  takeList: (answer: PodUsageListAnswer) => boolean
+  /** A switch being sent to `target` (from `before`): its mark, and the rosters watched. */
+  mark: (
+    provider: PodUsageProviderId,
+    target: string | null,
+    before: string | null | undefined
+  ) => PodUsageSentMark
+  /** The switch is done: the rosters are no longer watched. */
+  unwatch: () => void
+  stream: () => number
+  /** The provider's list is held; with no provider, some list is held by more than the stream
+   *  opening (a frame PodChat couldn't take or place). */
+  held: (provider?: PodUsageProviderId) => boolean
+  verdict: () => PodSwitchVerdict
+  /** One plain list asked now for a held list nothing reads again on its own. */
+  recheck: () => void
+  /** A read or a switch started or ended: what the sheet says of a held list may have changed. */
+  readsMoved: () => void
   onSelected: (
     provider: 'claude' | 'chatgpt',
     roster: PodUsageRoster,
     sent: PodUsageSentMark
-  ) => boolean
-  onGeminiSelected: (state: AntigravityAccountState, sent: PodUsageSentMark) => boolean
+  ) => void
+  onGeminiSelected: (state: AntigravityAccountState, sent: PodUsageSentMark) => void
 }) {
   const { client, gemini, reader } = deps
   let switching: Promise<PodUsageSwitchOutcome> | null = null
@@ -98,10 +111,9 @@ export function createPodUsageSwitching(deps: {
     const googleRead = provider !== 'gemini' || listed !== null
     try {
       const answer = await reader.request({ refreshUsage: false }, READ_TIMEOUT_MS)
-      if (!answer) {
+      if (!answer || !deps.takeList(answer)) {
         return { read: false, agree: true }
       }
-      deps.takeList(answer)
       return { read: googleRead, agree: listed === null || geminiAgrees(listed, answer.wire) }
     } catch {
       // The stream still brings the change.
@@ -151,23 +163,6 @@ export function createPodUsageSwitching(deps: {
     return { ref, before: before?.accountId }
   }
 
-  /** Who the host uses now by the roster the sheet shows (also where one login is left and the
-   *  list closed): the login switched to, the one before, or another (or unknown). */
-  const shownInUse = (
-    provider: PodUsageProviderId,
-    target: string | null,
-    before: string | null | undefined
-  ): PodShownInUse => {
-    const inUse = deps.inUse(provider)
-    return inUse === undefined
-      ? 'other'
-      : inUse === target
-        ? 'target'
-        : inUse === before
-          ? 'before'
-          : 'other'
-  }
-
   const run = async (
     provider: PodUsageProviderId,
     accountKey: string,
@@ -186,24 +181,33 @@ export function createPodUsageSwitching(deps: {
     if ('status' in allowed) {
       return allowed
     }
-    return runPodAccountSwitch(
-      {
-        client,
-        mark: deps.mark,
-        readBack,
-        onSelected: deps.onSelected,
-        onGeminiSelected: deps.onGeminiSelected,
-        shownInUse: () => shownInUse(provider, allowed.ref.accountId, allowed.before)
-      },
-      allowed.ref
-    )
+    try {
+      return await runPodAccountSwitch(
+        {
+          client,
+          mark: () => deps.mark(provider, allowed.ref.accountId, allowed.before),
+          stream: deps.stream,
+          readBack,
+          onSelected: deps.onSelected,
+          onGeminiSelected: deps.onGeminiSelected,
+          held: () => deps.held(provider),
+          verdict: deps.verdict
+        },
+        allowed.ref
+      )
+    } finally {
+      deps.unwatch()
+    }
   }
 
   return {
     busy: () => switching !== null,
+    /** The sheet's own read is on its way. */
+    reading: () => staleReading,
     /** The sheet opened: other logins unread or a few minutes old are read again, without forcing
      *  the providers (the host keeps its own minute between reads and any Retry-After), and so is
-     *  every roster while one is held (a frame PodChat couldn't take or place). */
+     *  every roster while one is held (a frame PodChat couldn't take or place). A held list that
+     *  nothing reads again on its own (its read failed) is read at once with a plain list. */
     readStaleUsage(): void {
       gemini.readSoon()
       const usage = deps.state().usage
@@ -212,16 +216,22 @@ export function createPodUsageSwitching(deps: {
         switching ||
         deps.refreshing() ||
         !deps.listening() ||
-        client.getState() !== 'connected' ||
+        client.getState() !== 'connected'
+      ) {
+        return
+      }
+      if ((usage?.providers ?? []).some((provider) => provider.accounts?.checkFailed === true)) {
+        deps.recheck()
+        return
+      }
+      if (
         Date.now() - reader.lastAt() < POD_USAGE_STALE_READ_GAP_MS ||
-        !(
-          podUsageWantsStaleRead(usage, Date.now()) ||
-          (usage?.providers ?? []).some((provider) => provider.accounts?.held === true)
-        )
+        !(podUsageWantsStaleRead(usage, Date.now()) || deps.held())
       ) {
         return
       }
       staleReading = true
+      deps.readsMoved()
       void reader
         .request({ refreshUsage: false, refreshStaleUsage: true }, READ_TIMEOUT_MS)
         .then((answer) => {
@@ -232,6 +242,7 @@ export function createPodUsageSwitching(deps: {
         .catch(() => {})
         .finally(() => {
           staleReading = false
+          deps.readsMoved()
         })
     },
     switchUsageAccount(
@@ -250,7 +261,9 @@ export function createPodUsageSwitching(deps: {
       switching = run(provider, accountKey, revision).finally(() => {
         switching = null
         deps.emit({ switching: null })
+        deps.readsMoved()
       })
+      deps.readsMoved()
       return switching
     }
   }

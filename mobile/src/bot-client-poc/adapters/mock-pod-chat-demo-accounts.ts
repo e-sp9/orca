@@ -117,6 +117,7 @@ export function demoProviderOf(
     accounts: {
       switchable: true,
       held: false,
+      checkFailed: false,
       revision,
       list: [active, ...logins.filter((each) => each !== active)]
     }

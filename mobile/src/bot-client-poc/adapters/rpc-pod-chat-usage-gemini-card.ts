@@ -24,11 +24,7 @@ import {
   providerOf,
   slotOf
 } from './rpc-pod-chat-usage-rows'
-import type {
-  PodUsageAntigravityRoster,
-  PodUsageReading,
-  PodUsageWire
-} from './rpc-pod-chat-usage-wire'
+import type { PodUsageAntigravityRoster, PodUsageWire } from './rpc-pod-chat-usage-wire'
 
 /**
  * Gemini: Antigravity's breakdown first (its own models, and the Claude and GPT models it serves),
@@ -93,6 +89,16 @@ function onlyActive(roster: PodUsageAntigravityRoster) {
   return actives.length === 1 ? actives[0] : null
 }
 
+/** A reading's owner stamp and the roster name the login by the same email (or one names none). */
+function sameEmail(
+  stamp: { email?: string | null },
+  entry: { email?: string | null } | null | undefined
+): boolean {
+  const stamped = stamp.email?.trim().toLowerCase()
+  const listed = entry?.email?.trim().toLowerCase()
+  return !stamped || !listed || stamped === listed
+}
+
 /** The host's list and the snapshot name a login by the same email (or one of them names none). */
 export function podGeminiEmailsAgree(
   account: { id: string; email: string | null },
@@ -123,7 +129,9 @@ function geminiReading(
   const owned =
     antigravity !== null &&
     antigravity.usageMetadata?.unverifiableOwner !== true &&
-    (roster.length === 0 || stamp === undefined || (stamp.id !== null && stamp.id === activeId))
+    (roster.length === 0 ||
+      stamp === undefined ||
+      (stamp.id !== null && stamp.id === activeId && sameEmail(stamp, activeAccount)))
   const target = limits.antigravityTarget.kind === 'ok' ? limits.antigravityTarget.value : null
   const slot = slotOf([
     'antigravity',
@@ -193,9 +201,13 @@ type GeminiListInput = {
 }
 
 /** A saved login's last reading, only when it is that login's: an Antigravity reading whose stamp
- *  names no one else and whose owner the host could vouch for (a reading without a stamp, as the
- *  host keeps its cache, counts for the login it is cached under). */
-function cachedGeminiView(id: string, last: PodUsageReading | null): PodUsageReadingView {
+ *  names no one else (by id, nor by another email) and whose owner the host could vouch for (a
+ *  reading without a stamp, as the host keeps its cache, counts for the login it is cached under). */
+function cachedGeminiView(
+  id: string,
+  entry: PodUsageAntigravityRoster[number] | undefined
+): PodUsageReadingView {
+  const last = entry?.rateLimits ?? null
   const metadata = last?.usageMetadata
   if (
     !last ||
@@ -203,7 +215,8 @@ function cachedGeminiView(id: string, last: PodUsageReading | null): PodUsageRea
     !hasWindows(last) ||
     metadata?.invalidAttribution ||
     metadata?.unverifiableOwner === true ||
-    (metadata?.account !== undefined && metadata.account.id !== id)
+    (metadata?.account !== undefined &&
+      (metadata.account.id !== id || !sameEmail(metadata.account, entry)))
   ) {
     return POD_USAGE_UNREAD
   }
@@ -258,9 +271,7 @@ export function geminiAccountList(input: GeminiListInput): PodUsageListed | null
       active,
       blocked: null,
       hold: null,
-      reading: active
-        ? podViewOf(input.activeView)
-        : cachedGeminiView(account.id, entry?.rateLimits ?? null),
+      reading: active ? podViewOf(input.activeView) : cachedGeminiView(account.id, entry),
       order: active ? 0 : 1 + index
     }
   })

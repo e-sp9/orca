@@ -1,7 +1,8 @@
 // The demo host's AI usage: made-up numbers in a few situations (calm, little left, a limit hit,
 // a failed provider, nothing set up, an old reading, several Claude logins to compare and switch,
-// one whose switch never answers), all relative to the moment it is asked, so a screenshot reads
-// the same whenever it is taken. No real account or plan is in here.
+// one whose switch never answers, one whose list couldn't be read again until 今すぐ更新), all
+// relative to the moment it is asked, so a screenshot reads the same whenever it is taken. No real
+// account or plan is in here.
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import { demoAccountSwitch, demoClaudeLogins, demoProviderOf } from './mock-pod-chat-demo-accounts'
 import {
@@ -25,6 +26,7 @@ export const POD_DEMO_USAGE_SCENARIOS = [
   'refresh-fail',
   'multi',
   'switch-fail',
+  'held-fail',
   'none'
 ] as const
 
@@ -200,9 +202,17 @@ export function demoPodUsage(scenario: PodDemoUsageScenario, now: number): PodUs
     case 'refresh-fail':
       return { providers: snapshotOf(NUMBERS.normal, now, now - MINUTE) }
     case 'multi':
-    case 'switch-fail': {
+    case 'switch-fail':
+    case 'held-fail': {
       const [claude, ...rest] = snapshotOf(NUMBERS.normal, now, now - MINUTE)
-      return { providers: [demoProviderOf(claude, demoClaudeLogins(now)), ...rest] }
+      const listed = demoProviderOf(claude, demoClaudeLogins(now))
+      const held = scenario === 'held-fail' && listed.accounts
+      return {
+        providers: [
+          held ? { ...listed, accounts: { ...held, held: true, checkFailed: true } } : listed,
+          ...rest
+        ]
+      }
     }
   }
 }
@@ -231,7 +241,7 @@ export function demoUsageFacade(
     state = { ...state, ...next }
     listeners.forEach((listener) => listener(state))
   }
-  const logins = scenario === 'multi' || scenario === 'switch-fail'
+  const logins = scenario === 'multi' || scenario === 'switch-fail' || scenario === 'held-fail'
   return {
     ...(logins
       ? {
@@ -270,9 +280,16 @@ export function demoUsageFacade(
               ? {}
               : {
                   usage: {
-                    providers: state.usage.providers.map((provider) =>
-                      provider.updatedAt === null ? provider : { ...provider, updatedAt: at }
-                    )
+                    // Read again: a held list is settled.
+                    providers: state.usage.providers.map((provider) => ({
+                      ...provider,
+                      updatedAt: provider.updatedAt === null ? null : at,
+                      accounts: provider.accounts && {
+                        ...provider.accounts,
+                        held: false,
+                        checkFailed: false
+                      }
+                    }))
                   }
                 }),
             refresh: { running: false, availableAt: at + DEMO_COOLDOWN_MS, lastResult }

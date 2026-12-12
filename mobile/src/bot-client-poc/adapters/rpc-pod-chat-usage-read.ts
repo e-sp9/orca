@@ -1,6 +1,7 @@
 // PodChat's own typed `accounts.list` for usage: an answer counts only on the connection it was
-// asked on, and each request takes a ticket from the merge as it is sent, so a late answer can be
-// told from a newer one. A failure is said in PodChat's words; the host's message never leaves.
+// asked on, and each request takes a ticket as it is sent (its number, and the stream it was asked
+// on), so a late answer can be told from a newer one and one asked on an earlier stream from one of
+// this stream. A failure is said in PodChat's words; the host's message never leaves.
 import { isRpcDeliveryUnknown } from '../../transport/rpc/rpc-delivery-ambiguity'
 import { RpcIncompatibleReplyError } from '../../transport/rpc/rpc-incompatible-reply-error'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'

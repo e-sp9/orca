@@ -23,9 +23,9 @@ import {
 import { podSettleAccounts, type PodUsageHold } from './rpc-pod-chat-usage-accounts'
 import type { PodUsageProjection } from './rpc-pod-chat-usage-projection'
 
-/** When a list request was asked: the merge's count of answers so far, and its own number on the
- *  rosters' clock. */
-export type PodUsageListTicket = { at: number; rosters: number }
+/** When a list request was asked: the merge's count of answers so far, its own number on the
+ *  rosters' clock, and the stream it was asked on (an answer asked on another changes nothing). */
+export type PodUsageListTicket = { at: number; rosters: number; stream: number }
 
 type Source =
   | { kind: 'stream' }

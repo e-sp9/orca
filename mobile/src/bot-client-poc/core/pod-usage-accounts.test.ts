@@ -256,6 +256,7 @@ describe('a switch', () => {
     const list = {
       switchable: true,
       held: false,
+      checkFailed: false,
       revision: 1,
       list: [account({ active: true }), account({ key: 'login-2' })]
     }
@@ -295,6 +296,7 @@ describe('the read when the sheet opens', () => {
         accounts: {
           switchable: true,
           held: false,
+          checkFailed: false,
           revision: 1,
           list: [account({ active: true }), ...others]
         }

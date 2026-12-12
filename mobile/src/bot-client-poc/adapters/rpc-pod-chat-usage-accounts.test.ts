@@ -3,6 +3,7 @@ import type { PodUsageAccount, PodUsageProvider } from '../core/pod-usage-model'
 import { podLoginLabel } from './rpc-pod-chat-usage-labels'
 import { createPodUsageAccountKeys } from './rpc-pod-chat-usage-keys'
 import { projectPodUsage } from './rpc-pod-chat-usage-projection'
+import { createPodClaudeSystemSignIn } from './rpc-pod-chat-usage-signin'
 import {
   MINUTE,
   POD_USAGE_SECRETS,
@@ -57,9 +58,11 @@ function project(
   const snapshot = hostUsageSnapshot(NOW)
   bend?.(snapshot)
   const keys = createPodUsageAccountKeys()
-  return projectPodUsage(PodUsageWireSchema.parse(snapshot), {
+  const wire = PodUsageWireSchema.parse(snapshot)
+  return projectPodUsage(wire, {
     keyFor: keys.issuer(1),
     markFor: keys.markFor,
+    claudeSystemSignedOut: createPodClaudeSystemSignIn().observe(wire, 1),
     gemini
   }).providers
 }
@@ -545,6 +548,45 @@ describe('names the sheet shows', () => {
         })
       })
       expect(rows(chatgpt)[0], displayName).toMatchObject({ name: 'person@example.test' })
+    }
+  })
+
+  it('never shows a folder after any mark, nor an email naming one (Astra M5)', () => {
+    for (const displayName of [
+      '仕事・/Users/demo/key',
+      '保存先→/Users/example/data',
+      '組織#C:\\Users\\example\\demo',
+      '設定/.config',
+      'メモ#~/notes',
+      '共有#\\\\server\\share',
+      '保存先→C:/Users',
+      'a/b/c'
+    ]) {
+      const [claude] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName })
+      })
+      expect(rows(claude)[0], displayName).toMatchObject({ name: 'person@example.test' })
+    }
+    for (const email of [
+      'local@/Users/me/.config',
+      'local@example.test/x',
+      'local@example.test\\x',
+      'local @example.test',
+      'local@\u0007example.test'
+    ]) {
+      const [claude] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName: undefined, email })
+      })
+      expect(rows(claude)[0], email).toMatchObject({ name: '保存済みのアカウント' })
+      expect(JSON.stringify(rows(claude)), email).not.toContain('/Users/me')
+    }
+    // A name with spaces around its slash, a slash between two words, and an ordinary email stay.
+    for (const displayName of ['A / B', 'R&D/営業']) {
+      const [claude] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName })
+      })
+      expect(rows(claude)[0], displayName).toMatchObject({ name: displayName })
+      expect(rows(claude)[0].detail, displayName).toContain('person@example.test')
     }
   })
 })

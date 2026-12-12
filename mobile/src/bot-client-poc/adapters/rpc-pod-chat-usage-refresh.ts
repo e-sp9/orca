@@ -27,6 +27,8 @@ export function createPodUsageRefresh(deps: {
   failedWithNothing: (reason: PodUsageRefreshFailure) => void
   /** A switch is on its way. */
   switching: () => boolean
+  /** The read started or ended: what the sheet says of a held list may have changed. */
+  readsMoved: () => void
 }) {
   const { client, emit } = deps
   let refreshing: Promise<PodUsageRefreshOutcome> | null = null
@@ -92,8 +94,10 @@ export function createPodUsageRefresh(deps: {
       refreshing = run().then((outcome) => {
         refreshing = null
         finish(outcome)
+        deps.readsMoved()
         return outcome
       })
+      deps.readsMoved()
       return refreshing
     }
   }

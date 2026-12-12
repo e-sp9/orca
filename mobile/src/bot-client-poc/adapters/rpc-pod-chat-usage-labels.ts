@@ -32,6 +32,26 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
  */
 const PATH =
   /(?:^|[\s=:;,|(){}[\]<>"'`“”‘’：；，、。（）［］｛｝〈〉《》「」『』【】＝])(?:\/(?=\S)|~[^\s\\/]*[\\/]|[A-Za-z]:[\\/]|\\\\)/
+/**
+ * A folder anywhere, whatever comes before it (`仕事・/Users/…`, `保存先→/…`, `組織#C:\…`): two or
+ * more levels with no space around a slash (`/Users/demo/key`; `A / B` is a name), a hidden folder
+ * (`/.config`), a home folder (`~/`, `~someone/`), a Windows drive (`C:\`, `C:/`) or share
+ * (`\\server\`).
+ */
+const PATH_ANYWHERE = [
+  /\/(?:[\w.-]+\/)+[\w.-]+/,
+  /\/\.[\w-]/,
+  /~[\w.-]*[\\/]/,
+  /[A-Za-z]:\\/,
+  /(?:^|[^A-Za-z0-9])[A-Za-z]:\//,
+  /\\\\[\w.-]+\\/
+]
+
+/** The text names a folder somewhere in it. */
+function namesFolder(label: string): boolean {
+  return PATH.test(label) || PATH_ANYWHERE.some((pattern) => pattern.test(label))
+}
+
 /** The host's own names for its parts, which the phone's screens never show. */
 const INTERNAL = /orca|codex|antigravity/i
 
@@ -60,7 +80,7 @@ export function podShownName(
     namesId(label, ids) ||
     ID_LIKE.test(label) ||
     UUID.test(label) ||
-    PATH.test(label) ||
+    namesFolder(label) ||
     INTERNAL.test(label)
   ) {
     return null
@@ -72,20 +92,26 @@ export function podShownName(
  * A login's email as the sheet shows it. The email is the owner's own sign-in name and is shown as
  * it is, even in the rare case that a real address contains one of the host's internal names (an
  * address at a domain of that name): it is the person's address, never an internal id, and the sheet
- * alone shows it. Anything that isn't an address (no @, spaces, an id, a folder) is not shown.
+ * alone shows it. Anything that isn't an address is not shown: no @, a space or a control or
+ * direction mark anywhere in it, a slash or backslash (`local@/Users/me/.config`), an id, a folder.
  */
 export function podShownEmail(
   value: string | null | undefined,
   ids: ReadonlySet<string>
 ): string | null {
-  const label = podLoginLabel(value, 254)
+  if (typeof value !== 'string') {
+    return null
+  }
+  const trimmed = value.trim()
+  const label = podLoginLabel(trimmed, 254)
   if (
     !label ||
+    label !== trimmed ||
     !label.includes('@') ||
-    /\s/.test(label) ||
+    /[\s/\\]/.test(label) ||
     ids.has(label.toLowerCase()) ||
     UUID.test(label) ||
-    PATH.test(label)
+    namesFolder(label)
   ) {
     return null
   }

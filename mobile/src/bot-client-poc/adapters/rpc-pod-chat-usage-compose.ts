@@ -2,9 +2,13 @@
 // provider's roster replaced by the one in force, and only the readings of a login whose sign-in
 // (email, organisation, provider and workspace ids, runtime) is the same in the answer's own roster
 // as in the roster in force kept. A late answer never puts a previous sign-in's numbers under the
-// login now there, nor a reading of another runtime target under this one.
+// login now there, nor a reading of another runtime target under this one. Antigravity's card
+// without its owner's stamp counts only where the answer's own roster and the one in force name the
+// same login in use (by id, and by email where both name one).
 import { HOST_SYSTEM_DEFAULT_USAGE_IDS } from '../../../../src/shared/agent-accounts/host-system-default-usage'
+import type { PodUsageProviderId } from '../core/pod-usage-model'
 import { podSavedIdentity, podSystemIdentity } from './rpc-pod-chat-usage-labels'
+import type { AntigravityAccountState } from '../../accounts/provider-account-operations'
 import type {
   PodUsageAntigravityRoster,
   PodUsageInactive,
@@ -62,6 +66,36 @@ function signedIn(
     : null
 }
 
+/** Who is signed in to a login of the rosters as text (for ChatGPT's System default, also whether
+ *  the host holds a login there); for a Google login, its email in the roster and in Gemini's own
+ *  list. Null when the roster doesn't list it. Compared inside the adapter only. */
+export function podLoginIdentity(
+  parts: PodUsageRosterParts,
+  id: PodUsageProviderId,
+  accountId: string | null,
+  listed: AntigravityAccountState | null
+): string | null {
+  if (id === 'gemini') {
+    const accounts = parts.gemini.accounts
+    const entry =
+      accounts.kind === 'ok'
+        ? accounts.value.find((each) => each.accountId === accountId)
+        : undefined
+    const own = listed?.accounts.find((each) => each.id === accountId)
+    return entry ? JSON.stringify([emailOf(entry), emailOf(own)]) : null
+  }
+  const roster = parts[id].roster
+  if (roster.kind !== 'ok') {
+    return null
+  }
+  const signedInAs = signedIn(id === 'claude' ? 'claude' : 'codex', roster.value, accountId)
+  if (signedInAs === null || id !== 'chatgpt' || accountId !== null) {
+    return signedInAs
+  }
+  const system = roster.value.systemDefault
+  return JSON.stringify([signedInAs, system?.hasAuth ?? null, system?.authKind ?? null])
+}
+
 /** The login a reading names by its stamp, else `fallback`. */
 function stampOf(reading: PodUsageReading | null | undefined, fallback: string | null) {
   const metadata = reading?.usageMetadata
@@ -116,8 +150,30 @@ function hostReadings(
   }
 }
 
-const emailOf = (entry: { email?: string | null } | undefined) =>
-  entry?.email?.trim().toLowerCase() ?? null
+function emailOf(entry: { email?: string | null } | undefined): string | null {
+  return entry?.email?.trim().toLowerCase() || null
+}
+
+/** The one login a Google roster shows in use, by id and email; null when none or more than one. */
+function onlyActive(entries: PodUsageAntigravityRoster) {
+  const actives = entries.filter((entry) => entry.active)
+  return actives.length === 1 ? actives[0] : null
+}
+
+/** Two Google rosters name the same login in use: the same id (or none in either), and the same
+ *  email where both name one. */
+function sameInUse(left: PodUsageAntigravityRoster, right: PodUsageAntigravityRoster): boolean {
+  const one = onlyActive(left)
+  const other = onlyActive(right)
+  if (!one || !other) {
+    return one === other
+  }
+  const emails = [emailOf(one), emailOf(other)]
+  return (
+    one.accountId === other.accountId &&
+    (emails[0] === null || emails[1] === null || emails[0] === emails[1])
+  )
+}
 
 /** The snapshot with each provider's roster replaced by the one in force, keeping only the
  *  readings of logins signed in as they are there. Gemini's saved logins keep the snapshot's own
@@ -160,12 +216,17 @@ export function podComposeUsage(wire: PodUsageWire, parts: PodUsageRosterParts):
     )
   )
   const antigravity = limits.antigravity
-  const stamp = antigravity.kind === 'ok' ? antigravity.value.usageMetadata?.account?.id : undefined
+  const owner = antigravity.kind === 'ok' ? antigravity.value.usageMetadata?.account : undefined
+  const stamp = owner?.id
+  // Without its owner's stamp, the card is the answer's own login in use's: only where that is
+  // the login in use now. With one, that login's own reading, under the same email here too.
   const mainKept =
     sameTarget &&
-    (typeof stamp !== 'string' ||
-      !incoming.some((entry) => entry.accountId === stamp) ||
-      sameLogin(stamp))
+    (owner === undefined
+      ? sameInUse(incoming, inForce)
+      : typeof stamp !== 'string' ||
+        !incoming.some((entry) => entry.accountId === stamp) ||
+        sameLogin(stamp))
   return {
     claude: parts.claude.roster,
     codex: parts.chatgpt.roster,

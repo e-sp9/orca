@@ -202,30 +202,36 @@ describe('a switch', () => {
 })
 
 describe('the host’s answer and what the sheet shows', () => {
-  it('keeps the login the host confirmed while the read back fails and a frame repeats the old roster, until a list places it', async () => {
-    const setup = usageHarness()
-    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
-    const outcome = setup.switchTo('claude', B)
-    setup.pending[0].reply(selected('acct-claude-b'))
-    await settle()
-    // The stream hasn't caught up yet: a frame repeating its old roster, which can't be placed.
-    setup.push({
-      type: 'snapshot',
-      snapshot: claudeOn('acct-claude-a', (value) => {
-        value.rateLimits.claude.updatedAt += MINUTE
+  it('keeps the login the host confirmed while a frame repeating the old roster holds the list, and says done only once a read after it names that login (Astra M1)', async () => {
+    for (const after of ['acct-claude-b', 'acct-claude-a'] as const) {
+      const setup = usageHarness()
+      setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
+      const outcome = setup.switchTo('claude', B)
+      setup.pending[0].reply(selected('acct-claude-b'))
+      await settle()
+      // The stream hasn't caught up yet: a frame repeating its old roster, which can't be placed.
+      setup.push({
+        type: 'snapshot',
+        snapshot: claudeOn('acct-claude-a', (value) => {
+          value.rateLimits.claude.updatedAt += MINUTE
+        })
       })
-    })
-    expect(setup.inUse()).toBe(B)
-    expect(setup.accounts('claude')?.held).toBe(true)
-    setup.pending[1].fail(markRpcDeliveryUnknown(new Error('Request timed out')))
-    await expect(outcome).resolves.toEqual({ status: 'ok' })
-    expect(setup.inUse()).toBe(B)
-    // Once the switch is done, one list asked after that frame places it.
-    expect(setup.sent()[2]).toEqual(['accounts.list', { refreshUsage: false }])
-    setup.pending[2].reply(claudeOn('acct-claude-b'))
-    await settle()
-    expect(setup.inUse()).toBe(B)
-    expect(setup.accounts('claude')?.held).toBe(false)
+      expect(setup.inUse()).toBe(B)
+      expect(setup.accounts('claude')?.held).toBe(true)
+      setup.pending[1].fail(markRpcDeliveryUnknown(new Error('Request timed out')))
+      await settle()
+      // Still held after the read back: read back once more, asked after that frame.
+      expect(setup.sent()[2]).toEqual(['accounts.list', { refreshUsage: false }])
+      setup.pending[2].reply(claudeOn(after))
+      await expect(outcome, after).resolves.toEqual(
+        after === 'acct-claude-b'
+          ? { status: 'ok' }
+          : { status: 'failed', reason: 'unknown-result' }
+      )
+      expect(setup.inUse()).toBe(after === 'acct-claude-b' ? B : 'Person')
+      expect(setup.accounts('claude')?.held).toBe(false)
+      expect(setup.sentOf('accounts.list')).toHaveLength(2)
+    }
   })
 
   it('shows what the read back says when it is newer than the host’s answer, and says unknown', async () => {

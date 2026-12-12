@@ -215,7 +215,8 @@ function accountProvider(
           active: active?.usageMetadata?.invalidAttribution ? null : active,
           inactive,
           activeView: shown,
-          keyFor: context.keyFor
+          keyFor: context.keyFor,
+          systemSignedOut: id === 'claude' && context.claudeSystemSignedOut
         })
   return {
     provider: { ...shown, activeMark: context.markFor(slot), accounts: listed?.list ?? null },

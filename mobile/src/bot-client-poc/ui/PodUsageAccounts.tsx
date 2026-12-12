@@ -10,6 +10,7 @@
 import { useRef, type ComponentRef } from 'react'
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import {
+  POD_USAGE_HELD_FAILED_SWITCH,
   POD_USAGE_HELD_SWITCH,
   POD_USAGE_OFFLINE_SWITCH,
   podUsageAccountNote,
@@ -69,6 +70,8 @@ export type PodUsageSwitchView = {
   offline: boolean
   /** The host's list is being read again: the sheet says so instead of offering a switch. */
   held: boolean
+  /** While held, its read failed: the sheet says 今すぐ更新 reads it again. */
+  checkFailed: boolean
   /** The login whose switch is on its way, if it is this provider's. */
   switchingKey: string | null
 }
@@ -118,7 +121,11 @@ function SwitchArea(props: {
     return <Text style={[styles.note, { color: theme.ink3 }]}>{POD_USAGE_OFFLINE_SWITCH}</Text>
   }
   if (view.held && !switching && !props.confirming) {
-    return <Text style={[styles.note, { color: theme.ink3 }]}>{POD_USAGE_HELD_SWITCH}</Text>
+    return (
+      <Text style={[styles.note, { color: theme.ink3 }]}>
+        {view.checkFailed ? POD_USAGE_HELD_FAILED_SWITCH : POD_USAGE_HELD_SWITCH}
+      </Text>
+    )
   }
   if (props.confirming || switching) {
     return (

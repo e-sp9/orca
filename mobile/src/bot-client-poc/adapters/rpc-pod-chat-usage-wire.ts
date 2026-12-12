@@ -44,7 +44,14 @@ const UsageMetadataSchema = z
     authFailureAccount: ReadingAccountSchema.extend({ accountId: AccountId })
       .optional()
       .catch(undefined),
-    account: z.object({ id: AccountId.nullable() }).optional().catch({ id: null }),
+    // Antigravity's owner: its id, and the email it names (compared with the roster's, never shown).
+    account: z
+      .object({
+        id: AccountId.nullable(),
+        email: z.string().nullable().optional().catch(undefined)
+      })
+      .optional()
+      .catch({ id: null }),
     unverifiableOwner: z.boolean().optional().catch(true)
   })
   .transform((metadata) => ({
