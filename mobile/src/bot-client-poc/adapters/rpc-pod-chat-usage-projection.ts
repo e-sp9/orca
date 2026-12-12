@@ -12,21 +12,15 @@ import { resolveClaudeRuntimeSelection } from '../../../../src/shared/claude-run
 import type { PodUsageProvider, PodUsageProviderId } from '../core/pod-usage-model'
 import {
   POD_USAGE_NO_CONTEXT,
-  geminiAccountList,
+  POD_USAGE_NO_HOLDS,
   hostAccountList,
+  type PodUsageHold,
+  type PodUsageProjected,
   type PodUsageProjectionContext
 } from './rpc-pod-chat-usage-accounts'
-import type { PodAccountKeyIssuer } from './rpc-pod-chat-usage-keys'
-import {
-  blank,
-  bucketGroups,
-  hasWindows,
-  hostGroups,
-  mainGroup,
-  providerOf,
-  slotMark,
-  unstamped
-} from './rpc-pod-chat-usage-rows'
+import { geminiProvider } from './rpc-pod-chat-usage-gemini-card'
+import { podSavedIdentity, podSystemIdentity } from './rpc-pod-chat-usage-labels'
+import { blank, hostGroups, providerOf, slotOf, unstamped } from './rpc-pod-chat-usage-rows'
 import type {
   PodUsageInactive,
   PodUsageReading,
@@ -36,12 +30,14 @@ import type {
   PodWirePart
 } from './rpc-pod-chat-usage-wire'
 
-/** What the adapter keeps of one projection: the screens' rows, and for each provider an opaque
- *  mark of whose login its reading is, so an older answer about the same login never replaces a
- *  newer one and an answer about another login always does. */
+/** What the adapter keeps of one projection: the screens' rows; for each provider whose login its
+ *  card reads (the whole tuple, in the adapter's memory only), so an older answer about the same
+ *  login never replaces a newer one and an answer about another login always does; and what keeps
+ *  each listed login from being picked whatever its reading says. */
 export type PodUsageProjection = {
   providers: readonly PodUsageProvider[]
   slots: Readonly<Record<PodUsageProviderId, string | null>>
+  holds: Readonly<Record<PodUsageProviderId, ReadonlyMap<string, PodUsageHold>>>
 }
 
 type Roster = PodUsageRoster
@@ -49,7 +45,9 @@ type Target = PodUsageTarget
 type Inactive = PodUsageInactive
 const HOST_TARGET: Target = { runtime: 'host', wslDistro: null }
 
-function accountSelection(provider: 'claude' | 'codex', roster: Roster, target: Target) {
+type Selection = { kind: 'selected'; accountId: string | null } | { kind: 'conflict' }
+
+function accountSelection(provider: 'claude' | 'codex', roster: Roster, target: Target): Selection {
   const byRuntime = roster.activeAccountIdsByRuntime
   if (provider === 'claude') {
     return resolveClaudeRuntimeSelection(
@@ -57,21 +55,30 @@ function accountSelection(provider: 'claude' | 'codex', roster: Roster, target: 
       target
     )
   }
+  if (!byRuntime) {
+    // An older host names one selection, its own: a WSL target's isn't known.
+    return target.runtime === 'host'
+      ? { kind: 'selected', accountId: roster.activeAccountId }
+      : { kind: 'conflict' }
+  }
   return {
-    kind: 'selected' as const,
-    accountId: byRuntime
-      ? getActiveCodexAccountIdForRateLimitTarget({
-          codex: { accounts: [], activeAccountIdsByRuntime: byRuntime },
-          rateLimits: { codexTarget: target }
-        })
-      : roster.activeAccountId
+    kind: 'selected',
+    accountId: getActiveCodexAccountIdForRateLimitTarget({
+      codex: { accounts: [], activeAccountIdsByRuntime: byRuntime },
+      rateLimits: { codexTarget: target }
+    })
   }
 }
+
+const distroKey = (provider: 'claude' | 'codex', distro: string | null | undefined) =>
+  provider === 'claude' ? claudeAccountDistroKey(distro) : (distro?.trim().toLowerCase() ?? '')
 
 /**
  * The reading of the login the host has selected for its usage target, by the reading's own stamp
  * (never by which slot it sits in: the selection can change while a fetch is out), as the official
- * `getAccountUsageReadings` / `getSystemDefaultProviderUsage` and Home's cards choose it.
+ * `getAccountUsageReadings` / `getSystemDefaultProviderUsage` and Home's cards choose it. A saved
+ * Claude account that runs on System default's login is read under System default's stamp, as the
+ * host stamps it.
  */
 function selectedReading(
   provider: 'claude' | 'codex',
@@ -94,35 +101,40 @@ function selectedReading(
   )
   const selection = accountSelection(provider, roster, target)
   if (selection.kind === 'conflict') {
-    return { reading: null, slot: slotMark([provider, target, 'conflict']) }
+    return { reading: null, slot: slotOf([provider, target, 'conflict']) }
   }
   const activeId = selection.accountId
   if (activeId !== null) {
     const account = roster.accounts.find((each) => each.id === activeId)
     if (!account) {
-      return { reading: null, slot: slotMark([provider, target, 'missing', activeId]) }
+      return { reading: null, slot: slotOf([provider, target, 'missing', activeId]) }
     }
     const slot = {
       accountId: account.id,
       runtime: account.managedHomeRuntime ?? account.managedAuthRuntime ?? 'host',
       wslDistro: account.wslDistro ?? null
     }
-    const mark = slotMark([provider, slot])
+    const shared =
+      provider === 'claude' && account.runsOnSystemDefault === true && slot.runtime === 'host'
+    const mark = slotOf([provider, slot, podSavedIdentity(provider, account), shared])
     if (
-      provider === 'claude' &&
-      (slot.runtime !== target.runtime ||
-        (target.runtime === 'wsl' &&
-          target.wslDistro &&
-          claudeAccountDistroKey(target.wslDistro) !== claudeAccountDistroKey(slot.wslDistro)))
+      slot.runtime !== target.runtime ||
+      (target.runtime === 'wsl' &&
+        target.wslDistro &&
+        distroKey(provider, target.wslDistro) !== distroKey(provider, slot.wslDistro))
     ) {
-      return { reading: null, slot: slotMark([mark, target]) }
+      // A login of another runtime than the target's: its reading is not the target's.
+      return { reading: null, slot: slotOf([mark, target]) }
     }
-    return {
-      reading: getObservedAccountUsage(observations, slot),
-      slot: mark,
-      managed: true,
-      activeId
-    }
+    const own = getObservedAccountUsage(observations, slot)
+    const reading = shared
+      ? (getObservedAccountUsage(observations, {
+          accountId: null,
+          runtime: 'host',
+          wslDistro: null
+        }) ?? own)
+      : own
+    return { reading, slot: mark, managed: true, activeId }
   }
   const stamp =
     attributedActive?.usageMetadata?.readingAccount ??
@@ -136,7 +148,11 @@ function selectedReading(
     roster.accounts.length === 0 &&
     (provider === 'codex' || (target.runtime === 'host' && provenance === undefined))
   const legacy = legacySystem || legacyDefault ? unstamped(active) : null
-  return { reading: observed ?? legacy, slot: slotMark([provider, systemSlot]), activeId: null }
+  return {
+    reading: observed ?? legacy,
+    slot: slotOf([provider, systemSlot, podSystemIdentity(provider, roster)]),
+    activeId: null
+  }
 }
 
 function accountProvider(
@@ -146,21 +162,26 @@ function accountProvider(
   slotPart: PodWirePart<PodUsageReading>,
   targetPart: PodWirePart<Target>,
   inactivePart: PodWirePart<Inactive>,
-  keyFor: PodAccountKeyIssuer
-): { provider: PodUsageProvider; slot: string | null } {
+  context: PodUsageProjectionContext
+): PodUsageProjected {
   if (
     slotPart.kind === 'invalid' ||
     rosterPart.kind === 'invalid' ||
     targetPart.kind === 'invalid'
   ) {
     // Fail closed: a reading PodChat can't attribute could be another login's.
-    return { provider: blank(id, 'failed'), slot: null }
+    return { provider: blank(id, 'failed'), slot: null, holds: POD_USAGE_NO_HOLDS }
   }
   const roster = rosterPart.kind === 'ok' ? rosterPart.value : null
   const active = slotPart.kind === 'ok' ? slotPart.value : null
   if (!roster || (!active && roster.accounts.length === 0)) {
-    return { provider: blank(id, active ? 'failed' : 'not-set-up'), slot: null }
+    return {
+      provider: blank(id, active ? 'failed' : 'not-set-up'),
+      slot: null,
+      holds: POD_USAGE_NO_HOLDS
+    }
   }
+  // Left out by an older host: its host. (Null or unreadable failed closed above.)
   const target = targetPart.kind === 'ok' ? targetPart.value : HOST_TARGET
   const inactive = inactivePart.kind === 'ok' ? inactivePart.value : []
   const { reading, slot, managed, activeId } = selectedReading(
@@ -180,7 +201,7 @@ function accountProvider(
       (active && active.status !== 'unavailable')
     shown = blank(id, waiting ? 'loading' : 'not-set-up')
   }
-  const accounts =
+  const listed =
     activeId === undefined
       ? null
       : hostAccountList({
@@ -192,92 +213,13 @@ function accountProvider(
           active: active?.usageMetadata?.invalidAttribution ? null : active,
           inactive,
           activeView: shown,
-          keyFor
-        })
-  return { provider: { ...shown, activeMark: slot, accounts }, slot }
-}
-
-/**
- * Gemini: Antigravity's breakdown first (its own models, and the Claude and GPT models it serves),
- * then its two plain windows, then the Gemini CLI's, never the two added up. An Antigravity reading
- * that names another login than the one the host shows as active, or whose owner can't be
- * vouched for, is left out (as the official Antigravity section leaves it out).
- */
-function geminiProvider(
-  wire: PodUsageWire,
-  context: PodUsageProjectionContext
-): { provider: PodUsageProvider; slot: string | null } {
-  const shown = geminiReading(wire)
-  const limits = wire.rateLimits
-  const target = limits.antigravityTarget.kind === 'ok' ? limits.antigravityTarget.value : null
-  const roster = limits.antigravityAccounts.kind === 'ok' ? limits.antigravityAccounts.value : []
-  const verifiable =
-    limits.antigravity.kind !== 'invalid' &&
-    (limits.antigravity.kind !== 'ok' ||
-      limits.antigravity.value.usageMetadata?.unverifiableOwner !== true)
-  // The phone lists the host's own Google logins only, and only while their owner can be told.
-  const accounts =
-    shown.slot !== null && target?.runtime === 'host' && verifiable && roster.length > 0
-      ? geminiAccountList({
-          listed: context.gemini.listed,
-          roster,
-          activeId: roster.find((account) => account.active)?.accountId ?? null,
-          activeView: shown.provider,
-          switchable: context.gemini.switchable,
           keyFor: context.keyFor
         })
-      : null
-  return { provider: { ...shown.provider, activeMark: shown.slot, accounts }, slot: shown.slot }
-}
-
-function geminiReading(wire: PodUsageWire): { provider: PodUsageProvider; slot: string | null } {
-  const limits = wire.rateLimits
-  if (limits.antigravity.kind === 'invalid' || limits.antigravityTarget.kind === 'invalid') {
-    return { provider: blank('gemini', 'failed'), slot: null }
+  return {
+    provider: { ...shown, activeMark: context.markFor(slot), accounts: listed?.list ?? null },
+    slot,
+    holds: listed?.holds ?? POD_USAGE_NO_HOLDS
   }
-  const antigravity = limits.antigravity.kind === 'ok' ? limits.antigravity.value : null
-  const roster = limits.antigravityAccounts.kind === 'ok' ? limits.antigravityAccounts.value : []
-  const activeId = roster.find((account) => account.active)?.accountId ?? null
-  const stamp = antigravity?.usageMetadata?.account
-  const owned =
-    antigravity !== null &&
-    antigravity.usageMetadata?.unverifiableOwner !== true &&
-    (roster.length === 0 || stamp === undefined || stamp.id === activeId)
-  const target = limits.antigravityTarget.kind === 'ok' ? limits.antigravityTarget.value : null
-  const slot = slotMark(['antigravity', target, activeId])
-  if (antigravity && !owned) {
-    return { provider: blank('gemini', 'loading'), slot }
-  }
-  if (antigravity && hasWindows(antigravity)) {
-    const buckets = antigravity.buckets ?? []
-    const groups =
-      buckets.length > 0
-        ? bucketGroups(buckets)
-        : mainGroup([
-            ['five-hour', antigravity.session],
-            ['weekly', antigravity.weekly]
-          ])
-    return { provider: providerOf('gemini', antigravity, groups), slot }
-  }
-  const gemini = limits.gemini.kind === 'ok' ? limits.gemini.value : null
-  if (gemini && hasWindows(gemini)) {
-    const groups = mainGroup([
-      ['five-hour', gemini.session],
-      ['weekly', gemini.weekly]
-    ])
-    return { provider: providerOf('gemini', gemini, groups), slot: slotMark(['gemini', slot]) }
-  }
-  // Neither has a window: Antigravity on its way or failed speaks first, then the Gemini CLI.
-  if (antigravity && (antigravity.status === 'fetching' || antigravity.status === 'error')) {
-    return { provider: providerOf('gemini', antigravity, []), slot }
-  }
-  if (limits.gemini.kind === 'invalid') {
-    return { provider: blank('gemini', 'failed'), slot: null }
-  }
-  const quiet = gemini ?? antigravity
-  return quiet
-    ? { provider: providerOf('gemini', quiet, []), slot }
-    : { provider: blank('gemini', 'not-set-up'), slot }
 }
 
 /** The screens' rows from one snapshot: Claude, ChatGPT, Gemini, in that order. */
@@ -293,7 +235,7 @@ export function projectPodUsage(
     limits.claude,
     limits.claudeTarget,
     limits.inactiveClaudeAccounts,
-    context.keyFor
+    context
   )
   const chatgpt = accountProvider(
     'chatgpt',
@@ -302,11 +244,12 @@ export function projectPodUsage(
     limits.codex,
     limits.codexTarget,
     limits.inactiveCodexAccounts,
-    context.keyFor
+    context
   )
   const gemini = geminiProvider(wire, context)
   return {
     providers: [claude.provider, chatgpt.provider, gemini.provider],
-    slots: { claude: claude.slot, chatgpt: chatgpt.slot, gemini: gemini.slot }
+    slots: { claude: claude.slot, chatgpt: chatgpt.slot, gemini: gemini.slot },
+    holds: { claude: claude.holds, chatgpt: chatgpt.holds, gemini: gemini.holds }
   }
 }

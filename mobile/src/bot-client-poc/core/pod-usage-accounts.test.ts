@@ -5,6 +5,7 @@ import {
   podUsageAccountNote,
   podUsageAccountSpeech,
   podUsageAccountSummary,
+  podUsageAccountTitle,
   podUsageRosterMark,
   podUsageSwitchQuestion,
   podUsageSwitchedText,
@@ -184,25 +185,50 @@ describe('an opened row', () => {
       '接続先の PC でサインインし直すと選べます'
     )
     expect(podUsageAccountNote(account(), NOW)).toBeNull()
+    expect(podUsageAccountNote(account({ blocked: 'same-name' }), NOW)).toBe(
+      '接続先の PC で名前を付けて区別すると選べます'
+    )
+    expect(texts(account({ blocked: 'same-name' }))).toEqual(['同じ名前のアカウントがあります'])
   })
 
   it('reads its row with whose it is', () => {
-    expect(podUsageAccountSpeech('claude', account(), NOW)).toBe(
+    expect(podUsageAccountSpeech('claude', account(), '個人', NOW)).toBe(
       'Claude、ほかのアカウント、個人。5時間 12パーセント使用、週次 40パーセント使用、Fable 8パーセント使用'
     )
   })
 })
 
+describe('a login’s title', () => {
+  it('is its name, with its second line where another login goes by the same name', () => {
+    const work = account({ key: 'a', name: '仕事', detail: 'a@example.test' })
+    const other = account({ key: 'b', name: '仕事', detail: 'b@example.test' })
+    const personal = account({ key: 'c', name: '個人', detail: 'c@example.test' })
+    expect(podUsageAccountTitle(personal, [work, other, personal])).toBe('個人')
+    expect(podUsageAccountTitle(work, [work, other, personal])).toBe('仕事（a@example.test）')
+    // The one in use counts too, and a name differing only in case is the same name.
+    const inUse = account({ key: 'd', name: '個人', detail: 'd@example.test', active: true })
+    expect(podUsageAccountTitle({ ...personal, name: '個人' }, [inUse, personal])).toBe(
+      '個人（c@example.test）'
+    )
+    expect(
+      podUsageAccountTitle(account({ key: 'e', name: 'Work', detail: null }), [
+        account({ key: 'f', name: 'work' }),
+        account({ key: 'e', name: 'Work', detail: null })
+      ])
+    ).toBe('Work')
+  })
+})
+
 describe('a switch', () => {
-  it('asks with what it changes and what it may restart', () => {
+  it('asks with what it changes, where, and what it may stop or restart on the PC', () => {
     expect(podUsageSwitchQuestion('claude', '個人')).toBe(
-      'この接続先の Claude を「個人」に切り替えますか？以後の新しい起動から適用されます。PC 側の設定によっては、実行中の Claude ターミナルが再起動される場合があります。'
+      'この接続先の Claude を「個人」に切り替えますか？接続先の PC でこれから起動する Claude のチャットやターミナルすべてに適用されます。PC 側の設定によっては実行中の Claude ターミナルが再起動され、進行中のサインインは中断される場合があります。'
     )
     expect(podUsageSwitchQuestion('chatgpt', 'work@example.test')).toBe(
-      'この接続先の ChatGPT を「work@example.test」に切り替えますか？以後の新しい起動から適用されます。'
+      'この接続先の ChatGPT を「work@example.test」に切り替えますか？接続先の PC でこれから起動する ChatGPT のチャットやターミナルすべてに適用されます。進行中のサインインは中断される場合があります。'
     )
     expect(podUsageSwitchQuestion('gemini', 'g@example.test')).toBe(
-      'この接続先の Gemini を「g@example.test」に切り替えますか？以後の新しい起動から適用されます。PC 側で認証の確認が必要になる場合があります。'
+      'この接続先の Gemini を「g@example.test」に切り替えますか？接続先の PC でこれから起動する Gemini のチャットやターミナルすべてに適用されます。PC 側の設定によっては実行中のターミナルが再起動される場合があり、認証の確認が求められることがあります。'
     )
     expect(podUsageSwitchedText('claude')).toBe('Claude のアカウントを切り替えました')
   })
@@ -214,9 +240,10 @@ describe('a switch', () => {
     expect(Object.values(POD_USAGE_SWITCH_FAILURE_TEXT).join('')).not.toMatch(/[A-Za-z]{4,}/)
   })
 
-  it('withdraws a question when who is in use, who is listed or a name changes, not for numbers', () => {
+  it('marks what a question relies on: who is in use, listed, named or can be picked, not numbers', () => {
     const list = {
       switchable: true,
+      revision: 1,
       list: [account({ active: true }), account({ key: 'login-2' })]
     }
     const mark = podUsageRosterMark(list)
@@ -237,6 +264,12 @@ describe('a switch', () => {
     expect(
       podUsageRosterMark({ ...list, list: [list.list[0], { ...list.list[1], name: '仕事' }] })
     ).not.toBe(mark)
+    expect(
+      podUsageRosterMark({
+        ...list,
+        list: [list.list[0], { ...list.list[1], blocked: 'needs-sign-in' }]
+      })
+    ).not.toBe(mark)
   })
 })
 
@@ -246,7 +279,7 @@ describe('the read when the sheet opens', () => {
       {
         id: 'claude',
         ...reading(),
-        accounts: { switchable: true, list: [account({ active: true }), ...others] }
+        accounts: { switchable: true, revision: 1, list: [account({ active: true }), ...others] }
       }
     ]
   })

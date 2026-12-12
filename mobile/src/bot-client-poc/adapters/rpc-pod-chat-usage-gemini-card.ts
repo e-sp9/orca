@@ -1,0 +1,238 @@
+// Gemini's card and its saved Google logins from one snapshot: Antigravity's reading of the login
+// in use, checked to be that login's, and the logins the host lists and the snapshot still names,
+// each with its last reading where nothing says it is someone else's.
+import type { PodUsageProvider, PodUsageReadingView } from '../core/pod-usage-model'
+import {
+  POD_USAGE_NO_HOLDS,
+  POD_USAGE_UNREAD,
+  podListOf,
+  podViewOf,
+  type PodUsageListed,
+  type PodUsageProjected,
+  type PodUsageProjectionContext,
+  type PodUsageRow
+} from './rpc-pod-chat-usage-accounts'
+import type { PodAccountKeyIssuer } from './rpc-pod-chat-usage-keys'
+import { podShownEmail } from './rpc-pod-chat-usage-labels'
+import {
+  blank,
+  bucketGroups,
+  hasWindows,
+  mainGroup,
+  providerOf,
+  slotOf
+} from './rpc-pod-chat-usage-rows'
+import type {
+  PodUsageAntigravityRoster,
+  PodUsageReading,
+  PodUsageWire
+} from './rpc-pod-chat-usage-wire'
+
+/**
+ * Gemini: Antigravity's breakdown first (its own models, and the Claude and GPT models it serves),
+ * then its two plain windows, then the Gemini CLI's, never the two added up. An Antigravity reading
+ * that names another login than the one the host shows as active, or whose owner can't be
+ * vouched for, is left out (as the official Antigravity section leaves it out). While the sheet
+ * compares the saved Google logins, the card is the one in use's: the Gemini CLI's reading (another
+ * login altogether) is never shown in its place.
+ */
+export function geminiProvider(
+  wire: PodUsageWire,
+  context: PodUsageProjectionContext
+): PodUsageProjected {
+  const limits = wire.rateLimits
+  const target = limits.antigravityTarget.kind === 'ok' ? limits.antigravityTarget.value : null
+  const roster = limits.antigravityAccounts.kind === 'ok' ? limits.antigravityAccounts.value : []
+  const verifiable =
+    limits.antigravity.kind !== 'invalid' &&
+    (limits.antigravity.kind !== 'ok' ||
+      limits.antigravity.value.usageMetadata?.unverifiableOwner !== true)
+  const active = roster.find((account) => account.active) ?? null
+  const listed = context.gemini.listed
+  // The phone lists the host's own Google logins only, those the latest snapshot still names, and
+  // only while their owner can be told.
+  const candidates =
+    target?.runtime === 'host' && verifiable && listed
+      ? listed.accounts.filter((account) => roster.some((each) => each.accountId === account.id))
+      : []
+  const comparing =
+    active !== null &&
+    candidates.length >= 2 &&
+    candidates.some((account) => account.id === active.accountId)
+  const shown = geminiReading(wire, !comparing)
+  const listedRows =
+    comparing && shown.slot !== null
+      ? geminiAccountList({
+          candidates,
+          roster,
+          activeId: active.accountId,
+          activeView: shown.provider,
+          switchable: context.gemini.switchable,
+          restoresSelection: listed?.restoresSelectionAtLaunch === true,
+          keyFor: context.keyFor
+        })
+      : null
+  return {
+    provider: {
+      ...shown.provider,
+      activeMark: shown.slot === null ? null : context.markFor(shown.slot),
+      accounts: listedRows?.list ?? null
+    },
+    slot: shown.slot,
+    holds: listedRows?.holds ?? POD_USAGE_NO_HOLDS
+  }
+}
+
+function geminiReading(
+  wire: PodUsageWire,
+  /** The Gemini CLI's reading may stand in (the plain card, not a saved login's). */
+  cli: boolean
+): { provider: PodUsageProvider; slot: string | null } {
+  const limits = wire.rateLimits
+  if (limits.antigravity.kind === 'invalid' || limits.antigravityTarget.kind === 'invalid') {
+    return { provider: blank('gemini', 'failed'), slot: null }
+  }
+  const antigravity = limits.antigravity.kind === 'ok' ? limits.antigravity.value : null
+  const roster = limits.antigravityAccounts.kind === 'ok' ? limits.antigravityAccounts.value : []
+  const activeAccount = roster.find((account) => account.active) ?? null
+  const activeId = activeAccount?.accountId ?? null
+  const stamp = antigravity?.usageMetadata?.account
+  const owned =
+    antigravity !== null &&
+    antigravity.usageMetadata?.unverifiableOwner !== true &&
+    (roster.length === 0 || stamp === undefined || stamp.id === activeId)
+  const target = limits.antigravityTarget.kind === 'ok' ? limits.antigravityTarget.value : null
+  const slot = slotOf([
+    'antigravity',
+    target,
+    activeId,
+    activeAccount?.email?.toLowerCase() ?? null
+  ])
+  if (antigravity && !owned) {
+    return { provider: blank('gemini', 'loading'), slot }
+  }
+  if (antigravity && hasWindows(antigravity)) {
+    const buckets = antigravity.buckets ?? []
+    const groups =
+      buckets.length > 0
+        ? bucketGroups(buckets)
+        : mainGroup([
+            ['five-hour', antigravity.session],
+            ['weekly', antigravity.weekly]
+          ])
+    return { provider: providerOf('gemini', antigravity, groups), slot }
+  }
+  const gemini = cli && limits.gemini.kind === 'ok' ? limits.gemini.value : null
+  if (gemini && hasWindows(gemini)) {
+    const groups = mainGroup([
+      ['five-hour', gemini.session],
+      ['weekly', gemini.weekly]
+    ])
+    return { provider: providerOf('gemini', gemini, groups), slot: slotOf(['gemini', slot]) }
+  }
+  // Neither has a window: Antigravity on its way or failed speaks first, then the Gemini CLI.
+  if (antigravity && (antigravity.status === 'fetching' || antigravity.status === 'error')) {
+    return { provider: providerOf('gemini', antigravity, []), slot }
+  }
+  if (!cli) {
+    // The saved login in use hasn't been read yet: wait for its own reading.
+    return { provider: blank('gemini', 'loading'), slot }
+  }
+  if (limits.gemini.kind === 'invalid') {
+    return { provider: blank('gemini', 'failed'), slot: null }
+  }
+  const quiet = gemini ?? antigravity
+  return quiet
+    ? { provider: providerOf('gemini', quiet, []), slot }
+    : { provider: blank('gemini', 'not-set-up'), slot }
+}
+
+type GeminiListInput = {
+  /** The saved Google logins both the host's list and the latest snapshot name, in the list's
+   *  order: one the snapshot no longer names is gone. */
+  candidates: readonly { id: string; email: string | null }[]
+  /** The snapshot's own list of them, with each one's last reading. */
+  roster: PodUsageAntigravityRoster
+  /** The login the snapshot shows in use. */
+  activeId: string
+  activeView: PodUsageReadingView
+  switchable: boolean
+  /** New launches put the selected login back when another took agy's (the host says so). */
+  restoresSelection: boolean
+  keyFor: PodAccountKeyIssuer
+}
+
+/** A saved login's last reading, only when it is that login's: an Antigravity reading whose stamp
+ *  names no one else and whose owner the host could vouch for (a reading without a stamp, as the
+ *  host keeps its cache, counts for the login it is cached under). */
+function cachedGeminiView(id: string, last: PodUsageReading | null): PodUsageReadingView {
+  const metadata = last?.usageMetadata
+  if (
+    !last ||
+    last.provider !== 'antigravity' ||
+    !hasWindows(last) ||
+    metadata?.invalidAttribution ||
+    metadata?.unverifiableOwner === true ||
+    (metadata?.account !== undefined && metadata.account.id !== id)
+  ) {
+    return POD_USAGE_UNREAD
+  }
+  return podViewOf(
+    providerOf(
+      'gemini',
+      last,
+      (last.buckets?.length ?? 0) > 0
+        ? bucketGroups(last.buckets ?? [])
+        : mainGroup([
+            ['five-hour', last.session],
+            ['weekly', last.weekly]
+          ])
+    )
+  )
+}
+
+/** Gemini's saved Google logins, matched by id between the host's list and the snapshot's. Where
+ *  agy's login moved off the selected one and new launches put it back, the two rows say so. */
+export function geminiAccountList(input: GeminiListInput): PodUsageListed | null {
+  const { activeId } = input
+  const ids = new Set([
+    ...input.candidates.map((account) => account.id.toLowerCase()),
+    ...input.roster.map((entry) => entry.accountId.toLowerCase())
+  ])
+  const byId = new Map(input.roster.map((entry) => [entry.accountId, entry]))
+  const selectedId = input.roster.find((entry) => entry.selected)?.accountId ?? null
+  const moved =
+    input.restoresSelection &&
+    selectedId !== null &&
+    selectedId !== activeId &&
+    byId.has(selectedId)
+  const rows: PodUsageRow[] = input.candidates.map((account, index) => {
+    const entry = byId.get(account.id)
+    const active = account.id === activeId
+    const email = podShownEmail(account.email ?? entry?.email, ids)
+    return {
+      key: input.keyFor({
+        provider: 'gemini',
+        accountId: account.id,
+        identity: [email?.toLowerCase() ?? null]
+      }),
+      kind: 'saved',
+      name: email ?? '保存済みの Google アカウント',
+      detail: moved
+        ? account.id === selectedId
+          ? '次の起動で使われます'
+          : active
+            ? 'いまのログイン'
+            : null
+        : null,
+      active,
+      blocked: null,
+      hold: null,
+      reading: active
+        ? podViewOf(input.activeView)
+        : cachedGeminiView(account.id, entry?.rateLimits ?? null),
+      order: active ? 0 : 1 + index
+    }
+  })
+  return podListOf(rows, input.switchable)
+}

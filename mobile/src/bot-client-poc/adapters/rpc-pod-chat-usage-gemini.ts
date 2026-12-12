@@ -1,9 +1,13 @@
 // The host's saved Google logins for Gemini's account list, read through the official typed
 // `accounts.antigravityList` (the host's own, `{ runtime: 'host' }`) only on a host that takes a
 // phone's switch of them, and only once a snapshot shows two or more: a host with one or none never
-// gets the request. Read again when a snapshot lists other logins than the last read did, at most
-// every half minute; a failed read keeps the last list. A switch's own answer replaces the list,
-// and a read asked before it never writes over it.
+// gets the request. Read again when a snapshot names other logins, another one in use or another
+// one selected than the last read did, when the sheet opens (at most every half minute either way),
+// and right before a switch; a failed read keeps the last list. A switch's own answer replaces the
+// list, and a read asked before it never writes over it. Every answer is checked against the
+// connection it was asked on before it changes anything. This phone may switch them only where the
+// host says new chats run on agy (`chatUsesAgy: true`): a host that can't tell, or runs them
+// elsewhere, keeps the comparison without a switch.
 import {
   ANTIGRAVITY_ACCOUNTS_RUNTIME_CAPABILITY,
   PHONE_PROVIDER_ACCOUNT_SWITCH_RUNTIME_CAPABILITY
@@ -21,10 +25,9 @@ const LIST_TIMEOUT_MS = 20_000
 
 type Timer = ReturnType<typeof setTimeout>
 
-function sameLogins(left: readonly string[], right: readonly string[]): boolean {
-  return (
-    left.length === right.length && [...left].sort().join('\n') === [...right].sort().join('\n')
-  )
+/** What a list must agree with a snapshot on: its logins, the one in use and the one selected. */
+function agreement(ids: readonly string[], active: string | null, selected: string | null) {
+  return JSON.stringify([[...ids].sort(), active, selected])
 }
 
 export function createPodGeminiLogins(
@@ -93,15 +96,16 @@ export function createPodGeminiLogins(
   }
 
   return {
-    /** The list for the connection there is now, and whether this phone may switch it. */
+    /** The list for the connection there is now, and whether this phone may switch it now. */
     current() {
       const list = own()
       return {
         listed: list,
-        switchable: list !== null && supported() && list.chatUsesAgy !== false
+        switchable: list !== null && supported() && list.chatUsesAgy === true
       }
     },
-    /** A snapshot arrived: read the host's list when it names other saved logins. */
+    /** A snapshot arrived: read the host's list when it names other saved logins, another one in
+     *  use or another one selected. */
     noteSnapshot(wire: PodUsageWire) {
       const limits = wire.rateLimits
       const roster =
@@ -112,25 +116,39 @@ export function createPodGeminiLogins(
         return
       }
       const list = own()
-      const ids = roster.map((entry) => entry.accountId)
+      const streamed = agreement(
+        roster.map((entry) => entry.accountId),
+        roster.find((entry) => entry.active)?.accountId ?? null,
+        roster.find((entry) => entry.selected)?.accountId ?? null
+      )
       if (
         !list ||
-        !sameLogins(
+        agreement(
           list.accounts.map((account) => account.id),
-          ids
-        )
+          list.activeAccountId,
+          list.selectedAccountId
+        ) !== streamed
       ) {
         readSoon()
       }
     },
-    /** A switch answered with the list as it now is. */
-    replace(state: AntigravityAccountState) {
+    /** The sheet opened: what the host says now (its logins, and where new chats run). */
+    readSoon() {
+      if (own()) {
+        readSoon()
+      }
+    },
+    /** A switch answered, on the connection `generation` names, with the list as it now is. */
+    replace(state: AntigravityAccountState, generation: unknown): boolean {
+      if (generation !== client.getGeneration?.()) {
+        return false
+      }
       replaced += 1
       listed = state
-      listedOn = client.getGeneration?.()
-      onChange()
+      listedOn = generation
+      return true
     },
-    /** Reads the list now (after a switch), however recently it was read. */
+    /** Reads the list now (before and after a switch), however recently it was read. */
     async readNow() {
       await reading
       await read()

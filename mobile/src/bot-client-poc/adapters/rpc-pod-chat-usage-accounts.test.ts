@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PodUsageAccount, PodUsageProvider } from '../core/pod-usage-model'
-import { podLoginLabel } from './rpc-pod-chat-usage-accounts'
+import { podLoginLabel } from './rpc-pod-chat-usage-labels'
 import { createPodUsageAccountKeys } from './rpc-pod-chat-usage-keys'
 import { projectPodUsage } from './rpc-pod-chat-usage-projection'
 import {
@@ -44,7 +44,10 @@ function reading(
 function project(
   bend?: (snapshot: HostUsageSnapshot) => void,
   gemini: {
-    listed: { accounts: { id: string; email: string | null }[] } | null
+    listed: {
+      accounts: { id: string; email: string | null }[]
+      restoresSelectionAtLaunch?: true
+    } | null
     switchable: boolean
   } = {
     listed: null,
@@ -54,8 +57,11 @@ function project(
   const snapshot = hostUsageSnapshot(NOW)
   bend?.(snapshot)
   const keys = createPodUsageAccountKeys()
-  return projectPodUsage(PodUsageWireSchema.parse(snapshot), { keyFor: keys.issuer(1), gemini })
-    .providers
+  return projectPodUsage(PodUsageWireSchema.parse(snapshot), {
+    keyFor: keys.issuer(1),
+    markFor: keys.markFor,
+    gemini
+  }).providers
 }
 
 function rows(provider: PodUsageProvider | undefined) {
@@ -365,5 +371,265 @@ it('names no host id, organisation id, home folder, plan or host wording anywher
     expect(shown).not.toContain(secret)
   }
   expect(shown).not.toMatch(/orca|codex|antigravity|planType|resetDescription|home/i)
-  expect(providers[0].accounts?.list.every((account) => /^login-\d+$/.test(account.key))).toBe(true)
+  expect(
+    providers[0].accounts?.list.every((account) => /^login-\d+-\d+-\d+$/.test(account.key))
+  ).toBe(true)
+  expect(providers.every((provider) => /^mark-\d+-\d+$/.test(provider.activeMark ?? ''))).toBe(true)
+})
+
+describe('a saved Claude account in use on System default’s login', () => {
+  it('reads the host’s System default stamp on its card, once, System default saying so', () => {
+    const [claude] = project((snapshot) => {
+      Object.assign(snapshot.claude.accounts[0], { runsOnSystemDefault: true })
+      Object.assign(snapshot.claude, { systemDefaultEmail: 'cli@example.test' })
+      Object.assign(snapshot.rateLimits.claude, {
+        session: { usedPercent: 99, windowMinutes: 300, resetsAt: NOW + 60 * MINUTE },
+        usageMetadata: { readingAccount: host(null) }
+      })
+    })
+    expect(claude).toMatchObject({ state: 'ready' })
+    expect(claude.groups[0].windows[0].usedPercent).toBe(99)
+    expect(rows(claude)).toEqual([
+      expect.objectContaining({ name: 'Person', active: true, session: 99 }),
+      expect.objectContaining({ name: 'person@example.test', blocked: null }),
+      expect.objectContaining({ name: 'システム既定', blocked: 'shared', session: null })
+    ])
+  })
+})
+
+describe('System default with nothing to switch to', () => {
+  it('can’t be picked for Claude where no credentials were found and no login is named', () => {
+    const [claude] = project((snapshot) => {
+      snapshot.rateLimits.inactiveClaudeAccounts = [
+        {
+          accountId: 'claude-system-default',
+          rateLimits: reading('claude', host(null), 0, {
+            status: 'unavailable',
+            session: null,
+            weekly: null,
+            usageMetadata: { attemptedAccount: host(null), failureKind: 'missing-credentials' }
+          }),
+          updatedAt: NOW,
+          isFetching: false
+        }
+      ]
+    })
+    expect(rows(claude).at(-1)).toMatchObject({ name: 'システム既定', blocked: 'needs-sign-in' })
+  })
+
+  it('is left out for ChatGPT where the host holds no ChatGPT login there', () => {
+    for (const systemDefault of [
+      { hasAuth: true, authKind: 'none', email: 'cli@example.test' },
+      { hasAuth: false, authKind: 'none' },
+      {}
+    ]) {
+      const [, chatgpt] = project((snapshot) => {
+        Object.assign(snapshot.codex, { systemDefault })
+      })
+      expect(chatgpt.accounts).toBeNull()
+    }
+    const [, signedIn] = project((snapshot) => {
+      Object.assign(snapshot.codex, {
+        systemDefault: { hasAuth: true, authKind: 'oauth', email: 'cli@example.test' }
+      })
+    })
+    expect(rows(signedIn).map(({ name }) => name)).toEqual(['person@example.test', 'システム既定'])
+  })
+
+  it('needs a sign-in for ChatGPT’s stale token, while its delegated refresh only waits', () => {
+    const codexFailure = (failureKind: string) => (snapshot: HostUsageSnapshot) => {
+      Object.assign(snapshot.codex, {
+        systemDefault: { hasAuth: true, authKind: 'oauth', email: 'cli@example.test' }
+      })
+      snapshot.rateLimits.inactiveCodexAccounts = [
+        {
+          accountId: 'codex-system-default',
+          rateLimits: reading('codex', host(null), 0, {
+            status: 'error',
+            session: null,
+            weekly: null,
+            error: 'token expired',
+            usageMetadata: { attemptedAccount: host(null), failureKind }
+          }),
+          updatedAt: NOW,
+          isFetching: false
+        }
+      ]
+    }
+    const [, stale] = project(codexFailure('stale-token'))
+    expect(rows(stale)[1]).toMatchObject({ issue: 'sign-in', blocked: 'needs-sign-in' })
+    const [, delegated] = project(codexFailure('delegated-refresh-required'))
+    expect(rows(delegated)[1]).toMatchObject({ issue: 'waiting', blocked: null })
+  })
+})
+
+describe('a target the host left unclear', () => {
+  it('shows no host login’s ChatGPT reading for a WSL target an older host names no selection for', () => {
+    const [, chatgpt] = project((snapshot) => {
+      Object.assign(snapshot.codex, { activeAccountIdsByRuntime: undefined })
+      Object.assign(snapshot.rateLimits, { codexTarget: { runtime: 'wsl', wslDistro: 'Ubuntu' } })
+    })
+    expect(chatgpt).toMatchObject({ groups: [] })
+    expect(chatgpt.accounts).toBeNull()
+  })
+
+  it('fails closed on a target sent as null, keeping an omitted one as the host’s', () => {
+    const [nullClaude] = project((snapshot) => {
+      Object.assign(snapshot.rateLimits, { claudeTarget: null })
+    })
+    expect(nullClaude).toMatchObject({ state: 'failed', groups: [] })
+    expect(nullClaude.accounts ?? null).toBeNull()
+    const [omitted] = project((snapshot) => {
+      Reflect.deleteProperty(snapshot.rateLimits, 'claudeTarget')
+    })
+    expect(omitted.state).toBe('ready')
+    expect(omitted.accounts?.list).toHaveLength(3)
+  })
+})
+
+describe('names the sheet shows', () => {
+  it('never shows an internal name, a folder, an id or a host id as a name, falling back to the email', () => {
+    for (const displayName of [
+      'codex /home/demo',
+      'Work Orca',
+      '~/accounts/work',
+      'C:\\Users\\demo',
+      '/Users/demo/.config',
+      '1b4e28ba-2fa1-11d2-883f-0016d3cca427',
+      'acct-claude-a',
+      'ACCT-CLAUDE-B'
+    ]) {
+      const [claude] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName })
+      })
+      expect(rows(claude)[0]).toMatchObject({ name: 'person@example.test' })
+    }
+    const [claude] = project((snapshot) => {
+      Object.assign(snapshot.claude.accounts[0], { organizationName: 'Antigravity team' })
+      Object.assign(snapshot.claude.accounts[1], { organizationName: '/home/demo/org' })
+    })
+    expect(rows(claude).map(({ detail }) => detail)).toEqual(['person@example.test', null, null])
+  })
+})
+
+describe('two logins of one name', () => {
+  it('can’t be picked where name and second line read the same, and are named apart otherwise', () => {
+    const [same] = project((snapshot) => {
+      for (const account of snapshot.claude.accounts) {
+        Object.assign(account, { displayName: '仕事', organizationName: null })
+      }
+    })
+    expect(rows(same).map(({ name, detail, blocked }) => [name, detail, blocked])).toEqual([
+      ['仕事', 'person@example.test', null],
+      ['仕事', 'person@example.test', 'same-name'],
+      ['システム既定', null, null]
+    ])
+    const [apart] = project((snapshot) => {
+      for (const account of snapshot.claude.accounts) {
+        Object.assign(account, { displayName: '仕事' })
+      }
+      Object.assign(snapshot.claude.accounts[1], { email: 'second@example.test' })
+    })
+    expect(rows(apart).map(({ detail, blocked }) => [detail, blocked])).toEqual([
+      ['person@example.test', null],
+      ['second@example.test', null],
+      [null, null]
+    ])
+  })
+})
+
+describe('Gemini’s card while the saved logins are compared', () => {
+  const twoLogins = (cache: Record<string, unknown> | null) => (snapshot: HostUsageSnapshot) => {
+    Object.assign(snapshot.rateLimits, {
+      antigravityAccounts: [
+        snapshot.rateLimits.antigravityAccounts[0],
+        {
+          accountId: 'ag-account-66',
+          email: 'second@example.test',
+          active: false,
+          selected: false,
+          rateLimits: cache && {
+            ...snapshot.rateLimits.antigravity,
+            buckets: [],
+            session: { usedPercent: 81, windowMinutes: 300, resetsAt: NOW + 60 * MINUTE },
+            ...cache
+          }
+        }
+      ]
+    })
+  }
+  const listed = {
+    accounts: [
+      { id: 'ag-account-55', email: 'person@example.test' },
+      { id: 'ag-account-66', email: 'second@example.test' }
+    ]
+  }
+
+  it('never shows the Gemini CLI’s reading for the login in use', () => {
+    const [, , gemini] = project(
+      (snapshot) => {
+        twoLogins(null)(snapshot)
+        Object.assign(snapshot.rateLimits.antigravity, {
+          session: null,
+          weekly: null,
+          buckets: [],
+          status: 'idle'
+        })
+        Object.assign(snapshot.rateLimits.gemini, {
+          status: 'ok',
+          weekly: { usedPercent: 91, windowMinutes: 10_080, resetsAt: NOW + 60 * MINUTE },
+          updatedAt: NOW
+        })
+      },
+      { listed, switchable: true }
+    )
+    expect(gemini).toMatchObject({ state: 'loading', groups: [] })
+    expect(rows(gemini)[0]).toMatchObject({ active: true, state: 'loading', session: null })
+    // The plain card (no comparison) still falls back to it.
+    const [, , plain] = project((snapshot) => {
+      Object.assign(snapshot.rateLimits.antigravity, {
+        session: null,
+        weekly: null,
+        buckets: [],
+        status: 'idle'
+      })
+      Object.assign(snapshot.rateLimits.gemini, {
+        status: 'ok',
+        weekly: { usedPercent: 91, windowMinutes: 10_080, resetsAt: NOW + 60 * MINUTE },
+        updatedAt: NOW
+      })
+    })
+    expect(plain.groups[0].windows[0].usedPercent).toBe(91)
+  })
+
+  it('shows a saved login’s cached reading only when nothing says it is someone else’s', () => {
+    const cached = (cache: Record<string, unknown>) =>
+      rows(project(twoLogins(cache), { listed, switchable: true })[2])[1]
+    expect(cached({ usageMetadata: undefined })).toMatchObject({ state: 'ready', session: 81 })
+    expect(
+      cached({ usageMetadata: { account: { id: 'ag-account-66', email: 'second@example.test' } } })
+    ).toMatchObject({ session: 81 })
+    expect(
+      cached({ usageMetadata: { account: { id: 'ag-account-55', email: 'person@example.test' } } })
+    ).toMatchObject({ state: 'unread', session: null })
+    expect(cached({ usageMetadata: { unverifiableOwner: true } })).toMatchObject({
+      state: 'unread',
+      session: null
+    })
+  })
+
+  it('says which login new launches put back when agy’s moved off the selected one', () => {
+    const [, , gemini] = project(
+      (snapshot) => {
+        twoLogins(null)(snapshot)
+        snapshot.rateLimits.antigravityAccounts[0].selected = false
+        Object.assign(snapshot.rateLimits.antigravityAccounts[1], { selected: true })
+      },
+      { listed: { ...listed, restoresSelectionAtLaunch: true }, switchable: true }
+    )
+    expect(rows(gemini).map(({ name, detail }) => [name, detail])).toEqual([
+      ['person@example.test', 'いまのログイン'],
+      ['second@example.test', '次の起動で使われます']
+    ])
+  })
 })

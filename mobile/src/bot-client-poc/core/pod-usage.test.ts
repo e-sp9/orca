@@ -187,6 +187,7 @@ describe('the usage button', () => {
         activeMark: 'work',
         accounts: {
           switchable: true,
+          revision: 1,
           list: [
             {
               key: 'login-2',

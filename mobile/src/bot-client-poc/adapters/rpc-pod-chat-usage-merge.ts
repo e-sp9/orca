@@ -1,180 +1,172 @@
-// How the stream's snapshots and PodChat's own `accounts.list` answers make one usage: who is in
-// use and under which names follows the answer the merge takes for that provider (the stream's
-// newest, unless a list answered later about the same login), while each other login's reading
-// keeps whichever of the two is newer by its own time, so a snapshot repeating the provider's card
-// never drops another login's newer numbers. A list asked before a later list (or a stream frame)
-// moved the selection never moves it back.
+// How the stream's snapshots, PodChat's own `accounts.list` answers and a switch's answer make one
+// usage. Each projection arrives read under the rosters in force (rpc-pod-chat-usage-roster), so
+// who is listed, who is in use and under which names always follow the newest; only the readings
+// are merged here:
+// - The card (the reading of the login in use) keeps the newer of two readings of the same login.
+//   A list asked before the stream changed that reading, or before the login in use changed, never
+//   replaces it, and an answer whose own roster isn't the one in force (it names no reading of the
+//   login in use) never blanks it.
+// - Each other login keeps whichever reading is newer by its own time, and a login coming into use
+//   brings its newest reading along.
+// Whether each row can be picked is settled again once its reading is merged.
 import {
   POD_USAGE_PROVIDERS,
-  type PodUsageAccount,
   type PodUsageProvider,
   type PodUsageProviderId,
   type PodUsageReadingView
 } from '../core/pod-usage-model'
+import { podSettleAccounts, type PodUsageHold } from './rpc-pod-chat-usage-accounts'
 import type { PodUsageProjection } from './rpc-pod-chat-usage-projection'
+import type { PodUsageRosterTicket } from './rpc-pod-chat-usage-roster'
 
-type StreamRevision = { reading: number; selection: number }
-type StreamRevisions = Partial<Record<PodUsageProviderId, StreamRevision>>
+/** When a list request was asked: the merge's count of answers so far, and where each provider's
+ *  roster stood. */
+export type PodUsageListTicket = { at: number; rosters: PodUsageRosterTicket }
 
-/** When a list request was asked: the stream frames seen so far, and its place among lists. */
-export type PodUsageListTicket = { startedAt: number; order: number }
+type Source =
+  | { kind: 'stream' }
+  | { kind: 'list'; ticket: PodUsageListTicket }
+  /** A roster moved without new readings (a switch's answer, Gemini's saved logins read again). */
+  | { kind: 'roster' }
 
 function newer(next: PodUsageReadingView, kept: PodUsageReadingView): boolean {
   return next.updatedAt !== null && (kept.updatedAt === null || next.updatedAt > kept.updatedAt)
 }
 
-function older(next: PodUsageProvider, kept: PodUsageProvider): boolean {
+function older(next: PodUsageReadingView, kept: PodUsageReadingView): boolean {
   return next.updatedAt !== null && kept.updatedAt !== null && next.updatedAt < kept.updatedAt
 }
 
-function readingOf(provider: PodUsageProvider): PodUsageReadingView {
+const empty = (view: PodUsageReadingView) => view.updatedAt === null && view.groups.length === 0
+
+function readingOf(provider: PodUsageReadingView): PodUsageReadingView {
   const { state, groups, issue, updatedAt, resetCredits } = provider
   return { state, groups, issue, updatedAt, resetCredits }
 }
 
-/**
- * The chosen provider's login list, each other login's reading the newer of the two answers', and
- * the login in use reading what the provider's card reads.
- */
-function withAccountReadings(chosen: PodUsageProvider, other: PodUsageProvider): PodUsageProvider {
+/** A login coming into use: its own new reading, or the one it had as another login if newer. */
+function newestOnArrival(after: PodUsageProvider, shown: PodUsageProvider): PodUsageReadingView {
+  const own = readingOf(after)
+  const key = after.accounts?.list.find((account) => account.active)?.key
+  const earlier = key
+    ? shown.accounts?.list.find((account) => account.key === key)?.reading
+    : undefined
+  return earlier && newer(earlier, own) ? earlier : own
+}
+
+/** The chosen card over the newest login list, each other login's reading the newer of the two
+ *  answers', and each row's pick settled on the reading it ends up with. */
+function withReadings(
+  chosen: PodUsageProvider,
+  other: PodUsageProvider,
+  holds: ReadonlyMap<string, PodUsageHold>
+): PodUsageProvider {
   if (!chosen.accounts) {
     return chosen
   }
   const elsewhere = new Map<string, PodUsageReadingView>(
     (other.accounts?.list ?? []).map((account) => [account.key, account.reading])
   )
-  const list = chosen.accounts.list.map((account): PodUsageAccount => {
+  const list = chosen.accounts.list.map((account) => {
     if (account.active) {
       return { ...account, reading: readingOf(chosen) }
     }
     const alternative = elsewhere.get(account.key)
-    return alternative && account.blocked !== 'shared' && newer(alternative, account.reading)
+    return alternative && holds.get(account.key) !== 'shared' && newer(alternative, account.reading)
       ? { ...account, reading: alternative }
       : account
   })
-  return { ...chosen, accounts: { ...chosen.accounts, list } }
-}
-
-function mergePodUsage(
-  kept: PodUsageProjection | null,
-  next: PodUsageProjection,
-  keep: (
-    id: PodUsageProviderId,
-    before: PodUsageProvider,
-    after: PodUsageProvider,
-    sameSlot: boolean
-  ) => boolean
-): PodUsageProjection {
-  if (!kept) {
-    return next
-  }
-  const providers: PodUsageProvider[] = []
-  const slots: Record<PodUsageProviderId, string | null> = { ...next.slots }
-  POD_USAGE_PROVIDERS.forEach((id, index) => {
-    const before = kept.providers[index]
-    const after = next.providers[index]
-    const sameSlot = kept.slots[id] !== null && kept.slots[id] === next.slots[id]
-    const keepBefore = (sameSlot && older(after, before)) || keep(id, before, after, sameSlot)
-    providers.push(
-      keepBefore ? withAccountReadings(before, after) : withAccountReadings(after, before)
-    )
-    if (keepBefore) {
-      slots[id] = kept.slots[id]
-    }
-  })
-  return { providers, slots }
+  return { ...chosen, accounts: podSettleAccounts({ ...chosen.accounts, list }, holds) }
 }
 
 export function createPodUsageMerge() {
   let kept: PodUsageProjection | null = null
   let lastStream: PodUsageProjection | null = null
-  const revisions: StreamRevisions = {}
-  let streamed = 0
-  let lists = 0
-  /** The list that last moved each provider's selection. */
-  const listSelection: Partial<Record<PodUsageProviderId, number>> = {}
+  /** Every answer taken so far, of any kind. */
+  let taken = 0
+  /** When a stream frame's card was last taken, per provider. */
+  const streamed: Partial<Record<PodUsageProviderId, number>> = {}
+  /** When the login in use last changed, per provider. */
+  const moved: Partial<Record<PodUsageProviderId, number>> = {}
 
-  const takeStream = (next: PodUsageProjection) => {
-    streamed += 1
-    const previous = lastStream ?? kept
-    lastStream = next
-    // A full snapshot (including one rebuilt from a delta) repeats other providers' readings.
-    POD_USAGE_PROVIDERS.forEach((id, index) => {
-      const switched = previous !== null && previous.slots[id] !== next.slots[id]
-      const shown = kept?.providers[index]
-      if (
-        !switched &&
-        shown &&
-        kept?.slots[id] === next.slots[id] &&
-        older(next.providers[index], shown)
-      ) {
-        return
-      }
-      if (
-        switched ||
-        !previous ||
-        JSON.stringify(previous.providers[index]) !== JSON.stringify(next.providers[index])
-      ) {
-        revisions[id] = {
-          reading: streamed,
-          selection: switched ? streamed : (revisions[id]?.selection ?? 0)
-        }
-      }
-    })
-    kept = mergePodUsage(kept, next, (id) => revisions[id]?.reading !== streamed)
-    return kept.providers
-  }
-
-  const takeList = (next: PodUsageProjection, ticket: PodUsageListTicket) => {
+  const take = (
+    next: PodUsageProjection,
+    source: Source,
+    /** The providers whose roster in this answer is the one in force. */
+    current: ReadonlySet<PodUsageProviderId>
+  ) => {
+    taken += 1
     const before = kept
-    kept = mergePodUsage(kept, next, (id, shown, after, sameSlot) => {
-      const revision = revisions[id]
-      // A newer timestamp can supersede a stream reading, but cannot undo a selection change, and
-      // an earlier list never undoes what a later one selected.
-      return (
-        (!sameSlot && (listSelection[id] ?? -1) > ticket.order) ||
-        (!!revision &&
-          (revision.selection > ticket.startedAt ||
-            (revision.reading > ticket.startedAt && !(sameSlot && newer(after, shown)))))
-      )
-    })
-    for (const id of POD_USAGE_PROVIDERS) {
-      if (before && before.slots[id] !== kept.slots[id]) {
-        listSelection[id] = ticket.order
+    const previousStream = source.kind === 'stream' ? lastStream : null
+    if (source.kind === 'stream') {
+      lastStream = next
+    }
+    if (!before) {
+      kept = next
+      for (const id of POD_USAGE_PROVIDERS) {
+        if (source.kind === 'stream') {
+          streamed[id] = taken
+        }
+        moved[id] = taken
       }
+      return next.providers
     }
-    return kept.providers
-  }
-
-  /**
-   * A login list learnt apart from the readings (Gemini's saved logins): only the lists change,
-   * and only where the snapshot names the login in use the merge already shows.
-   */
-  const takeAccounts = (next: PodUsageProjection) => {
-    if (!kept) {
-      return null
-    }
-    const current = kept
-    const providers = current.providers.map((shown, index) => {
-      const id = POD_USAGE_PROVIDERS[index]
-      const listed = next.providers[index]
-      return current.slots[id] !== null && current.slots[id] === next.slots[id]
-        ? withAccountReadings({ ...shown, accounts: listed.accounts ?? null }, shown)
-        : shown
+    const providers = POD_USAGE_PROVIDERS.map((id, index) => {
+      const shown = before.providers[index]
+      const after = next.providers[index]
+      const sameSlot = before.slots[id] !== null && before.slots[id] === next.slots[id]
+      let keepCard: boolean
+      if (!sameSlot) {
+        keepCard = false
+      } else if (older(after, shown) || (!current.has(id) && empty(after) && !empty(shown))) {
+        keepCard = true
+      } else if (source.kind === 'stream') {
+        // A frame repeating the stream's last reading of the card leaves a newer list answer be.
+        const previous = previousStream?.providers[index]
+        keepCard =
+          previous !== undefined &&
+          previousStream?.slots[id] === next.slots[id] &&
+          JSON.stringify(readingOf(previous)) === JSON.stringify(readingOf(after))
+      } else if (source.kind === 'list') {
+        // A newer time can supersede a stream reading, but a list asked before the login in use
+        // changed (even away and back) never speaks for it.
+        const { at } = source.ticket
+        keepCard = (moved[id] ?? -1) > at || ((streamed[id] ?? -1) > at && !newer(after, shown))
+      } else {
+        keepCard = true
+      }
+      if (source.kind === 'stream' && !keepCard) {
+        streamed[id] = taken
+      }
+      if (!sameSlot) {
+        moved[id] = taken
+      }
+      const card = keepCard
+        ? readingOf(shown)
+        : sameSlot
+          ? readingOf(after)
+          : newestOnArrival(after, shown)
+      return withReadings({ ...after, ...card }, shown, next.holds[id])
     })
-    kept = { providers, slots: current.slots }
-    return kept.providers
+    kept = { providers, slots: next.slots, holds: next.holds }
+    return providers
   }
 
   return {
-    currentStreamRevision: () => streamed,
-    /** Marks a list request as it is sent. */
-    ticket: (): PodUsageListTicket => {
-      lists += 1
-      return { startedAt: streamed, order: lists }
-    },
-    takeStream,
-    takeList,
-    takeAccounts
+    /** How many answers were taken: a list asked now is told from those. */
+    at: () => taken,
+    takeStream: (next: PodUsageProjection, current: ReadonlySet<PodUsageProviderId>) =>
+      take(next, { kind: 'stream' }, current),
+    takeList: (
+      next: PodUsageProjection,
+      ticket: PodUsageListTicket,
+      current: ReadonlySet<PodUsageProviderId>
+    ) => take(next, { kind: 'list', ticket }, current),
+    takeRoster: (next: PodUsageProjection) =>
+      take(next, { kind: 'roster' }, new Set(POD_USAGE_PROVIDERS)),
+    /** A stream opened again: its first frame is new, whatever the last one said. */
+    streamOpened() {
+      lastStream = null
+    }
   }
 }

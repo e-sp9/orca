@@ -320,20 +320,44 @@ describe('the host’s state without a window', () => {
   })
 
   it.each([
-    ['missing-credentials', 'sign-in'],
-    ['keychain-unavailable', 'sign-in'],
-    ['missing-scope', 'sign-in'],
-    ['stale-token', 'waiting'],
-    ['delegated-refresh-required', 'waiting'],
-    ['no-subscription', 'no-plan'],
-    ['deferred-by-live-session', 'busy'],
-    ['network', 'network'],
-    ['server', 'network'],
-    ['parse', 'unknown'],
-    ['a-kind-from-a-newer-host', 'unknown'],
-    [undefined, 'unknown']
-  ])('failure %s is %s', (kind, issue) => {
-    expect(podUsageIssueOf(kind)).toBe(issue)
+    ['missing-credentials', 'claude', 'sign-in'],
+    ['keychain-unavailable', 'codex', 'sign-in'],
+    ['missing-scope', 'claude', 'sign-in'],
+    ['no-subscription', 'claude', 'no-plan'],
+    ['deferred-by-live-session', 'claude', 'busy'],
+    ['network', 'codex', 'network'],
+    ['server', 'antigravity', 'network'],
+    ['parse', 'claude', 'unknown'],
+    ['a-kind-from-a-newer-host', 'codex', 'unknown'],
+    [undefined, 'claude', 'unknown']
+  ])('failure %s of %s is %s', (kind, provider, issue) => {
+    expect(podUsageIssueOf(kind, provider)).toBe(issue)
+  })
+
+  it.each([
+    // Only an idle login's lapsed token waits for its CLI's next run, as the host words it.
+    ['stale-token', 'claude', 'waiting'],
+    ['delegated-refresh-required', 'codex', 'waiting'],
+    // Codex's stale token is a login only signing in again fixes.
+    ['stale-token', 'codex', 'sign-in'],
+    ['delegated-refresh-required', 'claude', 'unknown'],
+    ['stale-token', 'antigravity', 'unknown']
+  ])('a lapsed token (%s) of %s is %s', (kind, provider, issue) => {
+    expect(podUsageIssueOf(kind, provider)).toBe(issue)
+  })
+
+  it('asks ChatGPT’s card for a sign-in on its stale token, and lets Claude’s wait', () => {
+    const [claude, chatgpt] = project((snapshot) => {
+      for (const reading of [snapshot.rateLimits.claude, snapshot.rateLimits.codex]) {
+        Object.assign(reading, {
+          status: 'error',
+          error: 'token expired',
+          usageMetadata: { ...reading.usageMetadata, failureKind: 'stale-token' }
+        })
+      }
+    })
+    expect(claude.issue).toBe('waiting')
+    expect(chatgpt.issue).toBe('sign-in')
   })
 })
 

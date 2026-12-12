@@ -4,7 +4,8 @@
 // reading is stay under the rows. A provider with two or more logins names the one in use on its
 // card and lists the others under it (PodUsageAccounts); one row is open at a time, and a pending
 // question is withdrawn when the row closes, another opens, the sheet closes, Esc or back is
-// pressed, or the PC changes who is in use. Everything said here is PodChat's own words.
+// pressed, or the list it was asked about changes. A question just asked is scrolled into sight,
+// its first line first. Everything said here is PodChat's own words.
 import { useRef, type ComponentRef } from 'react'
 import { Pressable, StyleSheet, Text, View, type ScrollView } from 'react-native'
 import {
@@ -12,18 +13,18 @@ import {
   POD_USAGE_PROVIDER_NAMES,
   podUsageOldestUpdate
 } from '../core/pod-usage'
-import {
-  POD_USAGE_UNREAD_DETAIL,
-  POD_USAGE_UNREAD_SUMMARY,
-  podUsageRosterMark
-} from '../core/pod-usage-accounts'
+import { POD_USAGE_UNREAD_DETAIL, POD_USAGE_UNREAD_SUMMARY } from '../core/pod-usage-accounts'
 import type { PodUsageProvider, PodUsageProviderId, PodUsageState } from '../core/pod-usage-model'
 import { podUsageClock, podUsageDate, podUsageUpdatedText } from '../core/pod-usage-time'
 import type { PodFocusTarget } from './PodOverlay'
 import { RefreshIcon } from './PodMenuIcons'
 import { PodGroup, usePodStackedControl } from './PodSettingsGroup'
 import { PodSheet } from './PodSheet'
-import { PodUsageActiveHead, PodUsageOtherAccounts } from './PodUsageAccounts'
+import {
+  PodUsageActiveHead,
+  PodUsageOtherAccounts,
+  type PodUsageQuestionShown
+} from './PodUsageAccounts'
 import { PodUsageGroups } from './PodUsageRows'
 import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
 import {
@@ -46,13 +47,15 @@ function ProviderSection({
   now,
   stacked,
   accounts,
-  onTop
+  onTop,
+  onQuestionShown
 }: {
   provider: PodUsageProvider
   now: number
   stacked: boolean
   accounts: PodUsageAccountsControl
   onTop: (provider: PodUsageProviderId, y: number) => void
+  onQuestionShown: PodUsageQuestionShown
 }) {
   const theme = usePodTheme()
   const name = POD_USAGE_PROVIDER_NAMES[provider.id]
@@ -131,16 +134,12 @@ function ProviderSection({
           stacked={stacked}
           view={accounts.view(provider.id)}
           openKey={accounts.ui.open?.provider === provider.id ? accounts.ui.open.key : null}
-          confirmKey={
-            accounts.ui.confirm?.provider === provider.id &&
-            accounts.ui.confirm.mark === podUsageRosterMark(list)
-              ? accounts.ui.confirm.key
-              : null
-          }
+          confirmKey={accounts.confirmKey(provider.id, list)}
           onToggle={(key) => accounts.toggle(provider.id, key)}
           onAsk={(account) => accounts.ask(provider, account)}
           onCancel={accounts.cancel}
           onConfirm={(account) => accounts.confirm(provider.id, account)}
+          onQuestionShown={onQuestionShown}
         />
       ) : null}
     </View>
@@ -242,13 +241,21 @@ export function PodUsageSheet(props: {
   const stacked = usePodStackedControl()
   const { state, connected } = props
   const scroller = useRef<ComponentRef<typeof ScrollView> | null>(null)
+  const body = useRef<ComponentRef<typeof View>>(null)
   const tops = useRef<{ body: number; sections: Partial<Record<PodUsageProviderId, number>> }>({
     body: 0,
     sections: {}
   })
-  // The opened row closes on a switch and the rows under it move up: show the card now in use.
+  /** Where the rows stand in the sheet: how far they are scrolled, and how tall the view is. */
+  const view = useRef({ scrolled: 0, height: 0 })
+  /** The login just asked about, until its question is laid out and scrolled into sight. */
+  const revealing = useRef<string | null>(null)
   const accounts = usePodUsageAccounts({
     ...props,
+    onAsked: (key) => {
+      revealing.current = key
+    },
+    // The opened row closes on a switch and the rows under it move up: show the card now in use.
     onSwitched: (provider) => {
       const section = tops.current.sections[provider]
       if (section !== undefined) {
@@ -256,6 +263,30 @@ export function PodUsageSheet(props: {
       }
     }
   })
+  // A question just asked comes into sight, its first line first: on a short screen the buttons
+  // follow under it, with the login named again right over them.
+  const onQuestionShown: PodUsageQuestionShown = (key, block) => {
+    const rows = body.current
+    if (revealing.current !== key || !block || !rows) {
+      return
+    }
+    revealing.current = null
+    block.measureLayout(rows, (_left, top, _width, height) => {
+      const margin = 12
+      const start = tops.current.body + top
+      const { scrolled, height: shown } = view.current
+      const end = start + height
+      const y =
+        start < scrolled + margin
+          ? start - margin
+          : end > scrolled + shown - margin
+            ? Math.min(start - margin, end - shown + margin)
+            : null
+      if (y !== null) {
+        scroller.current?.scrollTo({ y: Math.max(0, y), animated: true })
+      }
+    })
+  }
   const providers = state.usage?.providers ?? []
   const nothingSetUp =
     providers.length > 0 && providers.every((provider) => provider.state === 'not-set-up')
@@ -270,6 +301,13 @@ export function PodUsageSheet(props: {
       scroll={{
         ref: (node) => {
           scroller.current = node
+        },
+        scrollEventThrottle: 32,
+        onScroll: (event) => {
+          view.current.scrolled = event.nativeEvent.contentOffset.y
+        },
+        onLayout: (event) => {
+          view.current.height = event.nativeEvent.layout.height
         }
       }}
       footer={
@@ -282,6 +320,7 @@ export function PodUsageSheet(props: {
       }
     >
       <View
+        ref={body}
         style={styles.body}
         onLayout={(event) => {
           tops.current.body = event.nativeEvent.layout.y
@@ -312,6 +351,7 @@ export function PodUsageSheet(props: {
                 onTop={(id, y) => {
                   tops.current.sections[id] = y
                 }}
+                onQuestionShown={onQuestionShown}
               />
             ))}
           </>

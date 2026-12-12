@@ -64,15 +64,21 @@ export type PodUsageAccount = {
   detail: string | null
   /** The host uses this login now. */
   active: boolean
-  /** Why it can't be picked: it needs a sign-in on the PC first, or it is the same login as
-   *  another row (a saved Claude account that runs on System default's login). */
-  blocked: 'needs-sign-in' | 'shared' | null
+  /** Why it can't be picked: it needs a sign-in on the PC first, it is the same login as another
+   *  row (a saved Claude account that runs on System default's login), or nothing on the screen
+   *  tells it from another row (same name, same second line) until the PC names one apart. */
+  blocked: 'needs-sign-in' | 'shared' | 'same-name' | null
   reading: PodUsageReadingView
 }
 
 export type PodUsageAccountList = {
   /** This phone may switch here (the host's own logins, on a host that takes a phone's switch). */
   switchable: boolean
+  /** Moves whenever who is listed, who is in use, their names or whether one can be picked change
+   *  (and whenever the host's list can't be trusted for a while); never comes back to an earlier
+   *  number. A question asked under one revision is withdrawn under the next, and a switch names
+   *  the revision it was asked under, so it is never sent on ground that changed. */
+  revision: number
   /** The one in use first. */
   list: readonly PodUsageAccount[]
 }

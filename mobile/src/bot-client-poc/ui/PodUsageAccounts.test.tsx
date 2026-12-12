@@ -106,7 +106,33 @@ async function press(testID: string) {
 }
 
 const QUESTION =
-  'この接続先の Claude を「personal@example.jp」に切り替えますか？以後の新しい起動から適用されます。PC 側の設定によっては、実行中の Claude ターミナルが再起動される場合があります。'
+  'この接続先の Claude を「personal@example.jp」に切り替えますか？接続先の PC でこれから起動する Claude のチャットやターミナルすべてに適用されます。PC 側の設定によっては実行中の Claude ターミナルが再起動され、進行中のサインインは中断される場合があります。'
+
+/** The demo's logins with the one keyed `key` in use, under the list's revision `revision`. */
+function inUse(key: string, revision: number): PodUsageState {
+  const state = multi()
+  const usage = state.usage
+  return {
+    ...state,
+    usage: usage && {
+      providers: usage.providers.map((provider) =>
+        provider.accounts
+          ? {
+              ...provider,
+              accounts: {
+                ...provider.accounts,
+                revision,
+                list: provider.accounts.list.map((account) => ({
+                  ...account,
+                  active: account.key === key
+                }))
+              }
+            }
+          : provider
+      )
+    }
+  }
+}
 
 describe('the logins of a provider with two or more', () => {
   it('names the one in use and lists the others with their summaries, nothing to switch yet', async () => {
@@ -206,8 +232,13 @@ describe('the logins of a provider with two or more', () => {
     await render(multi(), onSwitch)
     await press(PERSONAL)
     await press(`${PERSONAL}-switch`)
+    // Whom it switches to stands right over the buttons, and the buttons say it aloud.
+    expect(shown(`${PERSONAL}-target`)).toBe(true)
+    expect(pressable(`${PERSONAL}-confirm`)?.props.accessibilityLabel).toBe(
+      'Claude を personal@example.jp に切り替える'
+    )
     await press(`${PERSONAL}-confirm`)
-    expect(onSwitch).toHaveBeenCalledWith('claude', 'demo-claude-personal')
+    expect(onSwitch).toHaveBeenCalledWith('claude', 'demo-claude-personal', 1)
     await rerender(
       multi({ switching: { provider: 'claude', accountKey: 'demo-claude-personal' } }),
       onSwitch
@@ -235,13 +266,29 @@ describe('the logins of a provider with two or more', () => {
     expect(pressable(`${PERSONAL}-switch`)).toBeDefined()
   })
 
-  it('withdraws the question when the PC changes who is in use meanwhile', async () => {
-    await render(multi(), vi.fn<Switch>())
+  it('withdraws the question for good once the list moves, even back to where it was', async () => {
+    const onSwitch = vi.fn<Switch>(async () => ({ status: 'failed', reason: 'gone' }))
+    await render(multi(), onSwitch)
     await press(PERSONAL)
     await press(`${PERSONAL}-switch`)
+    expect(texts()).toContain(QUESTION)
+    // The PC moves to another login, then back: the list is as it was, at a later revision.
+    await rerender(inUse('demo-claude-side', 2), onSwitch)
+    expect(texts()).not.toContain(QUESTION)
+    await rerender(inUse('demo-claude-work', 3), onSwitch)
+    expect(texts()).not.toContain(QUESTION)
+    expect(pressable(`${PERSONAL}-confirm`)).toBeUndefined()
+    expect(pressable(`${PERSONAL}-switch`)).toBeDefined()
+    // Asked again, the switch names the revision it was asked under.
+    await press(`${PERSONAL}-switch`)
+    await press(`${PERSONAL}-confirm`)
+    expect(onSwitch).toHaveBeenCalledWith('claude', 'demo-claude-personal', 3)
+  })
+
+  it('names two logins of one name apart aloud and in the question, and offers none it can’t tell apart', async () => {
     const state = multi()
     const usage = state.usage
-    const changed: PodUsageState = {
+    const twins: PodUsageState = {
       ...state,
       usage: usage && {
         providers: usage.providers.map((provider) =>
@@ -250,19 +297,38 @@ describe('the logins of a provider with two or more', () => {
                 ...provider,
                 accounts: {
                   ...provider.accounts,
-                  list: provider.accounts.list.map((account) => ({
-                    ...account,
-                    active: account.key === 'demo-claude-side'
-                  }))
+                  list: provider.accounts.list.map((account) =>
+                    account.key === 'demo-claude-personal'
+                      ? { ...account, name: '会社', detail: 'personal@example.jp' }
+                      : account.key === 'demo-claude-system'
+                        ? { ...account, blocked: 'same-name' as const }
+                        : account
+                  )
                 }
               }
             : provider
         )
       }
     }
-    await rerender(changed, vi.fn<Switch>())
-    expect(texts()).not.toContain(QUESTION)
-    expect(pressable(`${PERSONAL}-switch`)).toBeDefined()
+    await render(twins, vi.fn<Switch>())
+    // Under the same name as the one in use, its second line shows closed, and is said aloud.
+    expect(texts()).toContain('personal@example.jp')
+    expect(pressable(PERSONAL)?.props.accessibilityLabel).toMatch(
+      /^Claude、ほかのアカウント、会社（personal@example\.jp）。/
+    )
+    await press(PERSONAL)
+    expect(pressable(`${PERSONAL}-switch`)?.props.accessibilityLabel).toBe(
+      'Claude を 会社（personal@example.jp） に切り替える'
+    )
+    await press(`${PERSONAL}-switch`)
+    expect(
+      texts().some((text) => text.includes('「会社（personal@example.jp）」に切り替えますか？'))
+    ).toBe(true)
+    expect(texts()).toContain('会社（personal@example.jp）')
+    // One nothing tells apart says so, and offers no switch.
+    await press('pod-usage-account-demo-claude-system')
+    expect(texts()).toContain('接続先の PC で名前を付けて区別すると選べます')
+    expect(pressable('pod-usage-account-demo-claude-system-switch')).toBeUndefined()
   })
 
   it('offers no switch for a login that needs a sign-in, nor while not connected', async () => {

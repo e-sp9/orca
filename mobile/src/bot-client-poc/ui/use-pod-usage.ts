@@ -127,8 +127,8 @@ export function usePodUsageEntries(args: {
   }
   const facadeSwitch = args.facade.switchUsageAccount?.bind(args.facade)
   const onSwitch: PodUsageSheetSwitch | undefined = facadeSwitch
-    ? async (provider, accountKey) => {
-        const outcome = await facadeSwitch(provider, accountKey)
+    ? async (provider, accountKey, revision) => {
+        const outcome = await facadeSwitch(provider, accountKey, revision)
         if (outcome.status === 'ok') {
           const done = podUsageSwitchedText(provider)
           args.showToast(done)

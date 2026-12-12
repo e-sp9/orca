@@ -37,6 +37,8 @@ export const POD_USAGE_UNREAD_DETAIL = 'このアカウントが次に動くと�
 export const POD_USAGE_SIGN_IN_SUMMARY = 'サインインが必要です'
 export const POD_USAGE_SIGN_IN_DETAIL = '接続先の PC でサインインし直すと選べます'
 export const POD_USAGE_OFFLINE_SWITCH = '接続すると切り替えられます'
+export const POD_USAGE_SAME_NAME_SUMMARY = '同じ名前のアカウントがあります'
+export const POD_USAGE_SAME_NAME_DETAIL = '接続先の PC で名前を付けて区別すると選べます'
 
 function shortLabel(window: PodUsageWindow): string {
   return window.kind === 'fable-weekly' ? 'Fable' : podUsageWindowLabel(window)
@@ -97,6 +99,12 @@ export function podUsageAccountSummary(
   if (account.blocked === 'shared') {
     const words = podUsageSharedText(account.kind)
     return { parts: [{ text: words, tone: 'quiet' }], speech: words }
+  }
+  if (account.blocked === 'same-name') {
+    return {
+      parts: [{ text: POD_USAGE_SAME_NAME_SUMMARY, tone: 'quiet' }],
+      speech: POD_USAGE_SAME_NAME_SUMMARY
+    }
   }
   const parts: PodUsageSummaryPart[] = []
   const speech: string[] = []
@@ -159,6 +167,9 @@ export function podUsageAccountNote(
   if (account.blocked === 'shared') {
     return podUsageSharedText(account.kind)
   }
+  if (account.blocked === 'same-name') {
+    return POD_USAGE_SAME_NAME_DETAIL
+  }
   if (reading.groups.length === 0) {
     if (reading.issue === 'waiting' || reading.state === 'unread') {
       return POD_USAGE_UNREAD_DETAIL
@@ -173,18 +184,34 @@ export function podUsageAccountNote(
   return `${at}${POD_USAGE_ISSUE_TEXT[reading.issue]}`
 }
 
-/** The question before a switch: what it changes, and what it may restart on the PC. */
-export function podUsageSwitchQuestion(provider: PodUsageProviderId, name: string): string {
+/**
+ * How a login is named where it must be told from the others (a screen reader's row, the question
+ * before a switch, its buttons): its name, and its second line too when another login of the list
+ * goes by the same name.
+ */
+export function podUsageAccountTitle(
+  account: Pick<PodUsageAccount, 'key' | 'name' | 'detail'>,
+  list: readonly Pick<PodUsageAccount, 'key' | 'name'>[]
+): string {
+  const name = account.name.toLowerCase()
+  const twin = list.some((other) => other.key !== account.key && other.name.toLowerCase() === name)
+  return twin && account.detail ? `${account.name}（${account.detail}）` : account.name
+}
+
+/** The question before a switch: what it changes, where, and what it may stop or restart on the
+ *  PC. `title`: the login as podUsageAccountTitle names it. */
+export function podUsageSwitchQuestion(provider: PodUsageProviderId, title: string): string {
+  const name = POD_USAGE_PROVIDER_NAMES[provider]
   const base =
-    `この接続先の ${POD_USAGE_PROVIDER_NAMES[provider]} を「${name}」に切り替えますか？` +
-    '以後の新しい起動から適用されます。'
+    `この接続先の ${name} を「${title}」に切り替えますか？` +
+    `接続先の PC でこれから起動する ${name} のチャットやターミナルすべてに適用されます。`
   if (provider === 'claude') {
-    return `${base}PC 側の設定によっては、実行中の Claude ターミナルが再起動される場合があります。`
+    return `${base}PC 側の設定によっては実行中の Claude ターミナルが再起動され、進行中のサインインは中断される場合があります。`
   }
   if (provider === 'gemini') {
-    return `${base}PC 側で認証の確認が必要になる場合があります。`
+    return `${base}PC 側の設定によっては実行中のターミナルが再起動される場合があり、認証の確認が求められることがあります。`
   }
-  return base
+  return `${base}進行中のサインインは中断される場合があります。`
 }
 
 /** Said after a switch, in a toast and to a screen reader: no name, as a toast shows outside the
@@ -205,8 +232,9 @@ export const POD_USAGE_SWITCH_FAILURE_TEXT: Record<SwitchFailure, string> = {
   'unknown-result': '切り替え結果を確認できませんでした'
 }
 
-/** Everything a pending question relies on: who is in use, who is listed, under which names. A
- *  change on the PC moves it, and the question is withdrawn rather than answered on old ground. */
+/** Everything a pending question relies on: who is listed, who is in use, under which names, and
+ *  whether each can be picked. The adapter moves a list's revision whenever this changes, and the
+ *  question is withdrawn rather than answered on old ground. */
 export function podUsageRosterMark(accounts: PodUsageAccountList | null | undefined): string {
   return JSON.stringify([
     accounts?.switchable ?? false,
@@ -236,12 +264,14 @@ export function podUsageWantsStaleRead(usage: PodUsageSnapshot | null, now: numb
   )
 }
 
-/** What a screen reader says for a row: whose it is, then its summary. */
+/** What a screen reader says for a row: whose it is (`title`, as podUsageAccountTitle names it),
+ *  then its summary. */
 export function podUsageAccountSpeech(
   provider: PodUsageProviderId,
-  account: Pick<PodUsageAccount, 'name' | 'blocked' | 'reading' | 'kind'>,
+  account: Pick<PodUsageAccount, 'blocked' | 'reading' | 'kind'>,
+  title: string,
   now: number
 ): string {
   const summary = podUsageAccountSummary(account, now)
-  return `${POD_USAGE_PROVIDER_NAMES[provider]}、ほかのアカウント、${account.name}。${summary.speech}`
+  return `${POD_USAGE_PROVIDER_NAMES[provider]}、ほかのアカウント、${title}。${summary.speech}`
 }

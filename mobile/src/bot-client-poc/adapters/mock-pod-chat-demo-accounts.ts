@@ -2,7 +2,8 @@
 // a personal one read a moment ago, one whose token waits with its last numbers, System default
 // not read yet, and one that needs a sign-in on the PC. Made-up names on example domains only. A
 // switch takes a moment, moves 使用中 only then (the new login reads 読み込み中… until its numbers
-// come), and in `switch-fail` its result never arrives.
+// come), and in `switch-fail` its result never arrives. Each change of the list moves its revision,
+// and a switch asked under an earlier one sends nothing, as on a real host.
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type {
   PodUsageAccount,
@@ -105,14 +106,19 @@ export function demoClaudeLogins(now: number): PodUsageAccount[] {
 /** Claude's card from its logins: the reading of the one in use, the list in use first. */
 export function demoProviderOf(
   base: PodUsageProvider,
-  logins: readonly PodUsageAccount[]
+  logins: readonly PodUsageAccount[],
+  revision = 1
 ): PodUsageProvider {
   const active = logins.find((each) => each.active) ?? logins[0]
   return {
     ...base,
     ...active.reading,
     activeMark: active.key,
-    accounts: { switchable: true, list: [active, ...logins.filter((each) => each !== active)] }
+    accounts: {
+      switchable: true,
+      revision,
+      list: [active, ...logins.filter((each) => each !== active)]
+    }
   }
 }
 
@@ -131,20 +137,23 @@ export function demoAccountSwitch(deps: {
       deps.emit({
         usage: {
           providers: usage.providers.map((provider) =>
-            provider.id === 'claude' ? demoProviderOf(provider, logins) : provider
+            provider.id === 'claude'
+              ? demoProviderOf(provider, logins, (provider.accounts?.revision ?? 0) + 1)
+              : provider
           )
         }
       })
     }
   }
-  return (provider, accountKey) => {
+  return (provider, accountKey, revision) => {
     const state = deps.state()
-    const logins = state.usage?.providers.find((each) => each.id === provider)?.accounts?.list
+    const accounts = state.usage?.providers.find((each) => each.id === provider)?.accounts
+    const logins = accounts?.list
     const target = logins?.find((each) => each.key === accountKey)
     if (state.switching || state.refresh.running) {
       return Promise.resolve({ status: 'failed', reason: 'busy' })
     }
-    if (!logins || !target) {
+    if (!logins || !target || accounts?.revision !== revision) {
       return Promise.resolve({ status: 'failed', reason: 'gone' })
     }
     if (target.blocked === 'needs-sign-in') {

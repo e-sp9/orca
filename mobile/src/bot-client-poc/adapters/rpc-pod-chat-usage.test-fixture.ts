@@ -4,6 +4,12 @@
 // PodChat's screens, and made-up names and emails only the usage sheet's account list may show.
 // It passes the official decoder as it is; a test bends it where it needs to.
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
+import {
+  POD_USAGE_EMPTY_STATE,
+  type PodUsageProviderId,
+  type PodUsageState
+} from '../core/pod-usage-model'
+import { createRpcPodChatUsage } from './rpc-pod-chat-usage'
 
 export const MINUTE = 60_000
 export const HOUR = 60 * MINUTE
@@ -228,5 +234,49 @@ export function deferredRpcClient() {
     pending,
     streams,
     link
+  }
+}
+
+/** The usage adapter over a client the test drives: every state it delivered, and the sheet's
+ *  ways to a login by the name it shows. */
+export function usageHarness(capabilities: readonly string[] = []) {
+  const rpc = deferredRpcClient()
+  const usage = createRpcPodChatUsage(rpc.client, () => capabilities)
+  const states: PodUsageState[] = []
+  const stop = usage.subscribeUsage((state) => states.push(state))
+  const last = () => states.at(-1) ?? POD_USAGE_EMPTY_STATE
+  const provider = (id: PodUsageProviderId) =>
+    last().usage?.providers.find((each) => each.id === id)
+  const accounts = (id: PodUsageProviderId) => provider(id)?.accounts ?? null
+  const row = (id: PodUsageProviderId, name: string) =>
+    accounts(id)?.list.find((account) => account.name === name)
+  const keyOf = (id: PodUsageProviderId, name: string) => row(id, name)?.key ?? 'missing'
+  const revisionOf = (id: PodUsageProviderId) => accounts(id)?.revision ?? -1
+  const inUse = (id: PodUsageProviderId = 'claude') =>
+    accounts(id)?.list.find((account) => account.active)?.name
+  const names = (id: PodUsageProviderId) => accounts(id)?.list.map((account) => account.name)
+  /** Asks for the login the sheet names `name`, under the list's revision as it is now. */
+  const switchTo = (id: PodUsageProviderId, name: string) =>
+    usage.switchUsageAccount(id, keyOf(id, name), revisionOf(id))
+  const push = (payload: unknown) => rpc.streams.at(-1)?.push(payload)
+  const sent = () => rpc.pending.map(({ method, params }) => [method, params])
+  const sentOf = (method: string) => sent().filter(([each]) => each === method)
+  return {
+    ...rpc,
+    usage,
+    states,
+    stop,
+    last,
+    provider,
+    accounts,
+    row,
+    keyOf,
+    revisionOf,
+    inUse,
+    names,
+    switchTo,
+    push,
+    sent,
+    sentOf
   }
 }

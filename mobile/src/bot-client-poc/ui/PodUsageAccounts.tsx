@@ -2,13 +2,18 @@
 // (its name, the email under it, and 使用中 in a frame, never in colour alone), and ほかのアカウント
 // lists the others under it. Looking and switching are two different things here: a row shows its
 // summary at once, a tap opens its windows and nothing else (it sends nothing to the host), and
-// only the button inside an opened row asks, in the same place, before anything is switched.
+// only the button inside an opened row asks, in the same place, before anything is switched. The
+// question names the login again right over its buttons, so a narrow screen showing the buttons
+// shows whom they switch to; two logins of one name are named with their second line wherever one
+// must be told from the other (a screen reader's row, the question, the buttons).
+import { useRef, type ComponentRef } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import {
   POD_USAGE_OFFLINE_SWITCH,
   podUsageAccountNote,
   podUsageAccountSpeech,
   podUsageAccountSummary,
+  podUsageAccountTitle,
   podUsageSwitchQuestion
 } from '../core/pod-usage-accounts'
 import { POD_USAGE_PROVIDER_NAMES } from '../core/pod-usage'
@@ -64,9 +69,14 @@ export type PodUsageSwitchView = {
   switchingKey: string | null
 }
 
+/** The question's block, as laid out: the sheet scrolls it into sight once asked. */
+export type PodUsageQuestionShown = (key: string, block: ComponentRef<typeof View> | null) => void
+
 function SwitchArea(props: {
   provider: PodUsageProviderId
   account: PodUsageAccount
+  /** The login as it must be named here (podUsageAccountTitle). */
+  title: string
   switchable: boolean
   view: PodUsageSwitchView
   confirming: boolean
@@ -74,9 +84,11 @@ function SwitchArea(props: {
   onAsk: () => void
   onCancel: () => void
   onConfirm: () => void
+  onQuestionShown?: PodUsageQuestionShown
 }) {
   const theme = usePodTheme()
-  const { provider, account, view } = props
+  const block = useRef<ComponentRef<typeof View>>(null)
+  const { provider, account, view, title } = props
   const testID = `pod-usage-account-${account.key}`
   if (account.blocked !== null) {
     return null
@@ -94,10 +106,26 @@ function SwitchArea(props: {
   }
   if (props.confirming || switching) {
     return (
-      <View style={[styles.confirm, { backgroundColor: theme.surfaceSoft }]}>
+      <View
+        ref={block}
+        testID={`${testID}-confirm-block`}
+        onLayout={() => props.onQuestionShown?.(account.key, block.current)}
+        style={[styles.confirm, { backgroundColor: theme.surfaceSoft }]}
+      >
         <Text testID={`${testID}-question`} style={[styles.question, { color: theme.ink }]}>
-          {podUsageSwitchQuestion(provider, account.name)}
+          {podUsageSwitchQuestion(provider, title)}
         </Text>
+        {/* Whom the buttons switch to, right over them; the buttons' own labels say it aloud. */}
+        <View
+          testID={`${testID}-target`}
+          aria-hidden
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[styles.target, { borderTopColor: theme.groupLine }]}
+        >
+          <Text style={[styles.targetLabel, { color: theme.ink3 }]}>切り替え先</Text>
+          <Text style={[styles.targetName, { color: theme.ink }]}>{title}</Text>
+        </View>
         <View
           testID={`${testID}-actions`}
           style={[styles.actions, props.stacked && styles.actionsStacked]}
@@ -122,7 +150,7 @@ function SwitchArea(props: {
             accessibilityLabel={
               switching
                 ? '切り替え中'
-                : `${POD_USAGE_PROVIDER_NAMES[provider]} を ${account.name} に切り替える`
+                : `${POD_USAGE_PROVIDER_NAMES[provider]} を ${title} に切り替える`
             }
             aria-disabled={switching || !view.ready}
             aria-busy={switching}
@@ -146,7 +174,7 @@ function SwitchArea(props: {
     <Pressable
       testID={`${testID}-switch`}
       accessibilityRole="button"
-      accessibilityLabel={`${POD_USAGE_PROVIDER_NAMES[provider]} を ${account.name} に切り替える`}
+      accessibilityLabel={`${POD_USAGE_PROVIDER_NAMES[provider]} を ${title} に切り替える`}
       aria-disabled={!view.ready}
       disabled={!view.ready}
       onPress={props.onAsk}
@@ -178,12 +206,12 @@ export function PodUsageOtherAccounts(props: {
   onAsk: (account: PodUsageAccount) => void
   onCancel: () => void
   onConfirm: (account: PodUsageAccount) => void
+  onQuestionShown?: PodUsageQuestionShown
 }) {
   const theme = usePodTheme()
   const { provider, now } = props
-  const others = props.accounts.list.filter((account) => !account.active)
-  // Two rows under one name show their second line closed too, so they never read the same.
-  const names = others.map((account) => account.name)
+  const all = props.accounts.list
+  const others = all.filter((account) => !account.active)
   return (
     <View testID={`pod-usage-others-${provider}`}>
       <Text accessibilityRole="header" style={[styles.othersHeading, { color: theme.ink3 }]}>
@@ -194,7 +222,10 @@ export function PodUsageOtherAccounts(props: {
           const open = props.openKey === account.key
           const summary = podUsageAccountSummary(account, now)
           const note = open ? podUsageAccountNote(account, now) : null
-          const twin = names.filter((name) => name === account.name).length > 1
+          const title = podUsageAccountTitle(account, all)
+          // A row under the same name as another (the one in use too) shows its second line closed
+          // too, so the two never read the same.
+          const twin = title !== account.name
           const Chevron = open ? ChevronUpIcon : ChevronDownIcon
           return (
             <View
@@ -204,7 +235,7 @@ export function PodUsageOtherAccounts(props: {
               <Pressable
                 testID={`pod-usage-account-${account.key}`}
                 accessibilityRole="button"
-                accessibilityLabel={podUsageAccountSpeech(provider, account, now)}
+                accessibilityLabel={podUsageAccountSpeech(provider, account, title, now)}
                 accessibilityHint={
                   open ? '詳細を閉じます' : '詳細を開きます。使用中のアカウントは変わりません'
                 }
@@ -262,6 +293,7 @@ export function PodUsageOtherAccounts(props: {
                   <SwitchArea
                     provider={provider}
                     account={account}
+                    title={title}
                     switchable={props.accounts.switchable}
                     view={props.view}
                     confirming={props.confirmKey === account.key}
@@ -269,6 +301,7 @@ export function PodUsageOtherAccounts(props: {
                     onAsk={() => props.onAsk(account)}
                     onCancel={props.onCancel}
                     onConfirm={() => props.onConfirm(account)}
+                    onQuestionShown={props.onQuestionShown}
                   />
                 </View>
               ) : null}
@@ -329,6 +362,9 @@ const styles = StyleSheet.create({
   },
   confirm: { marginHorizontal: 12, marginTop: 10, borderRadius: 14, padding: 12, gap: 10 },
   question: { fontSize: 13.5, lineHeight: 20 },
+  target: { borderTopWidth: 1, paddingTop: 8, gap: 1 },
+  targetLabel: { fontSize: 12, fontWeight: '600' },
+  targetName: { fontSize: 15, fontWeight: '600' },
   actions: { flexDirection: 'row', gap: 10 },
   actionsStacked: { flexDirection: 'column' },
   action: {

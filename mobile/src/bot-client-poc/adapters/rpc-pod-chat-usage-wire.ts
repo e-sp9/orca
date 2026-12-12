@@ -1,10 +1,13 @@
 // The host's accounts snapshot as PodChat reads it for usage. Each part (the Claude and Codex
 // rosters, each provider's reading, the runtime targets) is checked on its own, so one value a
 // newer host words differently fails only its provider while the others still show. Declared are
-// numbers, times, states, the ids that tell whose login a reading belongs to, and what the usage
-// sheet names a login by (its given name, email, and the organisation or workspace telling two of
-// one email apart); z.object drops every other key (organisation ids, home folders, plans, the
-// host's English messages) as it reads. A name PodChat can't read is left out, never the login.
+// numbers, times, states, the ids that tell whose login a reading belongs to, what the usage sheet
+// names a login by (its given name, email, and the organisation or workspace telling two of one
+// email apart), and the ids that tell one sign-in from another behind the same saved account
+// (organisation, provider and workspace ids): those are compared inside the adapter only and never
+// reach a screen. z.object drops every other key (home folders, plans, the host's English messages)
+// as it reads. A name PodChat can't read is left out, never the login. A target the host left out
+// is an older host's own; one it sent as null or in a shape PodChat can't read names no target.
 // rpc-pod-chat-usage-projection then checks whose login each reading is.
 import * as z from 'zod'
 
@@ -80,6 +83,9 @@ const TargetSchema = z
 /** A name or an email: a string, or nothing. */
 const Label = z.string().optional().catch(undefined)
 
+/** An id that tells one sign-in from another; compared inside the adapter, never shown. */
+const Identity = z.string().nullable().optional().catch(undefined)
+
 const RosterAccountSchema = z.object({
   id: AccountId,
   managedAuthRuntime: z.enum(['host', 'wsl']).optional(),
@@ -89,6 +95,9 @@ const RosterAccountSchema = z.object({
   displayName: Label,
   organizationName: z.string().nullable().optional().catch(undefined),
   workspaceLabel: z.string().nullable().optional().catch(undefined),
+  organizationUuid: Identity,
+  providerAccountId: Identity,
+  workspaceAccountId: Identity,
   needsSignIn: z.boolean().optional().catch(undefined),
   runsOnSystemDefault: z.boolean().optional().catch(undefined)
 })
@@ -105,17 +114,24 @@ const RosterSchema = z.object({
   activeAccountIdsByRuntime: z
     .object({ host: AccountId.nullable(), wsl: z.record(z.string().min(1), AccountId.nullable()) })
     .optional(),
-  // Claude's System default login, by its email.
+  // Claude's System default login, by its email (and its organisation, compared only).
   systemDefaultEmail: Label,
-  // Codex's System default login: whether the host holds one, and its email.
+  systemDefaultOrganizationUuid: Identity,
+  // Codex's System default login: whether the host holds one and of which kind, and its email.
   systemDefault: z
     .object({
       hasAuth: z.boolean().optional().catch(undefined),
-      email: z.string().nullable().optional().catch(undefined)
+      authKind: z.string().optional().catch(undefined),
+      email: z.string().nullable().optional().catch(undefined),
+      providerAccountId: Identity,
+      workspaceLabel: Identity
     })
     .optional()
     .catch(undefined)
 })
+
+/** A Claude or Codex roster as the host sends it in a snapshot and in a switch's answer. */
+export const PodUsageRosterSchema = RosterSchema
 
 const InactiveSchema = z.array(z.unknown()).transform((entries) =>
   entries.flatMap((entry) => {
@@ -144,19 +160,35 @@ const AntigravityRosterSchema = z.array(
 /** One part of the snapshot: missing, there but unreadable, or read. */
 export type PodWirePart<T> = { kind: 'absent' } | { kind: 'invalid' } | { kind: 'ok'; value: T }
 
+// `.optional()` keeps a key an older host leaves out from failing the whole snapshot.
 function part<S extends z.ZodType>(schema: S, check?: (value: z.output<S>) => boolean) {
-  return z.unknown().transform((value): PodWirePart<z.output<S>> => {
-    if (value === undefined || value === null) {
-      return { kind: 'absent' }
-    }
-    const parsed = schema.safeParse(value)
-    return parsed.success && (check?.(parsed.data) ?? true)
-      ? { kind: 'ok', value: parsed.data }
-      : { kind: 'invalid' }
-  })
+  return z
+    .unknown()
+    .optional()
+    .transform((value): PodWirePart<z.output<S>> => {
+      if (value === undefined || value === null) {
+        return { kind: 'absent' }
+      }
+      const parsed = schema.safeParse(value)
+      return parsed.success && (check?.(parsed.data) ?? true)
+        ? { kind: 'ok', value: parsed.data }
+        : { kind: 'invalid' }
+    })
 }
 
 const reading = (provider: string) => part(ReadingSchema, (value) => value.provider === provider)
+
+/** A runtime target: left out, an older host's own (its host); null or anything else, unreadable. */
+const target = z
+  .unknown()
+  .optional()
+  .transform((value): PodWirePart<z.output<typeof TargetSchema>> => {
+    if (value === undefined) {
+      return { kind: 'absent' }
+    }
+    const parsed = TargetSchema.safeParse(value)
+    return parsed.success ? { kind: 'ok', value: parsed.data } : { kind: 'invalid' }
+  })
 
 /** The accounts snapshot reduced to what PodChat's usage sheet needs. */
 export const PodUsageWireSchema = z.object({
@@ -167,9 +199,9 @@ export const PodUsageWireSchema = z.object({
     codex: reading('codex'),
     antigravity: reading('antigravity'),
     gemini: reading('gemini'),
-    claudeTarget: part(TargetSchema),
-    codexTarget: part(TargetSchema),
-    antigravityTarget: part(TargetSchema),
+    claudeTarget: target,
+    codexTarget: target,
+    antigravityTarget: target,
     inactiveClaudeAccounts: part(InactiveSchema),
     inactiveCodexAccounts: part(InactiveSchema),
     antigravityAccounts: part(AntigravityRosterSchema)

@@ -111,10 +111,13 @@ export interface PodChatFacade {
    *  when one is unread or old (and nothing was read in the last minute). */
   readStaleUsage?(): void
   /** Makes the host use another of a provider's logins (`accountKey` from the usage's account
-   *  list). One switch at a time and never with 今すぐ更新; the account list shows the change only
-   *  once the host's own answer does, and an answer that never comes is not sent again. */
+   *  list, `revision` the list's revision the question was asked under: a list that changed since
+   *  sends nothing). One switch at a time and never with 今すぐ更新; the account list shows the
+   *  change only once the host's own answer does, and an answer that never comes is not sent
+   *  again. */
   switchUsageAccount?(
     provider: PodUsageProviderId,
-    accountKey: string
+    accountKey: string,
+    revision: number
   ): Promise<PodUsageSwitchOutcome>
 }

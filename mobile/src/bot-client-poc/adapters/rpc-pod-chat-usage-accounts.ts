@@ -3,8 +3,9 @@
 // screen finds it), never by the order of the host's lists, so no login ever shows another's
 // numbers. Only the host's own logins are listed (a WSL target keeps the one card), and only where
 // there are two or more to pick. Names are the host's: a given name first, else the email; System
-// default is システム既定. Names are cleaned of control and direction marks, and an organisation or
-// workspace that is only an id is never shown.
+// default is システム既定. Names are cleaned of control and direction marks; a name, organisation
+// or workspace that is an id, a folder path or one of the host's internal names is never shown
+// (the next name in line is). Two rows nothing on the screen tells apart can't be picked.
 import { HOST_SYSTEM_DEFAULT_USAGE_IDS } from '../../../../src/shared/agent-accounts/host-system-default-usage'
 import {
   getObservedAccountUsage,
@@ -13,86 +14,59 @@ import {
 import type {
   PodUsageAccount,
   PodUsageAccountList,
+  PodUsageProvider,
   PodUsageReadingView
 } from '../core/pod-usage-model'
 import type { PodAccountKeyIssuer } from './rpc-pod-chat-usage-keys'
 import {
-  bucketGroups,
-  hasWindows,
-  hostGroups,
-  mainGroup,
-  providerOf,
-  unstamped
-} from './rpc-pod-chat-usage-rows'
+  podShownEmail,
+  podShownName,
+  podSavedIdentity,
+  podSystemIdentity
+} from './rpc-pod-chat-usage-labels'
+import { hostGroups, providerOf, unstamped } from './rpc-pod-chat-usage-rows'
 import type {
-  PodUsageAntigravityRoster,
   PodUsageInactive,
   PodUsageReading,
   PodUsageRoster,
   PodUsageTarget
 } from './rpc-pod-chat-usage-wire'
 
-/** What a projection needs besides the snapshot: the keys of this connection's logins, and the
- *  host's list of saved Google logins (read on its own) with whether this phone may switch them. */
+/** What a projection needs besides the snapshot: the keys of this connection's logins, the marks
+ *  of whose login a card reads, and the host's list of saved Google logins (read on its own) with
+ *  whether this phone may switch them. */
 export type PodUsageProjectionContext = {
   keyFor: PodAccountKeyIssuer
+  markFor: (slot: string) => string
   gemini: {
-    listed: { accounts: readonly { id: string; email: string | null }[] } | null
+    listed: {
+      accounts: readonly { id: string; email: string | null }[]
+      restoresSelectionAtLaunch?: true
+    } | null
     switchable: boolean
   }
 }
 
 let looseKeys = 0
-/** For a projection read on its own (tests): keys that name nothing, no Google logins. */
+/** For a projection read on its own (tests): keys and marks that name nothing, no Google logins. */
 export const POD_USAGE_NO_CONTEXT: PodUsageProjectionContext = {
   keyFor: () => {
     looseKeys += 1
-    return `login-${looseKeys}`
+    return `login-0-0-${looseKeys}`
+  },
+  markFor: () => {
+    looseKeys += 1
+    return `mark-0-${looseKeys}`
   },
   gemini: { listed: null, switchable: false }
 }
 
-/** Control characters, direction marks and invisible joiners: a name could reorder or hide words. */
-function hidden(code: number): boolean {
-  return (
-    code <= 0x1f ||
-    (code >= 0x7f && code <= 0x9f) ||
-    code === 0xad ||
-    code === 0x61c ||
-    code === 0x180e ||
-    (code >= 0x200b && code <= 0x200f) ||
-    (code >= 0x2028 && code <= 0x202e) ||
-    (code >= 0x2060 && code <= 0x206f) ||
-    code === 0xfeff
-  )
-}
-
-const ID_LIKE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f-]{20,})$/i
-
-/** A name or an email as the sheet may show it; null when nothing readable is left. */
-export function podLoginLabel(value: string | null | undefined, max = 120): string | null {
-  if (typeof value !== 'string') {
-    return null
-  }
-  const cleaned = Array.from(value, (char) => (hidden(char.codePointAt(0) ?? 0) ? ' ' : char))
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim()
-  return cleaned ? cleaned.slice(0, max) : null
-}
-
-/** An organisation or workspace name, unless it is only an id. */
-function readableOrganisation(value: string | null | undefined): string | null {
-  const label = podLoginLabel(value)
-  return label && !ID_LIKE.test(label) ? label : null
-}
-
-function viewOf(reading: PodUsageReadingView): PodUsageReadingView {
+export function podViewOf(reading: PodUsageReadingView): PodUsageReadingView {
   const { state, groups, issue, updatedAt, resetCredits } = reading
   return { state, groups, issue, updatedAt, resetCredits }
 }
 
-const UNREAD: PodUsageReadingView = {
+export const POD_USAGE_UNREAD: PodUsageReadingView = {
   state: 'unread',
   groups: [],
   issue: null,
@@ -101,7 +75,45 @@ const UNREAD: PodUsageReadingView = {
 }
 
 function noReading(fetching: boolean): PodUsageReadingView {
-  return fetching ? { ...UNREAD, state: 'loading' } : UNREAD
+  return fetching ? { ...POD_USAGE_UNREAD, state: 'loading' } : POD_USAGE_UNREAD
+}
+
+/** What keeps a row from being picked whatever its reading says: a sign-in the PC needs first, the
+ *  same login as another row, or nothing on the screen to tell it from another row. */
+export type PodUsageHold = 'needs-sign-in' | 'shared' | 'same-name' | null
+
+/** A provider's logins as one snapshot lists them, with each row's hold by its key; the merge
+ *  settles each row again once its reading is merged. */
+export type PodUsageListed = {
+  list: PodUsageAccountList
+  holds: ReadonlyMap<string, PodUsageHold>
+}
+
+export const POD_USAGE_NO_HOLDS: ReadonlyMap<string, PodUsageHold> = new Map()
+
+/** One provider as one snapshot reads it: its card, whose login the card reads (the whole tuple,
+ *  null where unknown), and the holds of its listed logins. */
+export type PodUsageProjected = {
+  provider: PodUsageProvider
+  slot: string | null
+  holds: ReadonlyMap<string, PodUsageHold>
+}
+
+/** Whether each row can be picked: its hold, else (a login other than the one in use) a reading
+ *  that says the PC needs a sign-in first. */
+export function podSettleAccounts(
+  accounts: PodUsageAccountList,
+  holds: ReadonlyMap<string, PodUsageHold>
+): PodUsageAccountList {
+  return {
+    ...accounts,
+    list: accounts.list.map((account) => {
+      const hold = holds.get(account.key) ?? null
+      const blocked =
+        hold ?? (!account.active && account.reading.issue === 'sign-in' ? 'needs-sign-in' : null)
+      return blocked === account.blocked ? account : { ...account, blocked }
+    })
+  }
 }
 
 type HostListInput = {
@@ -119,20 +131,26 @@ type HostListInput = {
   keyFor: PodAccountKeyIssuer
 }
 
-type Row = PodUsageAccount & { order: number }
+/** A listed login while the list is built: where it sorts, and what holds it. */
+export type PodUsageRow = PodUsageAccount & { order: number; hold: PodUsageHold }
+
+const runtimeOf = (account: PodUsageRoster['accounts'][number]) =>
+  account.managedHomeRuntime ?? account.managedAuthRuntime ?? 'host'
 
 /** Claude's or ChatGPT's logins on the host itself: its saved accounts and System default. */
-export function hostAccountList(input: HostListInput): PodUsageAccountList | null {
+export function hostAccountList(input: HostListInput): PodUsageListed | null {
   const { id, provider, roster, activeId, keyFor } = input
   if (input.target.runtime !== 'host') {
     return null
   }
-  const saved = roster.accounts.filter(
-    (account) => (account.managedHomeRuntime ?? account.managedAuthRuntime ?? 'host') === 'host'
-  )
+  const saved = roster.accounts.filter((account) => runtimeOf(account) === 'host')
   if (activeId !== null && !saved.some((account) => account.id === activeId)) {
     return null
   }
+  const ids = new Set([
+    ...roster.accounts.map((account) => account.id.toLowerCase()),
+    ...Object.values(HOST_SYSTEM_DEFAULT_USAGE_IDS)
+  ])
   const ownReadings = (reading: PodUsageReading | null | undefined) =>
     reading && reading.provider === provider && !reading.usageMetadata?.invalidAttribution
       ? reading
@@ -146,29 +164,27 @@ export function hostAccountList(input: HostListInput): PodUsageAccountList | nul
   )
   const cached = new Map(input.inactive.map((entry) => [entry.accountId, entry]))
   const readingOf = (reading: PodUsageReading | null, fetching: boolean) =>
-    reading ? viewOf(providerOf(id, reading, hostGroups(id, reading))) : noReading(fetching)
+    reading ? podViewOf(providerOf(id, reading, hostGroups(id, reading))) : noReading(fetching)
 
   // A saved Claude account without a login of its own runs on System default's: one login, shown
   // once (the one in use, else System default), the others saying so instead of their numbers.
   const sharedInUse = saved.some(
     (account) => account.id === activeId && account.runsOnSystemDefault
   )
-  const emails = saved.map((account) => podLoginLabel(account.email, 254)?.toLowerCase() ?? null)
-  const rows: Row[] = saved.map((account, index) => {
+  const emails = saved.map((account) => podShownEmail(account.email, ids)?.toLowerCase() ?? null)
+  const rows: PodUsageRow[] = saved.map((account, index) => {
     const active = account.id === activeId
-    const displayName = podLoginLabel(account.displayName)
-    const email = podLoginLabel(account.email, 254)
+    const displayName = podShownName(account.displayName, ids)
+    const email = podShownEmail(account.email, ids)
     const twin =
       emails[index] !== null && emails.filter((each) => each === emails[index]).length > 1
     const organisation = twin
-      ? readableOrganisation(
-          provider === 'claude' ? account.organizationName : account.workspaceLabel
-        )
+      ? podShownName(provider === 'claude' ? account.organizationName : account.workspaceLabel, ids)
       : null
     const detail = [displayName ? email : null, organisation].filter(Boolean).join(' ・ ')
     const entry = cached.get(account.id)
     const reading = active
-      ? viewOf(input.activeView)
+      ? podViewOf(input.activeView)
       : readingOf(
           getObservedAccountUsage(observations, {
             accountId: account.id,
@@ -179,64 +195,97 @@ export function hostAccountList(input: HostListInput): PodUsageAccountList | nul
         )
     const shared = provider === 'claude' && account.runsOnSystemDefault === true && !active
     return {
-      key: keyFor({ provider: id, accountId: account.id }),
+      key: keyFor({
+        provider: id,
+        accountId: account.id,
+        identity: podSavedIdentity(provider, account)
+      }),
       kind: 'saved',
       name: displayName ?? email ?? '保存済みのアカウント',
       detail: detail || null,
       active,
-      blocked: shared
-        ? 'shared'
-        : account.needsSignIn || (!active && reading.issue === 'sign-in')
-          ? 'needs-sign-in'
-          : null,
-      reading: shared ? UNREAD : reading,
+      blocked: null,
+      hold: shared ? 'shared' : account.needsSignIn ? 'needs-sign-in' : null,
+      reading: shared ? POD_USAGE_UNREAD : reading,
       order: active ? 0 : 1 + index
     }
   })
 
+  // ChatGPT's System default is listed while it is in use, or while the host holds a ChatGPT
+  // login there (not when it holds none, an unreadable one, or the host can't tell).
   const systemActive = activeId === null
-  const systemHasNoLogin = provider === 'codex' && roster.systemDefault?.hasAuth === false
-  if (systemActive || !systemHasNoLogin) {
+  const systemSignedIn =
+    provider === 'claude' ||
+    (roster.systemDefault?.hasAuth === true && roster.systemDefault.authKind !== 'none')
+  if (systemActive || systemSignedIn) {
     const usageId = HOST_SYSTEM_DEFAULT_USAGE_IDS[provider]
     const entry = cached.get(usageId)
+    const raw =
+      getObservedAccountUsage(observations, {
+        accountId: null,
+        runtime: 'host',
+        wslDistro: null
+      }) ?? unstamped(ownReadings(entry?.rateLimits))
     const reading = systemActive
-      ? viewOf(input.activeView)
-      : readingOf(
-          getObservedAccountUsage(observations, {
-            accountId: null,
-            runtime: 'host',
-            wslDistro: null
-          }) ?? unstamped(ownReadings(entry?.rateLimits)),
-          entry?.isFetching === true
-        )
-    const email = podLoginLabel(
+      ? podViewOf(input.activeView)
+      : readingOf(raw, entry?.isFetching === true)
+    const email = podShownEmail(
       provider === 'claude' ? roster.systemDefaultEmail : roster.systemDefault?.email,
-      254
+      ids
     )
+    // Claude's System default with no credentials found and no login named: the phone can't tell
+    // a login is there to switch to (an API key may be in use), so it isn't one to pick.
+    const noLogin =
+      provider === 'claude' &&
+      !systemActive &&
+      email === null &&
+      raw?.status === 'unavailable' &&
+      raw.usageMetadata?.failureKind === 'missing-credentials'
     rows.push({
-      key: keyFor({ provider: id, accountId: null }),
+      key: keyFor({
+        provider: id,
+        accountId: null,
+        identity: podSystemIdentity(provider, roster)
+      }),
       kind: 'system-default',
       name: 'システム既定',
       detail: email,
       active: systemActive,
-      blocked: sharedInUse
-        ? 'shared'
-        : !systemActive && reading.issue === 'sign-in'
-          ? 'needs-sign-in'
-          : null,
-      reading: sharedInUse ? UNREAD : reading,
+      blocked: null,
+      hold: sharedInUse ? 'shared' : noLogin ? 'needs-sign-in' : null,
+      reading: sharedInUse ? POD_USAGE_UNREAD : reading,
       order: systemActive ? 0 : 1 + saved.length
     })
   }
-  return listOf(rows, true)
+  return podListOf(rows, true)
 }
 
-function listOf(rows: Row[], switchable: boolean): PodUsageAccountList | null {
+/** Rows that read the same, name and second line, can't be picked: a screen reader and the
+ *  question before a switch couldn't tell which one is meant. */
+function holdSameNames(rows: PodUsageRow[]): void {
+  const label = (row: PodUsageRow) =>
+    JSON.stringify([row.name.toLowerCase(), row.detail?.toLowerCase() ?? null])
+  const counts = new Map<string, number>()
+  for (const row of rows) {
+    counts.set(label(row), (counts.get(label(row)) ?? 0) + 1)
+  }
+  for (const row of rows) {
+    if (!row.active && row.hold === null && (counts.get(label(row)) ?? 0) > 1) {
+      row.hold = 'same-name'
+    }
+  }
+}
+
+/** A provider's list from its rows: only where two or more logins of their own are listed and
+ *  one is in use. */
+export function podListOf(rows: PodUsageRow[], switchable: boolean): PodUsageListed | null {
   // Two or more logins of their own: a row sharing another's login is not one to pick.
-  const logins = rows.filter((row) => row.blocked !== 'shared')
+  const logins = rows.filter((row) => row.hold !== 'shared')
   if (logins.length < 2 || !rows.some((row) => row.active)) {
     return null
   }
+  holdSameNames(rows)
+  const holds = new Map(rows.map((row) => [row.key, row.hold]))
   const list = [...rows]
     .sort((left, right) => left.order - right.order)
     .map((row): PodUsageAccount => ({
@@ -245,60 +294,8 @@ function listOf(rows: Row[], switchable: boolean): PodUsageAccountList | null {
       name: row.name,
       detail: row.detail,
       active: row.active,
-      blocked: row.blocked,
+      blocked: null,
       reading: row.reading
     }))
-  return { switchable, list }
-}
-
-type GeminiListInput = {
-  /** The saved Google logins the host lists (`accounts.antigravityList`), null until read. */
-  listed: { accounts: readonly { id: string; email: string | null }[] } | null
-  /** The snapshot's own list of them, with each one's last reading. */
-  roster: PodUsageAntigravityRoster
-  /** The login the snapshot shows in use. */
-  activeId: string | null
-  activeView: PodUsageReadingView
-  switchable: boolean
-  keyFor: PodAccountKeyIssuer
-}
-
-/** Gemini's saved Google logins, matched by id between the host's list and the snapshot's. */
-export function geminiAccountList(input: GeminiListInput): PodUsageAccountList | null {
-  const { listed, activeId } = input
-  if (!listed || listed.accounts.length < 2 || activeId === null) {
-    return null
-  }
-  const cached = new Map(input.roster.map((entry) => [entry.accountId, entry.rateLimits ?? null]))
-  const rows: Row[] = listed.accounts.map((account, index) => {
-    const active = account.id === activeId
-    const last = cached.get(account.id) ?? null
-    const reading = active
-      ? viewOf(input.activeView)
-      : last && last.provider === 'antigravity' && hasWindows(last)
-        ? viewOf(
-            providerOf(
-              'gemini',
-              last,
-              (last.buckets?.length ?? 0) > 0
-                ? bucketGroups(last.buckets ?? [])
-                : mainGroup([
-                    ['five-hour', last.session],
-                    ['weekly', last.weekly]
-                  ])
-            )
-          )
-        : UNREAD
-    return {
-      key: input.keyFor({ provider: 'gemini', accountId: account.id }),
-      kind: 'saved',
-      name: podLoginLabel(account.email, 254) ?? '保存済みの Google アカウント',
-      detail: null,
-      active,
-      blocked: null,
-      reading,
-      order: active ? 0 : 1 + index
-    }
-  })
-  return listOf(rows, input.switchable)
+  return { list: podSettleAccounts({ switchable, revision: 0, list }, holds), holds }
 }

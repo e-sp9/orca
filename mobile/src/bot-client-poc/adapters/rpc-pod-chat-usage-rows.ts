@@ -23,20 +23,27 @@ const SIGN_IN_FAILURES = new Set([
   'missing-scope'
 ])
 
-/** An idle login's token lapsed (Claude's `stale-token`, Codex's `delegated-refresh-required`):
- *  the CLI renews it the next time it runs there, so the login waits rather than needs a sign-in
- *  (the host's own status words it the same way). */
-const WAITING_FAILURES = new Set(['stale-token', 'delegated-refresh-required'])
-
-/** The host's failure kind in PodChat's six words; anything else (or a newer kind) is `unknown`. */
-export function podUsageIssueOf(failureKind: string | undefined): PodUsageIssue {
+/**
+ * The host's failure kind in PodChat's six words; anything else (or a newer kind) is `unknown`.
+ * Only an idle login's lapsed token waits (as the host's own status words it): Claude's
+ * `stale-token`, which Claude renews on its next run, and Codex's `delegated-refresh-required`,
+ * which Codex renews on its next run there. Codex's `stale-token` is a login only signing in again
+ * fixes, so it needs a sign-in.
+ */
+export function podUsageIssueOf(failureKind: string | undefined, provider: string): PodUsageIssue {
   if (failureKind === undefined) {
     return 'unknown'
   }
-  if (SIGN_IN_FAILURES.has(failureKind)) {
+  if (
+    SIGN_IN_FAILURES.has(failureKind) ||
+    (provider === 'codex' && failureKind === 'stale-token')
+  ) {
     return 'sign-in'
   }
-  if (WAITING_FAILURES.has(failureKind)) {
+  if (
+    (provider === 'claude' && failureKind === 'stale-token') ||
+    (provider === 'codex' && failureKind === 'delegated-refresh-required')
+  ) {
     return 'waiting'
   }
   if (failureKind === 'no-subscription') {
@@ -51,14 +58,10 @@ export function podUsageIssueOf(failureKind: string | undefined): PodUsageIssue 
   return 'unknown'
 }
 
-/** A short one-way mark, so even the adapter's own memory never holds an account id as it was. */
-export function slotMark(parts: readonly unknown[]): string {
-  let hash = 0x811c9dc5
-  for (const char of JSON.stringify(parts)) {
-    hash ^= char.charCodeAt(0)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return (hash >>> 0).toString(16)
+/** Whose login a reading is, as the whole tuple (never a short hash two logins could share); it
+ *  stays in the adapter's memory and only an opaque mark issued for it reaches the screens. */
+export function slotOf(parts: readonly unknown[]): string {
+  return JSON.stringify(parts)
 }
 
 export function windowOf(
@@ -177,7 +180,9 @@ export function providerOf(
 ): PodUsageProvider {
   const updatedAt = reading.updatedAt > 0 ? reading.updatedAt : null
   const issue =
-    reading.status === 'error' ? podUsageIssueOf(reading.usageMetadata?.failureKind) : null
+    reading.status === 'error'
+      ? podUsageIssueOf(reading.usageMetadata?.failureKind, reading.provider)
+      : null
   const credits = reading.rateLimitResetCredits
   const resetCredits =
     id === 'chatgpt' && credits && credits.availableCount >= 1

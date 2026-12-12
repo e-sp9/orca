@@ -4,17 +4,12 @@ import {
   PHONE_PROVIDER_ACCOUNT_SWITCH_RUNTIME_CAPABILITY
 } from '../../../../src/shared/remote-runtime/protocol/account-runtime-capabilities'
 import { markRpcDeliveryUnknown } from '../../transport/rpc/rpc-delivery-ambiguity'
-import {
-  POD_USAGE_EMPTY_STATE,
-  type PodUsageProviderId,
-  type PodUsageState
-} from '../core/pod-usage-model'
-import { POD_USAGE_STALE_READ_GAP_MS, createRpcPodChatUsage } from './rpc-pod-chat-usage'
+import { POD_USAGE_STALE_READ_GAP_MS } from './rpc-pod-chat-usage'
 import {
   MINUTE,
   POD_USAGE_SECRETS,
-  deferredRpcClient,
   hostUsageSnapshot,
+  usageHarness,
   type HostUsageSnapshot
 } from './rpc-pod-chat-usage.test-fixture'
 
@@ -66,82 +61,61 @@ function claudeOn(
   })
 }
 
-const SELECTED_B = {
-  accounts: [{ id: 'acct-claude-a' }, { id: 'acct-claude-b' }],
-  activeAccountId: 'acct-claude-b',
-  activeAccountIdsByRuntime: { host: 'acct-claude-b', wsl: {} }
-}
+/** The host's answer to a Claude switch: its whole roster, the login switched to in use. */
+const selected = (id: 'acct-claude-a' | 'acct-claude-b') => claudeOn(id).claude
 
-function setUp(capabilities?: readonly string[]) {
-  const rpc = deferredRpcClient()
-  const usage = createRpcPodChatUsage(rpc.client, () => capabilities ?? [])
-  const states: PodUsageState[] = []
-  usage.subscribeUsage((state) => states.push(state))
-  const last = () => states.at(-1) ?? POD_USAGE_EMPTY_STATE
-  const provider = (id: PodUsageProviderId) =>
-    last().usage?.providers.find((each) => each.id === id)
-  const keyOf = (id: PodUsageProviderId, name: string) =>
-    provider(id)?.accounts?.list.find((account) => account.name === name)?.key ?? 'missing'
-  const inUse = (id: PodUsageProviderId = 'claude') =>
-    provider(id)?.accounts?.list.find((account) => account.active)?.name
-  const push = (payload: unknown) => rpc.streams.at(-1)?.push(payload)
-  const sent = () => rpc.pending.map(({ method, params }) => [method, params])
-  return { ...rpc, usage, states, last, provider, keyOf, inUse, push, sent }
-}
+const B = 'person@example.test'
 
 describe('a switch', () => {
-  it('is one typed accounts.selectClaude, and moves 使用中 only once the host shows it', async () => {
-    const setup = setUp()
+  it('is one typed accounts.selectClaude; the host’s answer moves 使用中, the read back its numbers', async () => {
+    const setup = usageHarness()
     setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
-    const key = setup.keyOf('claude', 'person@example.test')
-    const outcome = setup.usage.switchUsageAccount('claude', key)
+    const key = setup.keyOf('claude', B)
+    const outcome = setup.switchTo('claude', B)
     expect(setup.sent()).toEqual([['accounts.selectClaude', { accountId: 'acct-claude-b' }]])
     expect(setup.last().switching).toEqual({ provider: 'claude', accountKey: key })
     expect(setup.inUse()).toBe('Person')
     // One at a time, and never beside 今すぐ更新.
-    await expect(setup.usage.switchUsageAccount('claude', key)).resolves.toEqual({
-      status: 'failed',
-      reason: 'busy'
-    })
+    await expect(setup.switchTo('claude', B)).resolves.toEqual({ status: 'failed', reason: 'busy' })
     await expect(setup.usage.refreshUsage()).resolves.toEqual({ status: 'failed', reason: 'busy' })
     expect(setup.pending).toHaveLength(1)
 
-    setup.pending[0].reply(SELECTED_B)
+    setup.pending[0].reply(selected('acct-claude-b'))
     await settle()
     expect(setup.sent()[1]).toEqual(['accounts.list', { refreshUsage: false }])
-    expect(setup.inUse()).toBe('Person')
+    expect(setup.inUse()).toBe(B)
     setup.pending[1].reply(claudeOn('acct-claude-b'))
     await expect(outcome).resolves.toEqual({ status: 'ok' })
-    expect(setup.inUse()).toBe('person@example.test')
+    expect(setup.inUse()).toBe(B)
     expect(setup.provider('claude')?.groups[0].windows[0].usedPercent).toBe(44)
     expect(setup.last().switching).toBeNull()
   })
 
   it('goes through accounts.selectCodex for ChatGPT, System default as null', async () => {
-    const setup = setUp()
-    setup.push({ type: 'ready', snapshot: snapshot() })
-    const outcome = setup.usage.switchUsageAccount(
-      'chatgpt',
-      setup.keyOf('chatgpt', 'システム既定')
-    )
+    const setup = usageHarness()
+    const signedIn = (value: HostUsageSnapshot) =>
+      Object.assign(value.codex, {
+        systemDefault: { hasAuth: true, authKind: 'oauth', email: 'cli@example.test' }
+      })
+    setup.push({ type: 'ready', snapshot: snapshot(signedIn) })
+    const outcome = setup.switchTo('chatgpt', 'システム既定')
     expect(setup.sent()).toEqual([['accounts.selectCodex', { accountId: null }]])
     setup.pending[0].reply({
-      accounts: [],
+      ...snapshot(signedIn).codex,
       activeAccountId: null,
       activeAccountIdsByRuntime: { host: null, wsl: {} }
     })
     await settle()
-    setup.pending[1].reply(snapshot())
+    expect(setup.inUse('chatgpt')).toBe('システム既定')
+    setup.pending[1].reply(snapshot(signedIn))
     await expect(outcome).resolves.toEqual({ status: 'ok' })
+    expect(setup.inUse('chatgpt')).toBe('システム既定')
   })
 
   it('whose answer never comes is unknown: read back once, never sent again', async () => {
-    const setup = setUp()
+    const setup = usageHarness()
     setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
-    const outcome = setup.usage.switchUsageAccount(
-      'claude',
-      setup.keyOf('claude', 'person@example.test')
-    )
+    const outcome = setup.switchTo('claude', B)
     setup.pending[0].fail(
       markRpcDeliveryUnknown(new Error('Request timed out: accounts.selectClaude'))
     )
@@ -150,55 +124,68 @@ describe('a switch', () => {
     setup.pending[1].reply(claudeOn('acct-claude-b'))
     await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
     // The host did switch: the read shows it, and nothing went twice.
-    expect(setup.inUse()).toBe('person@example.test')
-    expect(setup.sent().filter(([method]) => method === 'accounts.selectClaude')).toHaveLength(1)
+    expect(setup.inUse()).toBe(B)
+    expect(setup.sentOf('accounts.selectClaude')).toHaveLength(1)
   })
 
-  it('refused by the host is said in PodChat’s words, its own text kept away', async () => {
-    const setup = setUp()
+  it('refused by the host is read back, said in PodChat’s words, its own text kept away', async () => {
+    const setup = usageHarness()
     setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
-    const key = setup.keyOf('claude', 'person@example.test')
-    const refused = setup.usage.switchUsageAccount('claude', key)
+    const refused = setup.switchTo('claude', B)
     setup.pending[0].refuse('forbidden', 'That Claude account needs to sign in again.')
+    await settle()
+    expect(setup.sent()[1]).toEqual(['accounts.list', { refreshUsage: false }])
+    setup.pending[1].reply(claudeOn('acct-claude-a'))
     await expect(refused).resolves.toEqual({ status: 'failed', reason: 'refused' })
-    const old = setup.usage.switchUsageAccount('claude', key)
-    setup.pending[1].refuse('method_not_found', 'Unknown method accounts.selectClaude')
+    const old = setup.switchTo('claude', B)
+    setup.pending[2].refuse('method_not_found', 'Unknown method accounts.selectClaude')
     await expect(old).resolves.toEqual({ status: 'failed', reason: 'unsupported' })
     expect(JSON.stringify(setup.states)).not.toMatch(/sign in again|Unknown method/)
     expect(setup.inUse()).toBe('Person')
   })
 
+  it('refused after the host changed the login is unknown, never 切り替えました nor a plain refusal', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
+    const outcome = setup.switchTo('claude', B)
+    setup.pending[0].refuse('internal_error', 'Could not move the running terminals.')
+    await settle()
+    setup.pending[1].reply(claudeOn('acct-claude-b'))
+    await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
+    expect(setup.inUse()).toBe(B)
+  })
+
   it('sends nothing offline, off the live stream, for a key it never gave or gave another connection', async () => {
-    const setup = setUp()
+    const setup = usageHarness()
     setup.push({
       type: 'ready',
       snapshot: claudeOn('acct-claude-a', (value) => {
         Object.assign(value.claude.accounts[1], { needsSignIn: true })
       })
     })
-    const key = setup.keyOf('claude', 'person@example.test')
-    await expect(setup.usage.switchUsageAccount('claude', key)).resolves.toEqual({
+    await expect(setup.switchTo('claude', B)).resolves.toEqual({
       status: 'failed',
       reason: 'needs-sign-in'
     })
-    await expect(setup.usage.switchUsageAccount('claude', 'login-999')).resolves.toEqual({
+    const revision = setup.revisionOf('claude')
+    await expect(setup.usage.switchUsageAccount('claude', 'login-999', revision)).resolves.toEqual({
       status: 'failed',
       reason: 'gone'
     })
     const system = setup.keyOf('claude', 'システム既定')
     setup.link.state = 'disconnected'
-    await expect(setup.usage.switchUsageAccount('claude', system)).resolves.toEqual({
+    await expect(setup.usage.switchUsageAccount('claude', system, revision)).resolves.toEqual({
       status: 'failed',
       reason: 'offline'
     })
     setup.link.state = 'connected'
     setup.link.generation += 1
-    await expect(setup.usage.switchUsageAccount('claude', system)).resolves.toEqual({
+    await expect(setup.usage.switchUsageAccount('claude', system, revision)).resolves.toEqual({
       status: 'failed',
       reason: 'gone'
     })
     setup.push({ type: 'error' })
-    await expect(setup.usage.switchUsageAccount('claude', system)).resolves.toEqual({
+    await expect(setup.usage.switchUsageAccount('claude', system, revision)).resolves.toEqual({
       status: 'failed',
       reason: 'offline'
     })
@@ -206,83 +193,221 @@ describe('a switch', () => {
   })
 })
 
-describe('a late accounts.list', () => {
-  it('asked before a switch never moves 使用中 back', async () => {
-    const setup = setUp()
-    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
-    setup.usage.readStaleUsage()
-    expect(setup.sent()).toEqual([
-      ['accounts.list', { refreshUsage: false, refreshStaleUsage: true }]
-    ])
-    const outcome = setup.usage.switchUsageAccount(
-      'claude',
-      setup.keyOf('claude', 'person@example.test')
-    )
-    setup.pending[1].reply(SELECTED_B)
-    await settle()
-    setup.pending[2].reply(claudeOn('acct-claude-b'))
-    await expect(outcome).resolves.toEqual({ status: 'ok' })
-    setup.pending[0].reply(claudeOn('acct-claude-a'))
-    await settle()
-    expect(setup.inUse()).toBe('person@example.test')
+describe('the host’s answer and what the sheet shows', () => {
+  it('keeps the login the host confirmed when the read back still says the old one, or fails', async () => {
+    for (const late of ['old', 'failed'] as const) {
+      const setup = usageHarness()
+      setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
+      const outcome = setup.switchTo('claude', B)
+      setup.pending[0].reply(selected('acct-claude-b'))
+      await settle()
+      // The stream hasn't caught up yet: a frame repeating its old roster.
+      setup.push({
+        type: 'snapshot',
+        snapshot: claudeOn('acct-claude-a', (value) => {
+          value.rateLimits.claude.updatedAt += MINUTE
+        })
+      })
+      expect(setup.inUse()).toBe(B)
+      if (late === 'old') {
+        setup.pending[1].reply(claudeOn('acct-claude-a'))
+      } else {
+        setup.pending[1].fail(markRpcDeliveryUnknown(new Error('Request timed out')))
+      }
+      await expect(outcome).resolves.toEqual({ status: 'ok' })
+      expect(setup.inUse()).toBe(B)
+    }
   })
 
-  it('never undoes a switch made on the PC that the stream delivered meanwhile', async () => {
-    const setup = setUp()
-    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
-    setup.usage.readStaleUsage()
-    setup.push({ type: 'snapshot', snapshot: claudeOn('acct-claude-b') })
-    expect(setup.inUse()).toBe('person@example.test')
-    setup.pending[0].reply(claudeOn('acct-claude-a'))
+  it('never moves back on a usage update of the stream’s old roster after the switch', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', rosterRevision: 1, snapshot: claudeOn('acct-claude-a') })
+    const outcome = setup.switchTo('claude', B)
+    setup.pending[0].reply(selected('acct-claude-b'))
     await settle()
-    expect(setup.inUse()).toBe('person@example.test')
+    setup.pending[1].reply(claudeOn('acct-claude-b'))
+    await expect(outcome).resolves.toEqual({ status: 'ok' })
+    const claude = claudeOn('acct-claude-a').rateLimits.claude
+    setup.push({
+      type: 'usageDelta',
+      rosterRevision: 1,
+      updates: [
+        {
+          provider: 'claude',
+          accountId: null,
+          isFetching: false,
+          rateLimits: { ...claude, updatedAt: NOW + MINUTE }
+        }
+      ]
+    })
+    expect(setup.inUse()).toBe(B)
+    expect(setup.provider('claude')?.groups[0].windows[0].usedPercent).toBe(44)
+    // The stream says it too, then the PC moves back: that is a change, and it shows.
+    setup.push({ type: 'snapshot', rosterRevision: 2, snapshot: claudeOn('acct-claude-b') })
+    setup.push({ type: 'snapshot', rosterRevision: 3, snapshot: claudeOn('acct-claude-a') })
+    expect(setup.inUse()).toBe('Person')
+  })
+
+  it('says unknown when the answer names another login, after reading what the host uses', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
+    const outcome = setup.switchTo('claude', B)
+    setup.pending[0].reply(selected('acct-claude-a'))
+    await settle()
+    setup.pending[1].reply(claudeOn('acct-claude-a'))
+    await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
+    expect(setup.inUse()).toBe('Person')
+  })
+
+  it('takes no answer that comes on another connection', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
+    const outcome = setup.switchTo('claude', B)
+    setup.link.generation += 1
+    setup.pending[0].reply(selected('acct-claude-b'))
+    await settle()
+    // What the host uses is read back on the connection there is now.
+    expect(setup.sent()[1]).toEqual(['accounts.list', { refreshUsage: false }])
+    setup.pending[1].reply(claudeOn('acct-claude-a'))
+    await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
+    expect(setup.inUse()).toBe('Person')
   })
 })
 
-describe('each login’s reading', () => {
-  it('keeps another login’s newer numbers when the card’s own reading is kept as newer', async () => {
-    const setup = setUp()
-    setup.push({ type: 'ready', snapshot: snapshot() })
-    const refresh = setup.usage.refreshUsage()
-    setup.pending[0].reply(
-      snapshot((value) => {
-        value.rateLimits.claude.updatedAt = NOW
-      })
-    )
-    await refresh
+describe('a question asked on ground that changed', () => {
+  it('sends nothing once the list moved, even back to where it was (A → C → A)', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
+    const asked = setup.revisionOf('claude')
+    const key = setup.keyOf('claude', B)
     setup.push({
       type: 'snapshot',
-      snapshot: snapshot((value) => {
+      snapshot: claudeOn('acct-claude-a', (value) => {
+        Object.assign(value.claude, { activeAccountId: null })
+      })
+    })
+    setup.push({ type: 'snapshot', snapshot: claudeOn('acct-claude-a') })
+    expect(setup.inUse()).toBe('Person')
+    expect(setup.keyOf('claude', B)).toBe(key)
+    expect(setup.revisionOf('claude')).toBeGreaterThan(asked)
+    await expect(setup.usage.switchUsageAccount('claude', key, asked)).resolves.toEqual({
+      status: 'failed',
+      reason: 'gone'
+    })
+    // Numbers alone move nothing: a question asked now still stands after them.
+    const now = setup.revisionOf('claude')
+    setup.push({
+      type: 'snapshot',
+      snapshot: claudeOn('acct-claude-a', (value) => {
+        value.rateLimits.claude.session.usedPercent = 9
+        value.rateLimits.claude.updatedAt += MINUTE
+      })
+    })
+    expect(setup.revisionOf('claude')).toBe(now)
+    expect(setup.sentOf('accounts.selectClaude')).toEqual([])
+  })
+
+  it('sends nothing to a login removed, or a System default signed out, whatever the times say', async () => {
+    const setup = usageHarness()
+    const codexDefault = (hasAuth: boolean) => (value: HostUsageSnapshot) =>
+      Object.assign(value.codex, {
+        systemDefault: { hasAuth, authKind: hasAuth ? 'oauth' : 'none', email: 'cli@example.test' }
+      })
+    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a', codexDefault(true)) })
+    const removed = { key: setup.keyOf('claude', B), revision: setup.revisionOf('claude') }
+    const signedOut = {
+      key: setup.keyOf('chatgpt', 'システム既定'),
+      revision: setup.revisionOf('chatgpt')
+    }
+    // The PC removes B and signs System default out; the readings of this frame are older.
+    setup.push({
+      type: 'snapshot',
+      snapshot: claudeOn('acct-claude-a', (value) => {
+        codexDefault(false)(value)
+        value.claude.accounts.splice(1, 1)
+        value.rateLimits.claude.updatedAt -= 1
+        value.rateLimits.codex.updatedAt -= 1
+      })
+    })
+    expect(setup.names('claude')).toEqual(['Person', 'システム既定'])
+    expect(setup.accounts('chatgpt')).toBeNull()
+    await expect(
+      setup.usage.switchUsageAccount('claude', removed.key, removed.revision)
+    ).resolves.toEqual({ status: 'failed', reason: 'gone' })
+    await expect(
+      setup.usage.switchUsageAccount('chatgpt', signedOut.key, signedOut.revision)
+    ).resolves.toEqual({ status: 'failed', reason: 'gone' })
+    expect(setup.sent()).toEqual([])
+  })
+
+  it('sends nothing to a login whose merged reading says the PC needs a sign-in first', async () => {
+    const setup = usageHarness()
+    const signInFailure = {
+      ...claudeOn('acct-claude-a').rateLimits.claude,
+      status: 'error',
+      session: null,
+      weekly: null,
+      fableWeekly: null,
+      updatedAt: NOW - 30_000,
+      usageMetadata: { attemptedAccount: host('acct-claude-b'), failureKind: 'missing-credentials' }
+    }
+    setup.push({
+      type: 'ready',
+      snapshot: claudeOn('acct-claude-a', (value) => {
         value.rateLimits.inactiveClaudeAccounts = [
           {
             accountId: 'acct-claude-b',
-            rateLimits: {
-              ...value.rateLimits.claude,
-              session: {
-                usedPercent: 20,
-                windowMinutes: 300,
-                resetsAt: NOW + 60 * MINUTE,
-                resetDescription: null
-              },
-              updatedAt: NOW - MINUTE / 2,
-              usageMetadata: { readingAccount: host('acct-claude-b') }
-            },
+            rateLimits: signInFailure,
             updatedAt: NOW,
             isFetching: false
           }
         ]
       })
     })
-    const claude = setup.provider('claude')
-    expect(claude?.updatedAt).toBe(NOW)
-    const other = claude?.accounts?.list.find((account) => account.name === 'person@example.test')
-    expect(other?.reading.groups[0].windows[0].usedPercent).toBe(20)
+    // The next frame leaves B's reading out: the one kept still says so.
+    setup.push({ type: 'snapshot', snapshot: claudeOn('acct-claude-a') })
+    expect(setup.row('claude', B)?.blocked).toBe('needs-sign-in')
+    await expect(setup.switchTo('claude', B)).resolves.toEqual({
+      status: 'failed',
+      reason: 'needs-sign-in'
+    })
+    expect(setup.sentOf('accounts.selectClaude')).toEqual([])
+  })
+})
+
+describe('a late accounts.list', () => {
+  it('asked before a switch never moves 使用中 back', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
+    setup.usage.readStaleUsage()
+    expect(setup.sent()).toEqual([
+      ['accounts.list', { refreshUsage: false, refreshStaleUsage: true }]
+    ])
+    const outcome = setup.switchTo('claude', B)
+    setup.pending[1].reply(selected('acct-claude-b'))
+    await settle()
+    setup.pending[2].reply(claudeOn('acct-claude-b'))
+    await expect(outcome).resolves.toEqual({ status: 'ok' })
+    setup.pending[0].reply(claudeOn('acct-claude-a'))
+    await settle()
+    expect(setup.inUse()).toBe(B)
+  })
+
+  it('never undoes a switch made on the PC that the stream delivered meanwhile', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
+    setup.usage.readStaleUsage()
+    setup.push({ type: 'snapshot', snapshot: claudeOn('acct-claude-b') })
+    expect(setup.inUse()).toBe(B)
+    setup.pending[0].reply(claudeOn('acct-claude-a'))
+    await settle()
+    expect(setup.inUse()).toBe(B)
   })
 })
 
 describe('the read when the sheet opens', () => {
   it('goes once without forcing, and not again within a minute', async () => {
-    const setup = setUp()
+    const setup = usageHarness()
     setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
     setup.usage.readStaleUsage()
     setup.usage.readStaleUsage()
@@ -300,82 +425,230 @@ describe('the read when the sheet opens', () => {
 })
 
 describe('Gemini’s saved Google logins', () => {
+  const second = {
+    accountId: 'ag-account-66',
+    email: 'second@example.test',
+    active: false,
+    selected: false,
+    rateLimits: null
+  }
   const twoLogins = (value: HostUsageSnapshot) => {
     Object.assign(value.rateLimits, {
-      antigravityAccounts: [
-        {
-          accountId: 'ag-account-55',
-          email: 'person@example.test',
-          active: true,
-          selected: true,
-          rateLimits: null
-        },
-        {
-          accountId: 'ag-account-66',
-          email: 'second@example.test',
-          active: false,
-          selected: false,
-          rateLimits: null
-        }
-      ]
+      antigravityAccounts: [...value.rateLimits.antigravityAccounts, second]
     })
   }
-  const listed = (active: string) => ({
+  const listed = (active: string, extra: Record<string, unknown> = { chatUsesAgy: true }) => ({
     accounts: [
       { id: 'ag-account-55', email: 'person@example.test' },
       { id: 'ag-account-66', email: 'second@example.test' }
     ],
     activeAccountId: active,
     selectedAccountId: active,
-    currentAccount: null
+    currentAccount: null,
+    ...extra
   })
   const BOTH = [
     ANTIGRAVITY_ACCOUNTS_RUNTIME_CAPABILITY,
     PHONE_PROVIDER_ACCOUNT_SWITCH_RUNTIME_CAPABILITY
   ]
 
-  it('are listed on a host that takes a phone’s switch, and switched through accounts.antigravitySelect', async () => {
-    const setup = setUp(BOTH)
+  it('are listed, asked again right before a switch, and switched through accounts.antigravitySelect', async () => {
+    const setup = usageHarness(BOTH)
     setup.push({ type: 'ready', snapshot: snapshot(twoLogins) })
     expect(setup.sent()).toEqual([['accounts.antigravityList', { runtime: 'host' }]])
     setup.pending[0].reply(listed('ag-account-55'))
     await settle()
-    expect(setup.provider('gemini')?.accounts?.switchable).toBe(true)
+    expect(setup.accounts('gemini')?.switchable).toBe(true)
     expect(setup.inUse('gemini')).toBe('person@example.test')
-    const outcome = setup.usage.switchUsageAccount(
-      'gemini',
-      setup.keyOf('gemini', 'second@example.test')
-    )
-    expect(setup.sent()[1]).toEqual([
+    const outcome = setup.switchTo('gemini', 'second@example.test')
+    await settle()
+    expect(setup.sent()[1]).toEqual(['accounts.antigravityList', { runtime: 'host' }])
+    setup.pending[1].reply(listed('ag-account-55'))
+    await settle()
+    expect(setup.sent()[2]).toEqual([
       'accounts.antigravitySelect',
       { target: { runtime: 'host' }, accountId: 'ag-account-66' }
     ])
-    setup.pending[1].reply(listed('ag-account-66'))
-    await settle()
-    expect(setup.sent()[2]).toEqual(['accounts.antigravityList', { runtime: 'host' }])
     setup.pending[2].reply(listed('ag-account-66'))
     await settle()
-    expect(setup.sent()[3]).toEqual(['accounts.list', { refreshUsage: false }])
-    setup.pending[3].reply(snapshot(twoLogins))
+    // The answer moves 使用中 at once; the stream’s roster catches up later.
+    expect(setup.inUse('gemini')).toBe('second@example.test')
+    expect(setup.sent()[3]).toEqual(['accounts.antigravityList', { runtime: 'host' }])
+    setup.pending[3].reply(listed('ag-account-66'))
+    await settle()
+    expect(setup.sent()[4]).toEqual(['accounts.list', { refreshUsage: false }])
+    setup.pending[4].reply(snapshot(twoLogins))
     await expect(outcome).resolves.toEqual({ status: 'ok' })
+    expect(setup.inUse('gemini')).toBe('second@example.test')
   })
 
   it('keep the plain card on a host that can’t say them to a phone', () => {
-    const setup = setUp()
+    const setup = usageHarness()
     setup.push({ type: 'ready', snapshot: snapshot(twoLogins) })
     expect(setup.pending).toHaveLength(0)
     expect(setup.provider('gemini')?.accounts).toBeNull()
   })
+
+  it('compare without a switch unless the host says new chats run on agy', async () => {
+    for (const extra of [{}, { chatUsesAgy: false }]) {
+      const setup = usageHarness(BOTH)
+      setup.push({ type: 'ready', snapshot: snapshot(twoLogins) })
+      setup.pending[0].reply(listed('ag-account-55', extra))
+      await settle()
+      expect(setup.accounts('gemini')?.switchable).toBe(false)
+      await expect(setup.switchTo('gemini', 'second@example.test')).resolves.toEqual({
+        status: 'failed',
+        reason: 'unsupported'
+      })
+      expect(setup.sentOf('accounts.antigravitySelect')).toEqual([])
+    }
+  })
+
+  it('send nothing when the host stopped running chats on agy since the list was read', async () => {
+    const setup = usageHarness(BOTH)
+    setup.push({ type: 'ready', snapshot: snapshot(twoLogins) })
+    setup.pending[0].reply(listed('ag-account-55'))
+    await settle()
+    // Asked again right before the switch, the host now runs new chats elsewhere.
+    const outcome = setup.switchTo('gemini', 'second@example.test')
+    await settle()
+    setup.pending[1].reply(listed('ag-account-55', { chatUsesAgy: false }))
+    await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'gone' })
+    expect(setup.accounts('gemini')?.switchable).toBe(false)
+    expect(setup.sentOf('accounts.antigravitySelect')).toEqual([])
+  })
+
+  it('send nothing on a connection that no longer takes a phone’s switch', async () => {
+    const capabilities = [...BOTH]
+    const setup = usageHarness(capabilities)
+    setup.push({ type: 'ready', snapshot: snapshot(twoLogins) })
+    setup.pending[0].reply(listed('ag-account-55'))
+    await settle()
+    expect(setup.accounts('gemini')?.switchable).toBe(true)
+    capabilities.splice(0, 1)
+    await expect(setup.switchTo('gemini', 'second@example.test')).resolves.toEqual({
+      status: 'failed',
+      reason: 'unsupported'
+    })
+    expect(setup.sent()).toEqual([['accounts.antigravityList', { runtime: 'host' }]])
+  })
+
+  it('withdraw a question once the PC selects another login for new launches', async () => {
+    const setup = usageHarness(BOTH)
+    setup.push({ type: 'ready', snapshot: snapshot(twoLogins) })
+    setup.pending[0].reply(listed('ag-account-55'))
+    await settle()
+    const asked = setup.revisionOf('gemini')
+    setup.push({
+      type: 'snapshot',
+      snapshot: snapshot((value) => {
+        twoLogins(value)
+        value.rateLimits.antigravityAccounts[0].selected = false
+        Object.assign(value.rateLimits.antigravityAccounts[1], { selected: true })
+      })
+    })
+    expect(setup.revisionOf('gemini')).toBeGreaterThan(asked)
+    await expect(
+      setup.usage.switchUsageAccount('gemini', setup.keyOf('gemini', 'second@example.test'), asked)
+    ).resolves.toEqual({ status: 'failed', reason: 'gone' })
+  })
+
+  it('drop a login the snapshot no longer names, and close the comparison at one', async () => {
+    const setup = usageHarness(BOTH)
+    const third = { ...second, accountId: 'ag-account-77', email: 'third@example.test' }
+    const three = (value: HostUsageSnapshot) => {
+      Object.assign(value.rateLimits, {
+        antigravityAccounts: [...value.rateLimits.antigravityAccounts, second, third]
+      })
+    }
+    setup.push({ type: 'ready', snapshot: snapshot(three) })
+    setup.pending[0].reply({
+      ...listed('ag-account-55'),
+      accounts: [
+        ...listed('ag-account-55').accounts,
+        { id: 'ag-account-77', email: 'third@example.test' }
+      ]
+    })
+    await settle()
+    const removed = {
+      key: setup.keyOf('gemini', 'third@example.test'),
+      revision: setup.revisionOf('gemini')
+    }
+    setup.push({ type: 'snapshot', snapshot: snapshot(twoLogins) })
+    expect(setup.names('gemini')).toEqual(['person@example.test', 'second@example.test'])
+    await expect(
+      setup.usage.switchUsageAccount('gemini', removed.key, removed.revision)
+    ).resolves.toEqual({ status: 'failed', reason: 'gone' })
+    const left = {
+      key: setup.keyOf('gemini', 'second@example.test'),
+      revision: setup.revisionOf('gemini')
+    }
+    setup.push({ type: 'snapshot', snapshot: snapshot() })
+    expect(setup.accounts('gemini')).toBeNull()
+    await expect(
+      setup.usage.switchUsageAccount('gemini', left.key, left.revision)
+    ).resolves.toEqual({ status: 'failed', reason: 'gone' })
+    expect(setup.sentOf('accounts.antigravitySelect')).toEqual([])
+  })
+
+  it('take no switch’s answer that comes on another connection', async () => {
+    const setup = usageHarness(BOTH)
+    setup.push({ type: 'ready', snapshot: snapshot(twoLogins) })
+    setup.pending[0].reply(listed('ag-account-55'))
+    await settle()
+    const outcome = setup.switchTo('gemini', 'second@example.test')
+    await settle()
+    setup.pending[1].reply(listed('ag-account-55'))
+    await settle()
+    setup.link.generation += 1
+    setup.pending[2].reply(listed('ag-account-66'))
+    await settle()
+    expect(setup.inUse('gemini')).toBe('person@example.test')
+    // Read back on the connection there is now.
+    setup.pending[3].reply(listed('ag-account-55'))
+    await settle()
+    setup.pending[4].reply(snapshot(twoLogins))
+    await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
+    expect(setup.inUse('gemini')).toBe('person@example.test')
+  })
+
+  it('say a refusal after agy’s login was written as unknown', async () => {
+    const setup = usageHarness(BOTH)
+    setup.push({ type: 'ready', snapshot: snapshot(twoLogins) })
+    setup.pending[0].reply(listed('ag-account-55'))
+    await settle()
+    const outcome = setup.switchTo('gemini', 'second@example.test')
+    await settle()
+    setup.pending[1].reply(listed('ag-account-55'))
+    await settle()
+    setup.pending[2].refuse('internal_error', 'Antigravity terminals could not restart')
+    await settle()
+    // Read back: the host already uses the second login.
+    const moved = snapshot((value) => {
+      twoLogins(value)
+      value.rateLimits.antigravityAccounts[0].active = false
+      value.rateLimits.antigravityAccounts[0].selected = false
+      value.rateLimits.antigravityAccounts[1].active = true
+      value.rateLimits.antigravityAccounts[1].selected = true
+      value.rateLimits.antigravity.usageMetadata.account = {
+        id: 'ag-account-66',
+        email: 'second@example.test'
+      }
+    })
+    setup.pending[3].reply(listed('ag-account-66'))
+    await settle()
+    setup.pending[4].reply(moved)
+    await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
+    expect(setup.inUse('gemini')).toBe('second@example.test')
+    expect(JSON.stringify(setup.states)).not.toMatch(/could not restart/)
+  })
 })
 
 it('keeps no host id, home folder or host wording in anything it delivered', async () => {
-  const setup = setUp()
+  const setup = usageHarness()
   setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
-  const outcome = setup.usage.switchUsageAccount(
-    'claude',
-    setup.keyOf('claude', 'person@example.test')
-  )
-  setup.pending[0].reply(SELECTED_B)
+  const outcome = setup.switchTo('claude', B)
+  setup.pending[0].reply(selected('acct-claude-b'))
   await settle()
   setup.pending[1].reply(claudeOn('acct-claude-b'))
   await outcome
