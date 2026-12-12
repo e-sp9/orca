@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { inflateSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { extractPairingCodeFromUrl } from '../../pairing/pairing'
+import { podPngPixels, type PodPngPixels } from '../core/pod-png'
 
 type AppConfig = {
   name?: string
@@ -116,6 +117,19 @@ function expectPng(path: string, size: number, colorType: 2 | 6): void {
   }
 }
 
+/** An image's pixels as the app's own PNG decoder reads them: always RGBA, 4 bytes a pixel. */
+function pngPixels(path: string): PodPngPixels {
+  const pixels = podPngPixels(readFileSync(new URL(path, MOBILE_ROOT)))
+  if (!pixels) {
+    throw new Error(`${path} is not a PNG the app can decode`)
+  }
+  return pixels
+}
+
+function hexColor(rgb: ArrayLike<number>): string {
+  return `#${Array.from(rgb, (n) => n.toString(16).padStart(2, '0').toUpperCase()).join('')}`
+}
+
 // app.config.js is the file Expo runs: load it natively, as Expo does, with the env of each case.
 const require = createRequire(import.meta.url)
 const appJson: { expo: AppConfig } = JSON.parse(
@@ -182,13 +196,15 @@ describe('app.config.js', () => {
   it('builds PodChat beside it with EXPO_PUBLIC_ORCA_POD_CHAT=1, without the official Firebase config', () => {
     const official = resolved(undefined)
     const podChat = resolved('1')
+    // Only the shown name is new: the podchat IDs stay, so a new build installs over an earlier one.
     expect(podChat).toMatchObject({
-      name: 'PodChat',
+      name: 'Sabo',
       slug: 'podchat',
       scheme: 'podchat',
       android: { package: 'dev.esp9.podchat' },
       ios: { bundleIdentifier: 'dev.esp9.podchat' }
     })
+    expect(JSON.stringify(podChat)).not.toContain('PodChat')
     expect(podChat.android).not.toHaveProperty('googleServicesFile')
     expect(podChat).not.toHaveProperty('extra.eas.projectId')
     // Everything else (plugins, entitlements) stays the official app's.
@@ -221,7 +237,7 @@ describe('app.config.js', () => {
       android: {
         adaptiveIcon: {
           foregroundImage: './src/bot-client-poc/assets/adaptive-icon.png',
-          backgroundColor: '#0E0E0E'
+          backgroundColor: '#0A0B0E'
         }
       }
     })
@@ -231,7 +247,7 @@ describe('app.config.js', () => {
       backgroundColor: '#FFFFFF',
       dark: {
         image: './src/bot-client-poc/assets/splash-icon-dark.png',
-        backgroundColor: '#0B0B0C'
+        backgroundColor: '#0A0B0E'
       }
     })
     expect(pluginOptions(podChat, 'expo-notifications')).toMatchObject({
@@ -265,7 +281,53 @@ describe('app.config.js', () => {
     expectPng(`${PODCHAT_ASSETS}notification-icon.png`, 96, 6)
   })
 
-  it('uses PodChat permission prompts in every supported iOS locale', () => {
+  it("sets the icon's mark on the same near-black the Android adaptive icon is drawn over", () => {
+    const { width, height, rgba } = pngPixels(`${PODCHAT_ASSETS}icon.png`)
+    const background = resolved('1').android?.adaptiveIcon?.backgroundColor
+    expect(background).toBe('#0A0B0E')
+    for (const [x, y] of [
+      [0, 0],
+      [width - 1, 0],
+      [0, height - 1],
+      [width - 1, height - 1]
+    ]) {
+      const at = (y * width + x) * 4
+      expect(hexColor(rgba.subarray(at, at + 3))).toBe(background)
+    }
+  })
+
+  it("keeps the adaptive icon's mark inside the 66dp circle no launcher mask cuts", () => {
+    const { width, height, rgba } = pngPixels(`${PODCHAT_ASSETS}adaptive-icon.png`)
+    // The foreground layer is 108dp square; every launcher mask shows at least its central 66dp.
+    const safeRadius = (width * 33) / 108
+    let farthest = 0
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (rgba[(y * width + x) * 4 + 3] > 0) {
+          farthest = Math.max(farthest, Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2))
+        }
+      }
+    }
+    expect(farthest).toBeLessThan(safeRadius)
+    // ...and fills most of it, rather than shrinking to a speck on the launcher.
+    expect(farthest).toBeGreaterThan(safeRadius * 0.8)
+  })
+
+  it('draws the notification icon in white, its shape in the alpha channel alone', () => {
+    const { rgba } = pngPixels(`${PODCHAT_ASSETS}notification-icon.png`)
+    let coloured = 0
+    const alphas = new Set<number>()
+    for (let at = 0; at < rgba.length; at += 4) {
+      if (rgba[at] !== 255 || rgba[at + 1] !== 255 || rgba[at + 2] !== 255) {
+        coloured++
+      }
+      alphas.add(rgba[at + 3])
+    }
+    expect(coloured).toBe(0)
+    expect(alphas.has(0) && alphas.has(255)).toBe(true)
+  })
+
+  it('uses Sabo permission prompts in every supported iOS locale', () => {
     const official = appJson.expo.locales ?? {}
     const podChat = resolved('1').locales ?? {}
     expect(Object.keys(podChat)).toHaveLength(11)
@@ -277,21 +339,22 @@ describe('app.config.js', () => {
       const source = JSON.parse(readFileSync(new URL(official[locale], MOBILE_ROOT), 'utf8'))
       expect(Object.keys(localized.ios).sort()).toEqual(Object.keys(source.ios).sort())
       expect(JSON.stringify(localized), path).not.toMatch(/orca/i)
+      expect(JSON.stringify(localized), path).not.toContain('PodChat')
       for (const value of Object.values(localized.ios)) {
-        expect(value, path).toContain('PodChat')
+        expect(value, path).toContain('Sabo')
       }
     }
   })
 
-  it('names PodChat, not Orca, in the OS permission prompts of a PodChat build only', () => {
+  it('names Sabo, not Orca, in the OS permission prompts of a PodChat build only', () => {
     const official = permissionTexts(resolved(undefined))
     const podChat = permissionTexts(resolved('1'))
     expect(official.length).toBeGreaterThan(0)
     expect(official.some((text) => /\bOrca\b/.test(text))).toBe(true)
     expect(podChat).toHaveLength(official.length)
     expect(podChat.some((text) => /\bOrca\b/.test(text))).toBe(false)
-    expect(podChat).toEqual(official.map((text) => text.replace(/\bOrca\b/g, 'PodChat')))
-    expect(podChat).toContain('Allow PodChat to use the camera for QR code scanning.')
+    expect(podChat).toEqual(official.map((text) => text.replace(/\bOrca\b/g, 'Sabo')))
+    expect(podChat).toContain('Allow Sabo to use the camera for QR code scanning.')
   })
 })
 
