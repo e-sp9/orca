@@ -30,7 +30,7 @@ import {
   type PodUsageListReader
 } from './rpc-pod-chat-usage-read'
 import type { PodUsageSentMark } from './rpc-pod-chat-usage-roster'
-import { podSystemSignedIn } from './rpc-pod-chat-usage-signin'
+import { podSystemSignedIn, type PodClaudeSystemSignIn } from './rpc-pod-chat-usage-signin'
 import type { PodSwitchVerdict } from './rpc-pod-chat-usage-watch'
 import type { PodUsageRoster, PodUsageWire } from './rpc-pod-chat-usage-wire'
 
@@ -97,6 +97,8 @@ export function createPodUsageSwitching(deps: {
   listening: () => boolean
   /** Takes a list's answer: false when it was asked on another stream. */
   takeList: (answer: PodUsageListAnswer) => boolean
+  /** What was read of Claude's System default on this connection. */
+  claudeSignIn: PodClaudeSystemSignIn
   /** A switch being sent to `target` (from `before`): its mark, and the rosters watched. */
   mark: (
     provider: PodUsageProviderId,
@@ -160,15 +162,19 @@ export function createPodUsageSwitching(deps: {
 
   /** Right before a switch to Claude's or ChatGPT's System default, which the host saves without
    *  asking whether anyone is signed in there: the usage list read now and taken on the stream it
-   *  was asked on, which must itself name someone signed in there. Null where it allows the
-   *  switch; the sheet, moved by it, is checked again after. */
+   *  was asked on, which must itself name someone signed in there (for Claude, by what was read on
+   *  this connection, that answer included). Null where it allows the switch; the sheet, moved by
+   *  it, is checked again after. */
   const readSystemFirst = async (provider: 'claude' | 'chatgpt'): Promise<Failure | null> => {
     try {
       const answer = await reader.request({ refreshUsage: false }, READ_TIMEOUT_MS)
       if (!answer || !deps.takeList(answer)) {
         return 'gone'
       }
-      return podSystemSignedIn(provider, answer.wire) ? null : 'needs-sign-in'
+      const generation = client.getGeneration?.()
+      return podSystemSignedIn(provider, answer.wire, deps.claudeSignIn, generation)
+        ? null
+        : 'needs-sign-in'
     } catch (error) {
       return unread(podUsageFailureReason(error, client.getState() === 'connected'))
     }

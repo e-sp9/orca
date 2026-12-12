@@ -4,14 +4,19 @@
 // sheet it moved still allows the switch, is the switch sent. Whatever the sheet showed before
 // (System default signed in, by the host's last word), a read that finds nobody there, someone
 // else, fails, or comes too late sends nothing. A switch to a saved account, which the host checks
-// itself, is sent at once.
+// itself, is sent at once. Claude's host keeps naming System default's email for a few seconds
+// after its login is gone, while its usage read finds no credentials at once: a reading that says
+// so stops the switch whatever email is named beside it, until a newer reading finds a login or
+// the host names an email other than the one it named then.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPodClaudeSystemSignIn } from './rpc-pod-chat-usage-signin'
 import {
   MINUTE,
   hostUsageSnapshot,
   usageHarness,
   type HostUsageSnapshot
 } from './rpc-pod-chat-usage.test-fixture'
+import { PodUsageWireSchema } from './rpc-pod-chat-usage-wire'
 
 const NOW = Date.UTC(2026, 11, 13, 12, 30)
 
@@ -241,4 +246,206 @@ describe('a switch to System default, the list read right before it is sent', ()
       expect(setup.sent()).toEqual([[provider.method, { accountId: provider.saved.accountId }]])
     })
   }
+})
+
+const SECOND = 1000
+const CLI = 'cli@example.test'
+const OTHER = 'other@example.test'
+
+/** Claude's System default as the host's roster names it: `email`, or (null) no email. */
+const named = (email: string | null) => (value: HostUsageSnapshot) => {
+  if (email !== null) {
+    Object.assign(value.claude, { systemDefaultEmail: email })
+  }
+}
+
+/** System default's reading the host cached while A is in use, read at `at`: no credentials
+ *  found, numbers, or a lapsed token. */
+const systemRead =
+  (at: number, kind: 'missing-credentials' | 'fine' | 'stale-token') =>
+  (value: HostUsageSnapshot) => {
+    const fine = kind === 'fine'
+    value.rateLimits.inactiveClaudeAccounts = [
+      {
+        accountId: 'claude-system-default',
+        rateLimits: {
+          ...value.rateLimits.claude,
+          ...(fine ? {} : { session: null, weekly: null, fableWeekly: null }),
+          status: fine ? 'ok' : kind === 'stale-token' ? 'error' : 'unavailable',
+          updatedAt: at,
+          usageMetadata: fine
+            ? { readingAccount: host(null) }
+            : { attemptedAccount: host(null), failureKind: kind }
+        },
+        updatedAt: at,
+        isFetching: false
+      }
+    ]
+  }
+
+/** No credentials found at the host a second after the first frame. */
+const OUT_AT = NOW + SECOND
+
+/** The sheet after `frames` (each pushed in turn, the first as `ready`), with A in use. */
+function after(...frames: HostUsageSnapshot[]) {
+  const setup = usageHarness()
+  frames.forEach((frame, index) => {
+    setup.push({
+      type: index === 0 ? 'ready' : 'snapshot',
+      rosterRevision: index + 1,
+      snapshot: frame
+    })
+  })
+  return setup
+}
+
+/** Presses System default, answers the list read first with `read`, and lets the switch end:
+ *  the host's answer and the read back name System default in use as `email`. */
+async function switchWithReadFirst(setup: Harness, read: HostUsageSnapshot, email: string) {
+  const outcome = setup.switchTo('claude', SYSTEM)
+  setup.answerReadFirst(read)
+  await settle()
+  if (setup.sentOf('accounts.selectClaude').length > 0) {
+    setup.pending.at(-1)?.reply(snapshot(named(email), claudeOnSystem).claude)
+    await settle()
+    setup.pending.at(-1)?.reply(snapshot(named(email), claudeOnSystem))
+  }
+  return outcome
+}
+
+describe('Claude’s System default, its email still named after its login is gone', () => {
+  it('sends nothing where the list read first finds no credentials beside that email (Astra R5f B1)', async () => {
+    // A second after the first frame the host still names the email it read; six seconds after,
+    // it names none. Either way the switch stops there.
+    for (const email of [CLI, null]) {
+      const setup = after(snapshot(named(CLI)))
+      expect(setup.row('claude', SYSTEM)?.blocked).toBeNull()
+      vi.setSystemTime(email === null ? NOW + 6 * SECOND : OUT_AT)
+      const read = snapshot(named(email), systemRead(OUT_AT, 'missing-credentials'))
+      await expect(switchWithReadFirst(setup, read, CLI), String(email)).resolves.toEqual({
+        status: 'failed',
+        reason: 'needs-sign-in'
+      })
+      expect(setup.sentOf('accounts.selectClaude')).toEqual([])
+      expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
+      // The same reading beside the same email again changes nothing.
+      setup.push({ type: 'snapshot', rosterRevision: 9, snapshot: read })
+      expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
+      await expect(setup.switchTo('claude', SYSTEM)).resolves.toMatchObject({ status: 'failed' })
+      expect(setup.sentOf('accounts.list')).toHaveLength(1)
+      expect(setup.sentOf('accounts.selectClaude')).toEqual([])
+    }
+  })
+
+  it('stops a frame’s reading the same way, before anything is asked', async () => {
+    const setup = after(
+      snapshot(named(CLI)),
+      snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials'))
+    )
+    expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
+    await expect(setup.switchTo('claude', SYSTEM)).resolves.toEqual({
+      status: 'failed',
+      reason: 'needs-sign-in'
+    })
+    expect(setup.sent()).toEqual([])
+  })
+
+  /** Each way someone signs in there again while the host still lists the old reading. */
+  const SIGNED_IN_AGAIN: Record<
+    string,
+    { frames: HostUsageSnapshot[]; read: HostUsageSnapshot; email: string }
+  > = {
+    'an email named where none was': {
+      frames: [
+        snapshot(systemRead(OUT_AT, 'missing-credentials')),
+        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials'))
+      ],
+      read: snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
+      email: CLI
+    },
+    'the same email named again after none': {
+      frames: [
+        snapshot(named(CLI)),
+        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
+        snapshot(named(null), systemRead(OUT_AT, 'missing-credentials')),
+        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials'))
+      ],
+      read: snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
+      email: CLI
+    },
+    'another email named': {
+      frames: [
+        snapshot(named(CLI)),
+        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
+        snapshot(named(OTHER), systemRead(OUT_AT, 'missing-credentials'))
+      ],
+      read: snapshot(named(OTHER), systemRead(OUT_AT, 'missing-credentials')),
+      email: OTHER
+    },
+    'a newer reading with numbers': {
+      frames: [
+        snapshot(named(CLI)),
+        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
+        snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'fine'))
+      ],
+      read: snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'fine')),
+      email: CLI
+    },
+    'a newer reading with a lapsed token': {
+      frames: [
+        snapshot(named(CLI)),
+        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
+        snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'stale-token'))
+      ],
+      read: snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'stale-token')),
+      email: CLI
+    }
+  }
+
+  for (const [way, { frames, read, email }] of Object.entries(SIGNED_IN_AGAIN)) {
+    it(`sends it once signed in there again, the old reading still listed: ${way}`, async () => {
+      const setup = after(...frames.slice(0, -1))
+      expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
+      setup.push({ type: 'snapshot', rosterRevision: frames.length, snapshot: frames.at(-1) })
+      expect(setup.row('claude', SYSTEM)?.blocked).toBeNull()
+      await expect(switchWithReadFirst(setup, read, email)).resolves.toEqual({ status: 'ok' })
+      expect(setup.sentOf('accounts.selectClaude')).toEqual([
+        ['accounts.selectClaude', { accountId: null }]
+      ])
+      expect(setup.inUse()).toBe(SYSTEM)
+    })
+
+    it(`stops again on a newer reading with no credentials found: ${way}`, async () => {
+      const setup = after(...frames)
+      expect(setup.row('claude', SYSTEM)?.blocked).toBeNull()
+      const again = snapshot(named(email), systemRead(OUT_AT + 2 * SECOND, 'missing-credentials'))
+      await expect(switchWithReadFirst(setup, again, email)).resolves.toEqual({
+        status: 'failed',
+        reason: 'needs-sign-in'
+      })
+      expect(setup.sentOf('accounts.selectClaude')).toEqual([])
+      expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
+    })
+  }
+
+  it('lets an answer’s own reading stop it where the rosters in force left that reading out', () => {
+    const wire = (...bends: ((value: HostUsageSnapshot) => void)[]) =>
+      PodUsageWireSchema.parse(snapshot(...bends))
+    const signIn = createPodClaudeSystemSignIn()
+    expect(signIn.observe(wire(named(CLI)), 1)).toBe(false)
+    expect(signIn.allows(wire(named(CLI)), 1)).toBe(true)
+    expect(signIn.allows(wire(named(CLI), systemRead(OUT_AT, 'missing-credentials')), 1)).toBe(
+      false
+    )
+    // Asking changes nothing that was read.
+    expect(signIn.allows(wire(named(CLI)), 1)).toBe(true)
+    // A reading already counted, beside an email named since, no longer stops it.
+    signIn.observe(wire(systemRead(OUT_AT, 'missing-credentials')), 1)
+    signIn.observe(wire(named(CLI), systemRead(OUT_AT, 'missing-credentials')), 1)
+    expect(signIn.allows(wire(named(CLI), systemRead(OUT_AT, 'missing-credentials')), 1)).toBe(true)
+    // On another connection nothing read before counts.
+    expect(signIn.allows(wire(named(CLI), systemRead(OUT_AT, 'missing-credentials')), 2)).toBe(
+      false
+    )
+  })
 })

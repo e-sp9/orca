@@ -326,6 +326,7 @@ export function createRpcPodChatUsage(
     refreshing: () => refresh.running(),
     listening: () => listeners.size > 0,
     takeList,
+    claudeSignIn: signIn,
     mark: rosters.mark,
     unwatch: rosters.unwatch,
     stream: rosters.stream,
