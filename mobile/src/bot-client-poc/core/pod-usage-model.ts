@@ -74,6 +74,9 @@ export type PodUsageAccount = {
 export type PodUsageAccountList = {
   /** This phone may switch here (the host's own logins, on a host that takes a phone's switch). */
   switchable: boolean
+  /** The host's list is being read again (after a frame PodChat couldn't take, or one it couldn't
+   *  place in order): nothing is switched here until it is. */
+  held: boolean
   /** Moves whenever who is listed, who is in use, their names or whether one can be picked change
    *  (and whenever the host's list can't be trusted for a while); never comes back to an earlier
    *  number. A question asked under one revision is withdrawn under the next, and a switch names
@@ -103,7 +106,8 @@ export type PodUsageState = {
    */
   status: 'loading' | 'ready' | 'unavailable' | 'unreadable'
   usage: PodUsageSnapshot | null
-  /** The host's stream is delivering changes; false shows the last reading as it was. */
+  /** The host's stream is delivering changes; false shows the last reading as it was. (A list
+   *  can still be held while the stream delivers.) */
   live: boolean
   refresh: {
     running: boolean

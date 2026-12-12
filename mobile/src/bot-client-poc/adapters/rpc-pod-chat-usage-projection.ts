@@ -32,12 +32,14 @@ import type {
 
 /** What the adapter keeps of one projection: the screens' rows; for each provider whose login its
  *  card reads (the whole tuple, in the adapter's memory only), so an older answer about the same
- *  login never replaces a newer one and an answer about another login always does; and what keeps
- *  each listed login from being picked whatever its reading says. */
+ *  login never replaces a newer one and an answer about another login always does; what keeps
+ *  each listed login from being picked whatever its reading says; and each card whose reading
+ *  names no owner, which never follows its login once another comes into use. */
 export type PodUsageProjection = {
   providers: readonly PodUsageProvider[]
   slots: Readonly<Record<PodUsageProviderId, string | null>>
   holds: Readonly<Record<PodUsageProviderId, ReadonlyMap<string, PodUsageHold>>>
+  unowned: Readonly<Record<PodUsageProviderId, boolean>>
 }
 
 type Roster = PodUsageRoster
@@ -116,7 +118,7 @@ function selectedReading(
     }
     const shared =
       provider === 'claude' && account.runsOnSystemDefault === true && slot.runtime === 'host'
-    const mark = slotOf([provider, slot, podSavedIdentity(provider, account), shared])
+    const mark = slotOf([provider, slot, podSavedIdentity(provider, account, roster), shared])
     if (
       slot.runtime !== target.runtime ||
       (target.runtime === 'wsl' &&
@@ -250,6 +252,7 @@ export function projectPodUsage(
   return {
     providers: [claude.provider, chatgpt.provider, gemini.provider],
     slots: { claude: claude.slot, chatgpt: chatgpt.slot, gemini: gemini.slot },
-    holds: { claude: claude.holds, chatgpt: chatgpt.holds, gemini: gemini.holds }
+    holds: { claude: claude.holds, chatgpt: chatgpt.holds, gemini: gemini.holds },
+    unowned: { claude: false, chatgpt: false, gemini: gemini.unowned === true }
   }
 }

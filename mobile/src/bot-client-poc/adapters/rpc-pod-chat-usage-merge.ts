@@ -7,7 +7,12 @@
 //   replaces it, and an answer whose own roster isn't the one in force (it names no reading of the
 //   login in use) never blanks it.
 // - Each other login keeps whichever reading is newer by its own time, and a login coming into use
-//   brings its newest reading along.
+//   brings its newest reading along. A reading that says the PC needs a sign-in stays until a
+//   reading of that login says otherwise (read fine, or failing for another reason): a snapshot
+//   that only leaves it out, or a read on its way, never makes the login pickable.
+// - A card whose reading names no owner (Antigravity's, unstamped) is the login in use's only:
+//   once another login comes into use, neither that login nor the previous one shows it, and the
+//   card waits for a reading taken after it.
 // Whether each row can be picked is settled again once its reading is merged.
 import {
   POD_USAGE_PROVIDERS,
@@ -17,11 +22,10 @@ import {
 } from '../core/pod-usage-model'
 import { podSettleAccounts, type PodUsageHold } from './rpc-pod-chat-usage-accounts'
 import type { PodUsageProjection } from './rpc-pod-chat-usage-projection'
-import type { PodUsageRosterTicket } from './rpc-pod-chat-usage-roster'
 
-/** When a list request was asked: the merge's count of answers so far, and where each provider's
- *  roster stood. */
-export type PodUsageListTicket = { at: number; rosters: PodUsageRosterTicket }
+/** When a list request was asked: the merge's count of answers so far, and its own number on the
+ *  rosters' clock. */
+export type PodUsageListTicket = { at: number; rosters: number }
 
 type Source =
   | { kind: 'stream' }
@@ -39,14 +43,40 @@ function older(next: PodUsageReadingView, kept: PodUsageReadingView): boolean {
 
 const empty = (view: PodUsageReadingView) => view.updatedAt === null && view.groups.length === 0
 
+const LOADING: PodUsageReadingView = {
+  state: 'loading',
+  groups: [],
+  issue: null,
+  updatedAt: null,
+  resetCredits: null
+}
+
 function readingOf(provider: PodUsageReadingView): PodUsageReadingView {
   const { state, groups, issue, updatedAt, resetCredits } = provider
   return { state, groups, issue, updatedAt, resetCredits }
 }
 
+/** A row's reading from two answers: the newer one, but a sign-in the PC needs stays until a
+ *  reading of the login says otherwise. */
+function rowReading(
+  own: PodUsageReadingView,
+  kept: PodUsageReadingView | undefined
+): PodUsageReadingView {
+  if (!kept) {
+    return own
+  }
+  if (kept.issue === 'sign-in' && own.issue === null && own.state !== 'ready') {
+    return kept
+  }
+  return newer(kept, own) ? kept : own
+}
+
 /** A login coming into use: its own new reading, or the one it had as another login if newer. */
-function newestOnArrival(after: PodUsageProvider, shown: PodUsageProvider): PodUsageReadingView {
-  const own = readingOf(after)
+function newestOnArrival(
+  own: PodUsageReadingView,
+  after: PodUsageProvider,
+  shown: PodUsageProvider
+): PodUsageReadingView {
   const key = after.accounts?.list.find((account) => account.active)?.key
   const earlier = key
     ? shown.accounts?.list.find((account) => account.key === key)?.reading
@@ -55,26 +85,31 @@ function newestOnArrival(after: PodUsageProvider, shown: PodUsageProvider): PodU
 }
 
 /** The chosen card over the newest login list, each other login's reading the newer of the two
- *  answers', and each row's pick settled on the reading it ends up with. */
+ *  answers' (never `skip`'s, a card whose reading named no owner), and each row's pick settled on
+ *  the reading it ends up with. */
 function withReadings(
   chosen: PodUsageProvider,
   other: PodUsageProvider,
-  holds: ReadonlyMap<string, PodUsageHold>
+  holds: ReadonlyMap<string, PodUsageHold>,
+  skip: string | undefined
 ): PodUsageProvider {
   if (!chosen.accounts) {
     return chosen
   }
   const elsewhere = new Map<string, PodUsageReadingView>(
-    (other.accounts?.list ?? []).map((account) => [account.key, account.reading])
+    (other.accounts?.list ?? []).flatMap((account) =>
+      account.key === skip ? [] : [[account.key, account.reading] as const]
+    )
   )
   const list = chosen.accounts.list.map((account) => {
     if (account.active) {
       return { ...account, reading: readingOf(chosen) }
     }
-    const alternative = elsewhere.get(account.key)
-    return alternative && holds.get(account.key) !== 'shared' && newer(alternative, account.reading)
-      ? { ...account, reading: alternative }
-      : account
+    if (holds.get(account.key) === 'shared') {
+      return account
+    }
+    const reading = rowReading(account.reading, elsewhere.get(account.key))
+    return reading === account.reading ? account : { ...account, reading }
   })
   return { ...chosen, accounts: podSettleAccounts({ ...chosen.accounts, list }, holds) }
 }
@@ -88,6 +123,8 @@ export function createPodUsageMerge() {
   const streamed: Partial<Record<PodUsageProviderId, number>> = {}
   /** When the login in use last changed, per provider. */
   const moved: Partial<Record<PodUsageProviderId, number>> = {}
+  /** A card's reading without an owner no newer than this was the previous login's, per provider. */
+  const bar: Partial<Record<PodUsageProviderId, number>> = {}
 
   const take = (
     next: PodUsageProjection,
@@ -111,14 +148,34 @@ export function createPodUsageMerge() {
       }
       return next.providers
     }
+    const unowned: Record<PodUsageProviderId, boolean> = {
+      claude: false,
+      chatgpt: false,
+      gemini: false
+    }
     const providers = POD_USAGE_PROVIDERS.map((id, index) => {
       const shown = before.providers[index]
-      const after = next.providers[index]
       const sameSlot = before.slots[id] !== null && before.slots[id] === next.slots[id]
+      if (!sameSlot && before.unowned[id]) {
+        bar[id] = Math.max(bar[id] ?? -Infinity, shown.updatedAt ?? -Infinity)
+      }
+      const limit = bar[id]
+      const barred =
+        next.unowned[id] &&
+        limit !== undefined &&
+        !(next.providers[index].updatedAt !== null && next.providers[index].updatedAt > limit)
+      if (next.unowned[id] && !barred) {
+        delete bar[id]
+      }
+      const after = barred ? { ...next.providers[index], ...LOADING } : next.providers[index]
       let keepCard: boolean
       if (!sameSlot) {
         keepCard = false
-      } else if (older(after, shown) || (!current.has(id) && empty(after) && !empty(shown))) {
+      } else if (
+        barred ||
+        older(after, shown) ||
+        (!current.has(id) && empty(after) && !empty(shown))
+      ) {
         keepCard = true
       } else if (source.kind === 'stream') {
         // A frame repeating the stream's last reading of the card leaves a newer list answer be.
@@ -141,14 +198,17 @@ export function createPodUsageMerge() {
       if (!sameSlot) {
         moved[id] = taken
       }
-      const card = keepCard
-        ? readingOf(shown)
-        : sameSlot
-          ? readingOf(after)
-          : newestOnArrival(after, shown)
-      return withReadings({ ...after, ...card }, shown, next.holds[id])
+      const own = readingOf(after)
+      const card = keepCard ? readingOf(shown) : sameSlot ? own : newestOnArrival(own, after, shown)
+      unowned[id] = keepCard ? before.unowned[id] : card === own && next.unowned[id] && !barred
+      // The previous card's reading named no owner: it stays with no login once another is in use.
+      const skip =
+        !sameSlot && before.unowned[id]
+          ? shown.accounts?.list.find((account) => account.active)?.key
+          : undefined
+      return withReadings({ ...after, ...card }, shown, next.holds[id], skip)
     })
-    kept = { providers, slots: next.slots, holds: next.holds }
+    kept = { providers, slots: next.slots, holds: next.holds, unowned }
     return providers
   }
 

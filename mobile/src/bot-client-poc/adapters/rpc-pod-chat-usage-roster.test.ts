@@ -310,17 +310,19 @@ describe('a frame PodChat couldn’t take', () => {
     setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot() })
     const asked = { key: setup.keyOf('claude', B), revision: setup.revisionOf('claude') }
     setup.push({ type: 'usageDelta', rosterRevision: 7, updates: [] })
-    expect(setup.last().live).toBe(false)
+    expect(setup.accounts('claude')?.held).toBe(true)
+    expect(setup.accounts('chatgpt')).toBeNull()
     expect(setup.revisionOf('claude')).toBeGreaterThan(asked.revision)
     await expect(
       setup.usage.switchUsageAccount('claude', asked.key, setup.revisionOf('claude'))
-    ).resolves.toEqual({ status: 'failed', reason: 'offline' })
+    ).resolves.toEqual({ status: 'failed', reason: 'gone' })
     // The stand-in read brings the host's roster back: switching is possible again.
     expect(setup.sent()).toEqual([
       ['accounts.list', { refreshUsage: false, refreshStaleUsage: true }]
     ])
     setup.pending[0].reply(snapshot())
     await settle()
+    expect(setup.accounts('claude')?.held).toBe(false)
     expect(setup.last().live).toBe(true)
     void setup.switchTo('claude', B)
     expect(setup.sentOf('accounts.selectClaude')).toEqual([

@@ -37,6 +37,8 @@ export const POD_USAGE_UNREAD_DETAIL = 'このアカウントが次に動くと�
 export const POD_USAGE_SIGN_IN_SUMMARY = 'サインインが必要です'
 export const POD_USAGE_SIGN_IN_DETAIL = '接続先の PC でサインインし直すと選べます'
 export const POD_USAGE_OFFLINE_SWITCH = '接続すると切り替えられます'
+/** The host's list is being read again: a switch waits until it is. */
+export const POD_USAGE_HELD_SWITCH = 'アカウントの一覧を確認しています'
 export const POD_USAGE_SAME_NAME_SUMMARY = '同じ名前のアカウントがあります'
 export const POD_USAGE_SAME_NAME_DETAIL = '接続先の PC で名前を付けて区別すると選べます'
 
@@ -198,13 +200,14 @@ export function podUsageAccountTitle(
   return twin && account.detail ? `${account.name}（${account.detail}）` : account.name
 }
 
-/** The question before a switch: what it changes, where, and what it may stop or restart on the
- *  PC. `title`: the login as podUsageAccountTitle names it. */
+/** The question before a switch: what it changes, where (chats open on the PC from their next
+ *  send, and those started from now on), and what it may stop or restart on the PC. `title`: the
+ *  login as podUsageAccountTitle names it. */
 export function podUsageSwitchQuestion(provider: PodUsageProviderId, title: string): string {
   const name = POD_USAGE_PROVIDER_NAMES[provider]
   const base =
     `この接続先の ${name} を「${title}」に切り替えますか？` +
-    `接続先の PC でこれから起動する ${name} のチャットやターミナルすべてに適用されます。`
+    `接続先の PC で開いている ${name} のチャットの次の送信や、これから起動するチャット・ターミナルに適用されます。`
   if (provider === 'claude') {
     return `${base}PC 側の設定によっては実行中の Claude ターミナルが再起動され、進行中のサインインは中断される場合があります。`
   }

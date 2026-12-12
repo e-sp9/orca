@@ -1,8 +1,11 @@
 // What the usage sheet may call a login, and who is signed in to it. A name or an email is cleaned
-// of control and direction marks; a given name, organisation or workspace that is a host id, looks
-// like one, names a folder or one of the host's internal names is never shown (the caller moves on
-// to the next name in line). Who is signed in (email, organisation, provider and workspace ids) is
-// compared inside the adapter only, never shown.
+// of control and direction marks; a given name, organisation or workspace that is a host id (an
+// account, organisation, provider or workspace id), looks like one, names a folder anywhere in it or
+// one of the host's internal names is never shown (the caller moves on to the next name in line).
+// Who is signed in (email, organisation, provider and workspace ids, and for a saved Claude account
+// that runs on System default's login, System default's) is compared inside the adapter only, never
+// shown.
+import { HOST_SYSTEM_DEFAULT_USAGE_IDS } from '../../../../src/shared/agent-accounts/host-system-default-usage'
 import type { PodUsageRoster } from './rpc-pod-chat-usage-wire'
 
 /** Control characters, direction marks and invisible joiners: a name could reorder or hide words. */
@@ -22,8 +25,13 @@ function hidden(code: number): boolean {
 
 const ID_LIKE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f-]{20,})$/i
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
-/** A folder: `~/…`, `/Users/…`, `/home/…` (any `/a/…`), `C:\…`, `\\server\…`. */
-const PATH = /(?:^|[\s("'])(?:~[\\/]|\/[^\s/]+\/|[A-Za-z]:[\\/]|\\\\)/
+/**
+ * A folder, at the start or after a space, a mark or a bracket (`作業先=/Users/…`, `個人用：/…`):
+ * any absolute path (`/example`, `/Users/…`, `//server/…`), a home folder (`~/…`, `~someone/…`),
+ * a Windows drive (`C:\…`) or share (`\\server\…`).
+ */
+const PATH =
+  /(?:^|[\s=:;,|(){}[\]<>"'`“”‘’：；，、。（）［］｛｝〈〉《》「」『』【】＝])(?:\/(?=\S)|~[^\s\\/]*[\\/]|[A-Za-z]:[\\/]|\\\\)/
 /** The host's own names for its parts, which the phone's screens never show. */
 const INTERNAL = /orca|codex|antigravity/i
 
@@ -49,7 +57,7 @@ export function podShownName(
   const label = podLoginLabel(value)
   if (
     !label ||
-    ids.has(label.toLowerCase()) ||
+    namesId(label, ids) ||
     ID_LIKE.test(label) ||
     UUID.test(label) ||
     PATH.test(label) ||
@@ -84,16 +92,54 @@ export function podShownEmail(
   return label
 }
 
+/** The label is one of the host's ids, or holds one long enough to be one (`prov-acct-9 (work)`). */
+function namesId(label: string, ids: ReadonlySet<string>): boolean {
+  const lowered = label.toLowerCase()
+  for (const id of ids) {
+    if (lowered === id || (id.length >= 8 && lowered.includes(id))) {
+      return true
+    }
+  }
+  return false
+}
+
 const lower = (value: string | null | undefined) => value?.trim().toLowerCase() || null
 
-/** Who is signed in to a saved account: compared inside the adapter, never shown. */
+/** Every id a roster carries (accounts, organisations, providers' and workspaces' own), in lower
+ *  case, with the host's System default usage keys: none is ever a name on the sheet. */
+export function podKnownIds(roster: PodUsageRoster): Set<string> {
+  const ids = [
+    ...roster.accounts.flatMap((account) => [
+      account.id,
+      account.organizationUuid,
+      account.providerAccountId,
+      account.workspaceAccountId
+    ]),
+    roster.systemDefaultOrganizationUuid,
+    roster.systemDefault?.providerAccountId,
+    ...Object.values(HOST_SYSTEM_DEFAULT_USAGE_IDS)
+  ]
+  return new Set(ids.flatMap((id) => (lower(id) ? [lower(id) ?? ''] : [])))
+}
+
+/** Who is signed in to a saved account: compared inside the adapter, never shown. A saved Claude
+ *  account that runs on System default's login is whoever is signed in there too. */
 export function podSavedIdentity(
   provider: 'claude' | 'codex',
-  account: PodUsageRoster['accounts'][number]
+  account: PodUsageRoster['accounts'][number],
+  roster: PodUsageRoster
 ): (string | null)[] {
-  return provider === 'claude'
-    ? [lower(account.email), account.organizationUuid ?? null]
-    : [lower(account.email), account.providerAccountId ?? null, account.workspaceAccountId ?? null]
+  if (provider === 'claude') {
+    const own = [lower(account.email), account.organizationUuid ?? null]
+    return account.runsOnSystemDefault === true
+      ? [...own, ...podSystemIdentity('claude', roster)]
+      : own
+  }
+  return [
+    lower(account.email),
+    account.providerAccountId ?? null,
+    account.workspaceAccountId ?? null
+  ]
 }
 
 /** Who is signed in to System default: compared inside the adapter, never shown. */

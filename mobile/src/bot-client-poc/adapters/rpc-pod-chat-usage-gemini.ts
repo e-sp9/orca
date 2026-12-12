@@ -1,10 +1,13 @@
 // The host's saved Google logins for Gemini's account list, read through the official typed
 // `accounts.antigravityList` (the host's own, `{ runtime: 'host' }`) only on a host that takes a
-// phone's switch of them, and only once a snapshot shows two or more: a host with one or none never
-// gets the request. Read again when a snapshot names other logins, another one in use or another
-// one selected than the last read did, when the sheet opens (at most every half minute either way),
-// and right before a switch; a failed read keeps the last list. A switch's own answer replaces the
-// list, and a read asked before it never writes over it. Every answer is checked against the
+// phone's switch of them, and only once a snapshot or a list shows two or more: a host with one or
+// none never gets the request. Read again when a snapshot or a list names other logins, another one
+// in use or selected, or another email for one, than the last read did; when the sheet opens while
+// two or more are named (also when the first read failed or the host's capabilities came later);
+// at most every half minute either way; and right before a switch, which goes ahead only if that
+// read succeeds. Each read is numbered on the adapter's clock as it is asked: what it says (who is
+// in use and selected) moves Gemini's roster unless something newer did, and a switch's own answer
+// replaces the list unless a read asked after it did. Every answer is checked against the
 // connection it was asked on before it changes anything. This phone may switch them only where the
 // host says new chats run on agy (`chatUsesAgy: true`): a host that can't tell, or runs them
 // elsewhere, keeps the comparison without a switch.
@@ -18,12 +21,17 @@ import {
   type AntigravityAccountState
 } from '../../accounts/provider-account-operations'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
+import { podGeminiEmailsAgree } from './rpc-pod-chat-usage-gemini-card'
+import { podUsageFailureReason, type PodUsageRefreshFailure } from './rpc-pod-chat-usage-read'
 import type { PodUsageWire } from './rpc-pod-chat-usage-wire'
 
 export const POD_GEMINI_LIST_GAP_MS = 30_000
 const LIST_TIMEOUT_MS = 20_000
 
 type Timer = ReturnType<typeof setTimeout>
+
+/** A read of the host's list: done, or why not. */
+export type PodGeminiRead = 'ok' | PodUsageRefreshFailure
 
 /** What a list must agree with a snapshot on: its logins, the one in use and the one selected. */
 function agreement(ids: readonly string[], active: string | null, selected: string | null) {
@@ -33,16 +41,22 @@ function agreement(ids: readonly string[], active: string | null, selected: stri
 export function createPodGeminiLogins(
   client: RpcClient,
   capabilities: () => readonly string[],
-  onChange: () => void
+  deps: {
+    /** A number on the adapter's clock for a read being asked. */
+    ask: () => number
+    /** A read answered, asked at `asked`. */
+    onList: (state: AntigravityAccountState, asked: number) => void
+  }
 ) {
   let listed: AntigravityAccountState | null = null
-  /** The connection the list was read on. */
+  /** The connection the list was read on, and when it was asked (or the switch sent). */
   let listedOn: unknown = Symbol('none')
-  let reading: Promise<void> | null = null
+  let listedAt = 0
+  let reading: Promise<PodGeminiRead> | null = null
   let lastAt = -Infinity
   let timer: Timer | null = null
-  /** Moves with each switch's answer, so a read asked before it is dropped. */
-  let replaced = 0
+  /** The latest snapshot or list names two or more of the host's own saved Google logins. */
+  let wanted = false
 
   const supported = () => {
     const known = capabilities()
@@ -54,29 +68,43 @@ export function createPodGeminiLogins(
 
   const own = () => (listed && listedOn === client.getGeneration?.() ? listed : null)
 
-  const read = (): Promise<void> => {
+  const read = (): Promise<PodGeminiRead> => {
     if (reading) {
       return reading
     }
-    if (!supported() || client.getState() !== 'connected') {
-      return Promise.resolve()
+    if (!supported()) {
+      return Promise.resolve('unsupported')
+    }
+    if (client.getState() !== 'connected') {
+      return Promise.resolve('offline')
     }
     lastAt = Date.now()
     const generation = client.getGeneration?.()
-    const asked = replaced
+    const asked = deps.ask()
+    const sameConnection = () => generation === client.getGeneration?.()
     reading = listAntigravityAccounts
       .request(client, ANTIGRAVITY_HOST_TARGET, {
         timeoutMs: LIST_TIMEOUT_MS,
         failWhenDisconnected: true
       })
-      .then((reply) => {
-        if (generation === client.getGeneration?.() && asked === replaced) {
-          listed = listAntigravityAccounts.interpret(reply)
-          listedOn = generation
-          onChange()
+      .then((reply): PodGeminiRead => {
+        if (!sameConnection()) {
+          return 'connection-changed'
         }
+        const state = listAntigravityAccounts.interpret(reply)
+        if (listedOn !== generation || asked > listedAt) {
+          listed = state
+          listedOn = generation
+          listedAt = asked
+        }
+        deps.onList(state, asked)
+        return 'ok'
       })
-      .catch(() => {})
+      .catch((error: unknown): PodGeminiRead =>
+        sameConnection()
+          ? podUsageFailureReason(error, client.getState() === 'connected')
+          : 'connection-changed'
+      )
       .finally(() => {
         reading = null
       })
@@ -104,54 +132,74 @@ export function createPodGeminiLogins(
         switchable: list !== null && supported() && list.chatUsesAgy === true
       }
     },
-    /** A snapshot arrived: read the host's list when it names other saved logins, another one in
-     *  use or another one selected. */
+    /** What a question before a switch relies on in the host's list: its logins, who is in use
+     *  and selected, whether new launches put the selected one back, where new chats run. */
+    mark(): string {
+      const list = own()
+      return JSON.stringify(
+        list && [
+          list.accounts.map((account) => [account.id, account.email]),
+          list.activeAccountId,
+          list.selectedAccountId,
+          list.restoresSelectionAtLaunch === true,
+          list.chatUsesAgy === true
+        ]
+      )
+    },
+    /** A snapshot or a list arrived: read the host's list when it names other saved logins,
+     *  another one in use or selected, or another email for one. */
     noteSnapshot(wire: PodUsageWire) {
       const limits = wire.rateLimits
       const roster =
         limits.antigravityAccounts.kind === 'ok' ? limits.antigravityAccounts.value : []
       const host =
         limits.antigravityTarget.kind !== 'ok' || limits.antigravityTarget.value.runtime === 'host'
-      if (!host || roster.length < 2) {
+      wanted = host && roster.length >= 2
+      if (!wanted) {
         return
       }
+      const actives = roster.filter((entry) => entry.active)
+      // An older host leaves out who is selected: only who is in use is compared then.
+      const saysSelected = roster.some((entry) => entry.selected !== undefined)
       const list = own()
       const streamed = agreement(
         roster.map((entry) => entry.accountId),
-        roster.find((entry) => entry.active)?.accountId ?? null,
-        roster.find((entry) => entry.selected)?.accountId ?? null
+        actives.length === 1 ? actives[0].accountId : null,
+        saysSelected ? (roster.find((entry) => entry.selected)?.accountId ?? null) : null
       )
       if (
         !list ||
         agreement(
           list.accounts.map((account) => account.id),
           list.activeAccountId,
-          list.selectedAccountId
-        ) !== streamed
+          saysSelected ? list.selectedAccountId : null
+        ) !== streamed ||
+        !list.accounts.every((account) => podGeminiEmailsAgree(account, roster))
       ) {
         readSoon()
       }
     },
-    /** The sheet opened: what the host says now (its logins, and where new chats run). */
+    /** The sheet opened: what the host says now (its logins, and where new chats run), also when
+     *  no read has succeeded yet. */
     readSoon() {
-      if (own()) {
+      if (own() || wanted) {
         readSoon()
       }
     },
-    /** A switch answered, on the connection `generation` names, with the list as it now is. */
-    replace(state: AntigravityAccountState, generation: unknown): boolean {
-      if (generation !== client.getGeneration?.()) {
-        return false
+    /** A switch answered, on the connection `generation` names, sent at `at`: the list as it now
+     *  is, unless a read asked after the switch already said. */
+    replace(state: AntigravityAccountState, generation: unknown, at: number) {
+      if (generation === client.getGeneration?.() && (listedOn !== generation || at > listedAt)) {
+        listed = state
+        listedOn = generation
+        listedAt = at
       }
-      replaced += 1
-      listed = state
-      listedOn = generation
-      return true
     },
-    /** Reads the list now (before and after a switch), however recently it was read. */
-    async readNow() {
+    /** Reads the list now (before and after a switch), however recently it was read: whether this
+     *  read succeeded. */
+    async readNow(): Promise<PodGeminiRead> {
       await reading
-      await read()
+      return read()
     },
     stop() {
       if (timer !== null) {

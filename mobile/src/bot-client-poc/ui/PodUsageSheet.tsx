@@ -16,7 +16,7 @@ import {
 import { POD_USAGE_UNREAD_DETAIL, POD_USAGE_UNREAD_SUMMARY } from '../core/pod-usage-accounts'
 import type { PodUsageProvider, PodUsageProviderId, PodUsageState } from '../core/pod-usage-model'
 import { podUsageClock, podUsageDate, podUsageUpdatedText } from '../core/pod-usage-time'
-import type { PodFocusTarget } from './PodOverlay'
+import { podFocus, type PodFocusTarget } from './PodOverlay'
 import { RefreshIcon } from './PodMenuIcons'
 import { PodGroup, usePodStackedControl } from './PodSettingsGroup'
 import { PodSheet } from './PodSheet'
@@ -265,12 +265,14 @@ export function PodUsageSheet(props: {
   })
   // A question just asked comes into sight, its first line first: on a short screen the buttons
   // follow under it, with the login named again right over them.
-  const onQuestionShown: PodUsageQuestionShown = (key, block) => {
+  const onQuestionShown: PodUsageQuestionShown = (key, block, question) => {
     const rows = body.current
     if (revealing.current !== key || !block || !rows) {
       return
     }
     revealing.current = null
+    // The question is read first: the keyboard's and the screen reader's focus moves to it.
+    podFocus(question)
     block.measureLayout(rows, (_left, top, _width, height) => {
       const margin = 12
       const start = tops.current.body + top

@@ -107,7 +107,15 @@ describe('a switch', () => {
     })
     await settle()
     expect(setup.inUse('chatgpt')).toBe('システム既定')
-    setup.pending[1].reply(snapshot(signedIn))
+    setup.pending[1].reply(
+      snapshot((value) => {
+        signedIn(value)
+        Object.assign(value.codex, {
+          activeAccountId: null,
+          activeAccountIdsByRuntime: { host: null, wsl: {} }
+        })
+      })
+    )
     await expect(outcome).resolves.toEqual({ status: 'ok' })
     expect(setup.inUse('chatgpt')).toBe('システム既定')
   })
@@ -194,29 +202,43 @@ describe('a switch', () => {
 })
 
 describe('the host’s answer and what the sheet shows', () => {
-  it('keeps the login the host confirmed when the read back still says the old one, or fails', async () => {
-    for (const late of ['old', 'failed'] as const) {
-      const setup = usageHarness()
-      setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
-      const outcome = setup.switchTo('claude', B)
-      setup.pending[0].reply(selected('acct-claude-b'))
-      await settle()
-      // The stream hasn't caught up yet: a frame repeating its old roster.
-      setup.push({
-        type: 'snapshot',
-        snapshot: claudeOn('acct-claude-a', (value) => {
-          value.rateLimits.claude.updatedAt += MINUTE
-        })
+  it('keeps the login the host confirmed while the read back fails and a frame repeats the old roster, until a list places it', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
+    const outcome = setup.switchTo('claude', B)
+    setup.pending[0].reply(selected('acct-claude-b'))
+    await settle()
+    // The stream hasn't caught up yet: a frame repeating its old roster, which can't be placed.
+    setup.push({
+      type: 'snapshot',
+      snapshot: claudeOn('acct-claude-a', (value) => {
+        value.rateLimits.claude.updatedAt += MINUTE
       })
-      expect(setup.inUse()).toBe(B)
-      if (late === 'old') {
-        setup.pending[1].reply(claudeOn('acct-claude-a'))
-      } else {
-        setup.pending[1].fail(markRpcDeliveryUnknown(new Error('Request timed out')))
-      }
-      await expect(outcome).resolves.toEqual({ status: 'ok' })
-      expect(setup.inUse()).toBe(B)
-    }
+    })
+    expect(setup.inUse()).toBe(B)
+    expect(setup.accounts('claude')?.held).toBe(true)
+    setup.pending[1].fail(markRpcDeliveryUnknown(new Error('Request timed out')))
+    await expect(outcome).resolves.toEqual({ status: 'ok' })
+    expect(setup.inUse()).toBe(B)
+    // Once the switch is done, one list asked after that frame places it.
+    expect(setup.sent()[2]).toEqual(['accounts.list', { refreshUsage: false }])
+    setup.pending[2].reply(claudeOn('acct-claude-b'))
+    await settle()
+    expect(setup.inUse()).toBe(B)
+    expect(setup.accounts('claude')?.held).toBe(false)
+  })
+
+  it('shows what the read back says when it is newer than the host’s answer, and says unknown', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
+    const outcome = setup.switchTo('claude', B)
+    setup.pending[0].reply(selected('acct-claude-b'))
+    await settle()
+    expect(setup.inUse()).toBe(B)
+    // Asked after the answer, the read back says the PC went back to A.
+    setup.pending[1].reply(claudeOn('acct-claude-a'))
+    await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
+    expect(setup.inUse()).toBe('Person')
   })
 
   it('never moves back on a usage update of the stream’s old roster after the switch', async () => {
@@ -434,7 +456,7 @@ describe('Gemini’s saved Google logins', () => {
   }
   const twoLogins = (value: HostUsageSnapshot) => {
     Object.assign(value.rateLimits, {
-      antigravityAccounts: [...value.rateLimits.antigravityAccounts, second]
+      antigravityAccounts: [...value.rateLimits.antigravityAccounts, { ...second }]
     })
   }
   const listed = (active: string, extra: Record<string, unknown> = { chatUsesAgy: true }) => ({
@@ -451,6 +473,17 @@ describe('Gemini’s saved Google logins', () => {
     ANTIGRAVITY_ACCOUNTS_RUNTIME_CAPABILITY,
     PHONE_PROVIDER_ACCOUNT_SWITCH_RUNTIME_CAPABILITY
   ]
+  /** The usage list once the host uses (and selected) the second login. */
+  const secondInUse = () =>
+    snapshot((value) => {
+      twoLogins(value)
+      Object.assign(value.rateLimits.antigravityAccounts[0], { active: false, selected: false })
+      Object.assign(value.rateLimits.antigravityAccounts[1], { active: true, selected: true })
+      value.rateLimits.antigravity.usageMetadata.account = {
+        id: 'ag-account-66',
+        email: 'second@example.test'
+      }
+    })
 
   it('are listed, asked again right before a switch, and switched through accounts.antigravitySelect', async () => {
     const setup = usageHarness(BOTH)
@@ -477,7 +510,7 @@ describe('Gemini’s saved Google logins', () => {
     setup.pending[3].reply(listed('ag-account-66'))
     await settle()
     expect(setup.sent()[4]).toEqual(['accounts.list', { refreshUsage: false }])
-    setup.pending[4].reply(snapshot(twoLogins))
+    setup.pending[4].reply(secondInUse())
     await expect(outcome).resolves.toEqual({ status: 'ok' })
     expect(setup.inUse('gemini')).toBe('second@example.test')
   })
@@ -624,20 +657,9 @@ describe('Gemini’s saved Google logins', () => {
     setup.pending[2].refuse('internal_error', 'Antigravity terminals could not restart')
     await settle()
     // Read back: the host already uses the second login.
-    const moved = snapshot((value) => {
-      twoLogins(value)
-      value.rateLimits.antigravityAccounts[0].active = false
-      value.rateLimits.antigravityAccounts[0].selected = false
-      value.rateLimits.antigravityAccounts[1].active = true
-      value.rateLimits.antigravityAccounts[1].selected = true
-      value.rateLimits.antigravity.usageMetadata.account = {
-        id: 'ag-account-66',
-        email: 'second@example.test'
-      }
-    })
     setup.pending[3].reply(listed('ag-account-66'))
     await settle()
-    setup.pending[4].reply(moved)
+    setup.pending[4].reply(secondInUse())
     await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
     expect(setup.inUse('gemini')).toBe('second@example.test')
     expect(JSON.stringify(setup.states)).not.toMatch(/could not restart/)

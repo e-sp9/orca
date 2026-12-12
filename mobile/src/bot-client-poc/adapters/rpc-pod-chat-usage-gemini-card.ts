@@ -1,6 +1,8 @@
 // Gemini's card and its saved Google logins from one snapshot: Antigravity's reading of the login
 // in use, checked to be that login's, and the logins the host lists and the snapshot still names,
-// each with its last reading where nothing says it is someone else's.
+// each with its last reading where nothing says it is someone else's. The logins are compared only
+// where exactly one is in use and the host's list and the snapshot name each one by the same email:
+// otherwise the phone can't tell who is in use or whose reading is whose, and switches nothing.
 import type { PodUsageProvider, PodUsageReadingView } from '../core/pod-usage-model'
 import {
   POD_USAGE_NO_HOLDS,
@@ -47,7 +49,7 @@ export function geminiProvider(
     limits.antigravity.kind !== 'invalid' &&
     (limits.antigravity.kind !== 'ok' ||
       limits.antigravity.value.usageMetadata?.unverifiableOwner !== true)
-  const active = roster.find((account) => account.active) ?? null
+  const active = onlyActive(roster)
   const listed = context.gemini.listed
   // The phone lists the host's own Google logins only, those the latest snapshot still names, and
   // only while their owner can be told.
@@ -58,7 +60,8 @@ export function geminiProvider(
   const comparing =
     active !== null &&
     candidates.length >= 2 &&
-    candidates.some((account) => account.id === active.accountId)
+    candidates.some((account) => account.id === active.accountId) &&
+    candidates.every((account) => podGeminiEmailsAgree(account, roster))
   const shown = geminiReading(wire, !comparing)
   const listedRows =
     comparing && shown.slot !== null
@@ -79,28 +82,48 @@ export function geminiProvider(
       accounts: listedRows?.list ?? null
     },
     slot: shown.slot,
-    holds: listedRows?.holds ?? POD_USAGE_NO_HOLDS
+    holds: listedRows?.holds ?? POD_USAGE_NO_HOLDS,
+    unowned: shown.unowned
   }
+}
+
+/** The one login the snapshot shows in use; null when none, or more than one (which can't be). */
+function onlyActive(roster: PodUsageAntigravityRoster) {
+  const actives = roster.filter((account) => account.active)
+  return actives.length === 1 ? actives[0] : null
+}
+
+/** The host's list and the snapshot name a login by the same email (or one of them names none). */
+export function podGeminiEmailsAgree(
+  account: { id: string; email: string | null },
+  roster: PodUsageAntigravityRoster
+): boolean {
+  const listed = account.email?.trim().toLowerCase()
+  const streamed = roster
+    .find((entry) => entry.accountId === account.id)
+    ?.email?.trim()
+    .toLowerCase()
+  return !listed || !streamed || listed === streamed
 }
 
 function geminiReading(
   wire: PodUsageWire,
   /** The Gemini CLI's reading may stand in (the plain card, not a saved login's). */
   cli: boolean
-): { provider: PodUsageProvider; slot: string | null } {
+): { provider: PodUsageProvider; slot: string | null; unowned: boolean } {
   const limits = wire.rateLimits
   if (limits.antigravity.kind === 'invalid' || limits.antigravityTarget.kind === 'invalid') {
-    return { provider: blank('gemini', 'failed'), slot: null }
+    return { provider: blank('gemini', 'failed'), slot: null, unowned: false }
   }
   const antigravity = limits.antigravity.kind === 'ok' ? limits.antigravity.value : null
   const roster = limits.antigravityAccounts.kind === 'ok' ? limits.antigravityAccounts.value : []
-  const activeAccount = roster.find((account) => account.active) ?? null
+  const activeAccount = onlyActive(roster)
   const activeId = activeAccount?.accountId ?? null
   const stamp = antigravity?.usageMetadata?.account
   const owned =
     antigravity !== null &&
     antigravity.usageMetadata?.unverifiableOwner !== true &&
-    (roster.length === 0 || stamp === undefined || stamp.id === activeId)
+    (roster.length === 0 || stamp === undefined || (stamp.id !== null && stamp.id === activeId))
   const target = limits.antigravityTarget.kind === 'ok' ? limits.antigravityTarget.value : null
   const slot = slotOf([
     'antigravity',
@@ -108,8 +131,11 @@ function geminiReading(
     activeId,
     activeAccount?.email?.toLowerCase() ?? null
   ])
+  // A reading without the owner's stamp is taken as the login in use's, but never follows it to
+  // another login (rpc-pod-chat-usage-merge).
+  const unowned = antigravity !== null && stamp === undefined
   if (antigravity && !owned) {
-    return { provider: blank('gemini', 'loading'), slot }
+    return { provider: blank('gemini', 'loading'), slot, unowned: false }
   }
   if (antigravity && hasWindows(antigravity)) {
     const buckets = antigravity.buckets ?? []
@@ -120,7 +146,7 @@ function geminiReading(
             ['five-hour', antigravity.session],
             ['weekly', antigravity.weekly]
           ])
-    return { provider: providerOf('gemini', antigravity, groups), slot }
+    return { provider: providerOf('gemini', antigravity, groups), slot, unowned }
   }
   const gemini = cli && limits.gemini.kind === 'ok' ? limits.gemini.value : null
   if (gemini && hasWindows(gemini)) {
@@ -128,23 +154,27 @@ function geminiReading(
       ['five-hour', gemini.session],
       ['weekly', gemini.weekly]
     ])
-    return { provider: providerOf('gemini', gemini, groups), slot: slotOf(['gemini', slot]) }
+    return {
+      provider: providerOf('gemini', gemini, groups),
+      slot: slotOf(['gemini', slot]),
+      unowned: false
+    }
   }
   // Neither has a window: Antigravity on its way or failed speaks first, then the Gemini CLI.
   if (antigravity && (antigravity.status === 'fetching' || antigravity.status === 'error')) {
-    return { provider: providerOf('gemini', antigravity, []), slot }
+    return { provider: providerOf('gemini', antigravity, []), slot, unowned }
   }
   if (!cli) {
     // The saved login in use hasn't been read yet: wait for its own reading.
-    return { provider: blank('gemini', 'loading'), slot }
+    return { provider: blank('gemini', 'loading'), slot, unowned: false }
   }
   if (limits.gemini.kind === 'invalid') {
-    return { provider: blank('gemini', 'failed'), slot: null }
+    return { provider: blank('gemini', 'failed'), slot: null, unowned: false }
   }
   const quiet = gemini ?? antigravity
   return quiet
-    ? { provider: providerOf('gemini', quiet, []), slot }
-    : { provider: blank('gemini', 'not-set-up'), slot }
+    ? { provider: providerOf('gemini', quiet, []), slot, unowned: quiet === antigravity && unowned }
+    : { provider: blank('gemini', 'not-set-up'), slot, unowned: false }
 }
 
 type GeminiListInput = {

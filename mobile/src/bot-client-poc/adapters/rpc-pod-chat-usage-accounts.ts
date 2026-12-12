@@ -5,7 +5,9 @@
 // there are two or more to pick. Names are the host's: a given name first, else the email; System
 // default is システム既定. Names are cleaned of control and direction marks; a name, organisation
 // or workspace that is an id, a folder path or one of the host's internal names is never shown
-// (the next name in line is). Two rows nothing on the screen tells apart can't be picked.
+// (the next name in line is). Two rows nothing on the screen tells apart can't be picked. A row
+// whose PC needs a sign-in says so in its reading, which the merge keeps until a reading of that
+// login says otherwise, so a snapshot that only leaves the reading out never makes it pickable.
 import { HOST_SYSTEM_DEFAULT_USAGE_IDS } from '../../../../src/shared/agent-accounts/host-system-default-usage'
 import {
   getObservedAccountUsage,
@@ -19,6 +21,7 @@ import type {
 } from '../core/pod-usage-model'
 import type { PodAccountKeyIssuer } from './rpc-pod-chat-usage-keys'
 import {
+  podKnownIds,
   podShownEmail,
   podShownName,
   podSavedIdentity,
@@ -92,11 +95,13 @@ export type PodUsageListed = {
 export const POD_USAGE_NO_HOLDS: ReadonlyMap<string, PodUsageHold> = new Map()
 
 /** One provider as one snapshot reads it: its card, whose login the card reads (the whole tuple,
- *  null where unknown), and the holds of its listed logins. */
+ *  null where unknown), the holds of its listed logins, and whether the card's reading carries no
+ *  owner's stamp (Antigravity's, which the host doesn't always stamp). */
 export type PodUsageProjected = {
   provider: PodUsageProvider
   slot: string | null
   holds: ReadonlyMap<string, PodUsageHold>
+  unowned?: boolean
 }
 
 /** Whether each row can be picked: its hold, else (a login other than the one in use) a reading
@@ -147,10 +152,7 @@ export function hostAccountList(input: HostListInput): PodUsageListed | null {
   if (activeId !== null && !saved.some((account) => account.id === activeId)) {
     return null
   }
-  const ids = new Set([
-    ...roster.accounts.map((account) => account.id.toLowerCase()),
-    ...Object.values(HOST_SYSTEM_DEFAULT_USAGE_IDS)
-  ])
+  const ids = podKnownIds(roster)
   const ownReadings = (reading: PodUsageReading | null | undefined) =>
     reading && reading.provider === provider && !reading.usageMetadata?.invalidAttribution
       ? reading
@@ -198,7 +200,7 @@ export function hostAccountList(input: HostListInput): PodUsageListed | null {
       key: keyFor({
         provider: id,
         accountId: account.id,
-        identity: podSavedIdentity(provider, account)
+        identity: podSavedIdentity(provider, account, roster)
       }),
       kind: 'saved',
       name: displayName ?? email ?? '保存済みのアカウント',
@@ -211,12 +213,15 @@ export function hostAccountList(input: HostListInput): PodUsageListed | null {
     }
   })
 
-  // ChatGPT's System default is listed while it is in use, or while the host holds a ChatGPT
-  // login there (not when it holds none, an unreadable one, or the host can't tell).
+  // ChatGPT's System default is listed while it is in use, or while the host holds a login there
+  // of a kind its contract names (not when it holds none, one of a kind PodChat doesn't know, or
+  // the host can't tell); an older host that names no kind is taken at its word.
   const systemActive = activeId === null
+  const authKind = roster.systemDefault?.authKind
   const systemSignedIn =
     provider === 'claude' ||
-    (roster.systemDefault?.hasAuth === true && roster.systemDefault.authKind !== 'none')
+    (roster.systemDefault?.hasAuth === true &&
+      (authKind === undefined || authKind === 'oauth' || authKind === 'api-key'))
   if (systemActive || systemSignedIn) {
     const usageId = HOST_SYSTEM_DEFAULT_USAGE_IDS[provider]
     const entry = cached.get(usageId)
@@ -234,7 +239,8 @@ export function hostAccountList(input: HostListInput): PodUsageListed | null {
       ids
     )
     // Claude's System default with no credentials found and no login named: the phone can't tell
-    // a login is there to switch to (an API key may be in use), so it isn't one to pick.
+    // a login is there to switch to (an API key may be in use), so it isn't one to pick. Its
+    // reading says so, and the merge keeps it until this login (no email still) is read fine.
     const noLogin =
       provider === 'claude' &&
       !systemActive &&
@@ -252,8 +258,12 @@ export function hostAccountList(input: HostListInput): PodUsageListed | null {
       detail: email,
       active: systemActive,
       blocked: null,
-      hold: sharedInUse ? 'shared' : noLogin ? 'needs-sign-in' : null,
-      reading: sharedInUse ? POD_USAGE_UNREAD : reading,
+      hold: sharedInUse ? 'shared' : null,
+      reading: sharedInUse
+        ? POD_USAGE_UNREAD
+        : noLogin
+          ? { ...reading, issue: 'sign-in' }
+          : reading,
       order: systemActive ? 0 : 1 + saved.length
     })
   }
@@ -297,5 +307,5 @@ export function podListOf(rows: PodUsageRow[], switchable: boolean): PodUsageLis
       blocked: null,
       reading: row.reading
     }))
-  return { list: podSettleAccounts({ switchable, revision: 0, list }, holds), holds }
+  return { list: podSettleAccounts({ switchable, held: false, revision: 0, list }, holds), holds }
 }

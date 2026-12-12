@@ -8,12 +8,15 @@
 // Who is listed and in use follows the order things happened in (rpc-pod-chat-usage-roster), each
 // reading its own time (rpc-pod-chat-usage-merge): a late `accounts.list` answer never rolls back
 // what the stream delivered meanwhile (Antigravity is read on its own lane and arrives on the
-// stream after the list answered), nor what a later answer selected or listed. Where a provider has
-// two or more logins, the sheet compares them and may switch: one switch at a time across
-// providers and never beside 今すぐ更新, the login in use moved only once the host's own answer
-// names it (rpc-pod-chat-account-switch), and never while the stream is down or the last frame
-// couldn't be read and nothing read since has replaced it. Each list carries a revision that moves
-// whenever what a question before a switch relies on changes.
+// stream after the list answered), nor what a later answer selected or listed. A stream frame that
+// can't be placed against a later list (the stream's old roster again: an update of it, or a whole
+// snapshot going back to it) holds its provider and is placed by one `accounts.list` asked at once.
+// Where a provider has two or more logins, the sheet compares them and may switch: one switch at a
+// time across providers and never beside 今すぐ更新, the login in use moved only once the host's own
+// answer names it (rpc-pod-chat-account-switch), and never while the stream is down nor while the
+// provider is held (after a frame PodChat couldn't take, until a roster read since is in force; or
+// while a frame waits to be placed). Each list carries a revision that moves whenever what a
+// question before a switch relies on changes.
 import { subscribeAccountsSnapshots } from '../../accounts/accounts-snapshot-stream'
 import type { AntigravityAccountState } from '../../accounts/provider-account-operations'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -31,12 +34,12 @@ import { createPodUsageMerge } from './rpc-pod-chat-usage-merge'
 import { projectPodUsage } from './rpc-pod-chat-usage-projection'
 import {
   createPodUsageListReader,
-  podUsageFailureReason,
   type PodUsageListAnswer,
   type PodUsageRefreshFailure
 } from './rpc-pod-chat-usage-read'
 import { createPodUsageRefresh } from './rpc-pod-chat-usage-refresh'
-import { createPodUsageRosters } from './rpc-pod-chat-usage-roster'
+import { createPodUsageRosters, type PodUsageSentMark } from './rpc-pod-chat-usage-roster'
+import { createPodUsageStandIns } from './rpc-pod-chat-usage-standin'
 import { createPodUsageSwitching } from './rpc-pod-chat-usage-switching'
 import {
   PodUsageWireSchema,
@@ -51,13 +54,7 @@ export {
   POD_USAGE_REFRESH_COOLDOWN_MS,
   POD_USAGE_REFRESH_TIMEOUT_MS
 } from './rpc-pod-chat-usage-refresh'
-/** The least time between two reads that stand in for a stream snapshot PodChat couldn't take. */
-export const POD_USAGE_FALLBACK_GAP_MS = 60_000
-/** Stand-in reads in a row without a good snapshot between them, before PodChat waits for one. */
-export const POD_USAGE_FALLBACK_LIMIT = 3
-const FALLBACK_TIMEOUT_MS = 20_000
-
-type Timer = ReturnType<typeof setTimeout>
+export { POD_USAGE_FALLBACK_GAP_MS, POD_USAGE_FALLBACK_LIMIT } from './rpc-pod-chat-usage-standin'
 
 export function createRpcPodChatUsage(
   client: RpcClient,
@@ -71,30 +68,22 @@ export function createRpcPodChatUsage(
   const keys = createPodUsageAccountKeys()
   const reader = createPodUsageListReader(client, () => ({
     at: merge.at(),
-    rosters: rosters.ticket()
+    rosters: rosters.ask()
   }))
-  /** The last answer whose readings and rosters were all taken (a stream frame, or a list nothing
-   *  overtook): a roster that moves on its own is read again over its readings. */
+  /** The last answer taken (a stream frame or a list): when a roster moves on its own, its
+   *  readings are read again under the rosters in force. */
   let lastWire: PodUsageWire | null = null
   let stopStream: (() => void) | null = null
   /** Moves each time the stream opens or closes, so a closed stream's late frames are dropped. */
   let streamEpoch = 0
-  /** The stream delivers (its last event was a frame, not an error). */
+  /** The stream is open and delivering: no error since it opened. A frame PodChat couldn't take
+   *  doesn't stop it; it holds the rosters instead. */
   let streamUp = false
-  /** The rosters shown are the host's: false from a frame PodChat couldn't read until a frame or
-   *  a list read since replaces them. */
-  let rostersTrusted = true
   const revisions: Record<PodUsageProviderId, number> = { claude: 0, chatgpt: 0, gemini: 0 }
   const marks: Record<PodUsageProviderId, string | null> = {
     claude: null,
     chatgpt: null,
     gemini: null
-  }
-  const fallback: { running: boolean; lastAt: number; inARow: number; timer: Timer | null } = {
-    running: false,
-    lastAt: -Infinity,
-    inARow: 0,
-    timer: null
   }
 
   const emit = (next: Partial<PodUsageState>) => {
@@ -111,32 +100,39 @@ export function createRpcPodChatUsage(
   })
 
   /** Each list's revision moves where what a question relies on changed (what the list shows, or
-   *  the host's roster behind it), or for every list when `all` (the host's rosters can't be
-   *  trusted for now). */
+   *  the host's roster behind it), or for every list when `all` (a frame PodChat couldn't take);
+   *  each list is held while its provider's roster isn't settled. */
   const revise = (providers: readonly PodUsageProvider[], all = false) =>
     providers.map((provider) => {
-      const mark = `${podUsageRosterMark(provider.accounts)}\n${rosters.markOf(provider.id)}`
+      const mark = [
+        podUsageRosterMark(provider.accounts),
+        rosters.markOf(provider.id),
+        provider.id === 'gemini' ? gemini.mark() : ''
+      ].join('\n')
       if (all || mark !== marks[provider.id]) {
         marks[provider.id] = mark
         revisions[provider.id] += 1
       }
       return provider.accounts
-        ? { ...provider, accounts: { ...provider.accounts, revision: revisions[provider.id] } }
+        ? {
+            ...provider,
+            accounts: {
+              ...provider.accounts,
+              revision: revisions[provider.id],
+              held: !rosters.trusted(provider.id)
+            }
+          }
         : provider
     })
 
   /** Shows the merged usage; a login no longer listed takes its key with it. */
-  const show = (providers: readonly PodUsageProvider[], extra: Partial<PodUsageState> = {}) => {
+  const show = (providers: readonly PodUsageProvider[]) => {
     for (const id of POD_USAGE_PROVIDERS) {
       const shown = providers.find((provider) => provider.id === id)
       keys.retain(id, new Set(shown?.accounts?.list.map((account) => account.key)))
     }
-    emit({
-      status: 'ready',
-      usage: { providers: revise(providers) },
-      live: streamUp && rostersTrusted,
-      ...extra
-    })
+    emit({ status: 'ready', usage: { providers: revise(providers) }, live: streamUp })
+    standIns.place()
   }
 
   /** The rosters moved without new readings: the last readings, read again under them. */
@@ -146,10 +142,13 @@ export function createRpcPodChatUsage(
     }
   }
 
-  // Gemini's saved logins arrive apart from the snapshots: they move its roster only.
-  const gemini = createPodGeminiLogins(client, capabilities, () => {
-    rosters.noteGemini()
-    reread()
+  // Gemini's saved logins arrive apart from the snapshots: what they say moves its roster only.
+  const gemini = createPodGeminiLogins(client, capabilities, {
+    ask: rosters.ask,
+    onList: (listed, asked) => {
+      rosters.takeGemini(listed, asked)
+      reread()
+    }
   })
 
   const takeStream = (wire: PodUsageWire) => {
@@ -157,39 +156,45 @@ export function createRpcPodChatUsage(
     const taken = rosters.takeStream(wire)
     lastWire = wire
     streamUp = true
-    rostersTrusted = true
     show(merge.takeStream(projectPodUsage(taken.wire, context()), taken.current))
   }
 
-  const takeList = (answer: PodUsageListAnswer, keepRosterOf?: PodUsageProviderId) => {
-    const taken = rosters.takeList(answer.wire, answer.ticket.rosters, keepRosterOf)
-    if (taken.whole) {
-      lastWire = answer.wire
-      rostersTrusted = true
-    }
+  const takeList = (answer: PodUsageListAnswer) => {
+    gemini.noteSnapshot(answer.wire)
+    const taken = rosters.takeList(answer.wire, answer.ticket.rosters)
+    lastWire = answer.wire
     show(merge.takeList(projectPodUsage(taken.wire, context()), answer.ticket, taken.current))
   }
 
-  const onSelected = (provider: 'claude' | 'chatgpt', roster: PodUsageRoster) => {
-    rosters.takeSelected(provider, roster)
-    reread()
-  }
-
-  const onGeminiSelected = (selected: AntigravityAccountState) => {
-    if (gemini.replace(selected, client.getGeneration?.())) {
-      rosters.takeGeminiSelected(selected)
+  const onSelected = (
+    provider: 'claude' | 'chatgpt',
+    roster: PodUsageRoster,
+    sent: PodUsageSentMark
+  ) => {
+    const taken = rosters.takeSelected(provider, roster, sent)
+    if (taken) {
       reread()
     }
+    return taken
   }
 
-  /** A frame PodChat couldn't take: no switch until the host's rosters are read again, and every
+  const onGeminiSelected = (selected: AntigravityAccountState, sent: PodUsageSentMark) => {
+    if (!rosters.takeGemini(selected, sent.at, sent.stream)) {
+      return false
+    }
+    gemini.replace(selected, client.getGeneration?.(), sent.at)
+    reread()
+    return true
+  }
+
+  /** A frame PodChat couldn't take: every roster held until one read since is in force, and every
    *  pending question withdrawn. */
-  const distrust = () => {
-    rostersTrusted = false
+  const distrust = (kind: 'refused' | 'unreadable') => {
+    rosters.invalidated(kind)
     const providers = state.usage?.providers
-    emit(
-      providers ? { live: false, usage: { providers: revise(providers, true) } } : { live: false }
-    )
+    if (providers) {
+      emit({ usage: { providers: revise(providers, true) } })
+    }
   }
 
   const readWire = (value: unknown): PodUsageWire | null => {
@@ -210,51 +215,22 @@ export function createRpcPodChatUsage(
     }
   }
 
-  /** Stands in for a snapshot the stream couldn't give: at most once a minute, a few in a row. */
-  const readInstead = () => {
-    if (
-      fallback.running ||
-      fallback.timer !== null ||
-      fallback.inARow >= POD_USAGE_FALLBACK_LIMIT
-    ) {
-      return
-    }
-    const wait = fallback.lastAt + POD_USAGE_FALLBACK_GAP_MS - Date.now()
-    if (wait > 0) {
-      fallback.timer = setTimeout(() => {
-        fallback.timer = null
-        readInstead()
-      }, wait)
-      return
-    }
-    if (listeners.size === 0 || client.getState() !== 'connected') {
-      return
-    }
-    fallback.running = true
-    fallback.lastAt = Date.now()
-    fallback.inARow += 1
-    const epoch = streamEpoch
-    void reader
-      .request({ refreshUsage: false, refreshStaleUsage: true }, FALLBACK_TIMEOUT_MS)
-      .then((answer) => {
-        if (answer && epoch === streamEpoch) {
-          takeList(answer)
-        }
-      })
-      .catch((error: unknown) => {
-        if (epoch === streamEpoch) {
-          failedWithNothing(podUsageFailureReason(error, client.getState() === 'connected'))
-        }
-      })
-      .finally(() => {
-        fallback.running = false
-      })
-  }
+  const standIns = createPodUsageStandIns({
+    client,
+    reader,
+    listening: () => listeners.size > 0,
+    epoch: () => streamEpoch,
+    doubted: () => rosters.doubted() !== null,
+    switching: () => switching.busy(),
+    takeList,
+    failedWithNothing
+  })
 
   const openStream = () => {
     streamEpoch += 1
     const epoch = streamEpoch
-    fallback.inARow = 0
+    streamUp = true
+    standIns.goodFrame()
     // A new stream: keys issued before name nothing, and its first frame says every roster anew.
     keys.restart()
     rosters.streamOpened()
@@ -266,17 +242,17 @@ export function createRpcPodChatUsage(
         }
         const wire = readWire(snapshot)
         if (!wire) {
-          distrust()
-          readInstead()
+          distrust('unreadable')
+          standIns.readInstead()
           return
         }
-        fallback.inARow = 0
+        standIns.goodFrame()
         takeStream(wire)
       },
       onInvalidSnapshot: () => {
         if (epoch === streamEpoch) {
-          distrust()
-          readInstead()
+          distrust('refused')
+          standIns.readInstead()
         }
       },
       onStreamError: () => {
@@ -284,7 +260,7 @@ export function createRpcPodChatUsage(
           // Not opened again here: the screen opens it the next time it comes back or reconnects.
           streamUp = false
           emit({ live: false })
-          readInstead()
+          standIns.readInstead()
         }
       }
     })
@@ -296,10 +272,7 @@ export function createRpcPodChatUsage(
     stopStream = null
     streamUp = false
     gemini.stop()
-    if (fallback.timer !== null) {
-      clearTimeout(fallback.timer)
-      fallback.timer = null
-    }
+    standIns.stop()
     state = { ...state, live: false }
   }
 
@@ -323,6 +296,8 @@ export function createRpcPodChatUsage(
     refreshing: () => refresh.running(),
     listening: () => listeners.size > 0,
     takeList,
+    mark: rosters.mark,
+    inUse: rosters.inUse,
     onSelected,
     onGeminiSelected
   })
@@ -344,6 +319,8 @@ export function createRpcPodChatUsage(
     /** 今すぐ更新: one request however often it is pressed, then a pause before the next. */
     refreshUsage: refresh.refreshUsage,
     readStaleUsage: switching.readStaleUsage,
-    switchUsageAccount: switching.switchUsageAccount
+    /** A frame that arrived while a switch ran waits to be placed until it is done. */
+    switchUsageAccount: (provider: PodUsageProviderId, accountKey: string, revision: number) =>
+      switching.switchUsageAccount(provider, accountKey, revision).finally(standIns.place)
   }
 }

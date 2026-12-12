@@ -510,6 +510,43 @@ describe('names the sheet shows', () => {
     })
     expect(rows(claude).map(({ detail }) => detail)).toEqual(['person@example.test', null, null])
   })
+
+  it('never shows a folder after a mark or at the root, nor any id the roster carries (Sol M5, Astra M7)', () => {
+    for (const displayName of [
+      '/example-private',
+      '作業先=/Users/example/.claude',
+      '個人用：/Users/demo/key',
+      '保存先 (/srv/claude)',
+      '共有「~someone/work」',
+      'ドライブ:D:\\claude',
+      '//server/share',
+      'org-uuid-7f3a',
+      'ORG-UUID-DEFAULT-2B',
+      'org-uuid-7f3a の仕事'
+    ]) {
+      const [claude] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName })
+      })
+      expect(rows(claude)[0], displayName).toMatchObject({ name: 'person@example.test' })
+    }
+    // A name with a slash that is no folder stays.
+    for (const displayName of ['A / B', '仕事: 個人用']) {
+      const [claude] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName })
+      })
+      expect(rows(claude)[0], displayName).toMatchObject({ name: displayName })
+    }
+    // ChatGPT's provider and workspace ids, as names.
+    for (const displayName of ['prov-acct-9', 'WS-ACCT-7']) {
+      const [, chatgpt] = project((snapshot) => {
+        Object.assign(snapshot.codex.accounts[0], { displayName })
+        Object.assign(snapshot.codex, {
+          systemDefault: { hasAuth: true, authKind: 'oauth', email: 'cli@example.test' }
+        })
+      })
+      expect(rows(chatgpt)[0], displayName).toMatchObject({ name: 'person@example.test' })
+    }
+  })
 })
 
 describe('two logins of one name', () => {

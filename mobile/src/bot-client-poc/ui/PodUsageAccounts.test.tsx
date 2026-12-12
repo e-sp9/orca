@@ -106,7 +106,7 @@ async function press(testID: string) {
 }
 
 const QUESTION =
-  'この接続先の Claude を「personal@example.jp」に切り替えますか？接続先の PC でこれから起動する Claude のチャットやターミナルすべてに適用されます。PC 側の設定によっては実行中の Claude ターミナルが再起動され、進行中のサインインは中断される場合があります。'
+  'この接続先の Claude を「personal@example.jp」に切り替えますか？接続先の PC で開いている Claude のチャットの次の送信や、これから起動するチャット・ターミナルに適用されます。PC 側の設定によっては実行中の Claude ターミナルが再起動され、進行中のサインインは中断される場合があります。'
 
 /** The demo's logins with the one keyed `key` in use, under the list's revision `revision`. */
 function inUse(key: string, revision: number): PodUsageState {
@@ -203,6 +203,40 @@ describe('the logins of a provider with two or more', () => {
     await press(PERSONAL)
     expect(texts()).not.toContain(QUESTION)
     expect(onSwitch).not.toHaveBeenCalled()
+  })
+
+  it('moves the keyboard’s and the screen reader’s focus to the question once asked (Sol m1)', async () => {
+    const nodes = new Map<string, HTMLElement>()
+    await act(async () => {
+      tree = create(sheet(multi(), vi.fn<Switch>()), {
+        // Host nodes on the page, each a focusable element only where the sheet makes it one.
+        createNodeMock: (element) => {
+          const prop = (name: string): unknown => Reflect.get(Object(element.props), name)
+          const node = document.createElement('div')
+          if (prop('tabIndex') !== undefined) {
+            node.setAttribute('tabindex', String(prop('tabIndex')))
+          }
+          const testID = prop('data-testid') ?? prop('testID')
+          if (typeof testID === 'string') {
+            nodes.set(testID, node)
+          }
+          document.body.append(node)
+          return node
+        }
+      })
+    })
+    await press(PERSONAL)
+    await press(`${PERSONAL}-switch`)
+    const question = nodes.get(`${PERSONAL}-question`)
+    expect(question?.getAttribute('tabindex')).toBe('-1')
+    expect(document.activeElement).not.toBe(question)
+    const block = tree?.root
+      .findAllByType(View)
+      .find((node) => node.props.testID === `${PERSONAL}-confirm-block`)
+    await act(async () =>
+      block?.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 200 } } })
+    )
+    expect(document.activeElement).toBe(question)
   })
 
   it('withdraws the question on Esc before the sheet itself closes', async () => {
@@ -340,6 +374,33 @@ describe('the logins of a provider with two or more', () => {
     await press(PERSONAL)
     expect(texts()).toContain('接続すると切り替えられます')
     expect(pressable(`${PERSONAL}-switch`)).toBeUndefined()
+  })
+
+  it('offers no switch while the host’s list is read again; a question asked waits without 切り替える', async () => {
+    const onSwitch = vi.fn<Switch>()
+    const held = (state: PodUsageState): PodUsageState => ({
+      ...state,
+      usage: state.usage && {
+        providers: state.usage.providers.map((provider) =>
+          provider.accounts
+            ? { ...provider, accounts: { ...provider.accounts, held: true } }
+            : provider
+        )
+      }
+    })
+    await render(multi(), onSwitch)
+    await press(PERSONAL)
+    await press(`${PERSONAL}-switch`)
+    await rerender(held(multi()), onSwitch)
+    expect(texts()).toContain(QUESTION)
+    expect(pressable(`${PERSONAL}-confirm`)?.props.disabled).toBe(true)
+    await press(`${PERSONAL}-cancel`)
+    expect(texts()).toContain('アカウントの一覧を確認しています')
+    expect(pressable(`${PERSONAL}-switch`)).toBeUndefined()
+    // The list comes back as it was: the switch is offered again.
+    await rerender(multi(), onSwitch)
+    expect(pressable(`${PERSONAL}-switch`)).toBeDefined()
+    expect(onSwitch).not.toHaveBeenCalled()
   })
 
   it.each([

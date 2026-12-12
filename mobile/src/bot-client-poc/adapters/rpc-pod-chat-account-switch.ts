@@ -4,12 +4,16 @@
 // `accounts.antigravitySelect` for the host's saved Google logins. Each is sent once: offline it
 // fails at once rather than waiting for a reconnect, and an answer that never comes is reported as
 // unknown (the host may have switched) and read back, never sent again. The host's answer is its
-// roster right after the switch: on the connection it was sent on, it moves the sheet's list at
-// once, and the read back that follows brings the numbers without moving it back. 切り替えました
-// is said only when the host's answer named the login and the sheet shows it in use; anything else
-// (an answer naming another login, a refusal after the host may have changed something, a lost
-// answer) is read back once and said as unknown unless nothing changed. The host's own refusal
-// text is never shown; the outcome carries PodChat's reason only.
+// roster right after the switch: on the connection and stream it was sent on, and where nothing
+// moved that provider's roster since it was sent (a frame from the PC, a stream opened again), it
+// moves the sheet's list at once; otherwise it is left for the read back. The read back that
+// follows is newer still and moves the list too (a login removed or signed out meanwhile shows).
+// 切り替えました is said only when the host's answer was taken and named the login, the read back
+// (where it came) didn't say otherwise (for Gemini, its own list and the usage list agree), and the
+// sheet shows the login in use. A refusal is said as one only when the read back came and shows
+// the login in use before; anything else (an answer naming another login or not taken, a refusal
+// after the host may have changed something, a lost answer, a read back that failed) is said as
+// unknown. The host's own refusal text is never shown; the outcome carries PodChat's reason only.
 import { ANTIGRAVITY_ACCOUNT_ACTION_TIMEOUT_MS } from '../../../../src/shared/agent-accounts/antigravity/antigravity-account-types'
 import {
   ANTIGRAVITY_HOST_TARGET,
@@ -24,6 +28,7 @@ import { rpcResultVariant } from '../../transport/rpc/rpc-operation-result-reade
 import { RpcRefusedError } from '../../transport/rpc/rpc-refused-error'
 import type { PodUsageProviderId, PodUsageSwitchOutcome } from '../core/pod-usage-model'
 import type { PodAccountRef } from './rpc-pod-chat-usage-keys'
+import type { PodUsageSentMark } from './rpc-pod-chat-usage-roster'
 import { PodUsageRosterSchema, type PodUsageRoster } from './rpc-pod-chat-usage-wire'
 
 /** How long a Claude or ChatGPT switch may take before its result is unknown. */
@@ -57,16 +62,26 @@ const failed = (reason: Failure): PodUsageSwitchOutcome => ({ status: 'failed', 
  *  switch, or another (or none). */
 export type PodShownInUse = 'target' | 'before' | 'other'
 
+/** What the read back after a switch found: whether every read it needs came, and whether they
+ *  agree with each other (Gemini's own list and the usage list on who is in use and selected). */
+export type PodReadBack = { read: boolean; agree: boolean }
+
 export type PodAccountSwitchDeps = {
   client: RpcClient
-  /** The host's roster in a Claude or ChatGPT switch's answer, on the connection it was sent on. */
-  onSelected: (provider: 'claude' | 'chatgpt', roster: PodUsageRoster) => void
+  /** Marks the switch on the adapter's clock as it is sent. */
+  mark: () => PodUsageSentMark
+  /** The host's roster in a Claude or ChatGPT switch's answer, on the connection it was sent on:
+   *  true when taken. */
+  onSelected: (
+    provider: 'claude' | 'chatgpt',
+    roster: PodUsageRoster,
+    sent: PodUsageSentMark
+  ) => boolean
   /** Gemini's saved logins as the host listed them in its answer, on the connection it was sent
-   *  on. */
-  onGeminiSelected: (state: AntigravityAccountState) => void
-  /** Reads the lists back once; `confirmed`: the host's answer named the login, so the read brings
-   *  numbers and leaves who is in use as the answer put it. Never throws. */
-  readBack: (provider: PodUsageProviderId, confirmed: boolean) => Promise<void>
+   *  on: true when taken. */
+  onGeminiSelected: (state: AntigravityAccountState, sent: PodUsageSentMark) => boolean
+  /** Reads the lists back once. Never throws. */
+  readBack: (provider: PodUsageProviderId) => Promise<PodReadBack>
   shownInUse: () => PodShownInUse
 }
 
@@ -77,7 +92,7 @@ function hostSelection(roster: PodUsageRoster): string | null {
     : roster.activeAccountId
 }
 
-/** Sends the switch; true when the host's answer names the login as the one now in use. */
+/** Sends the switch; true when the host's answer was taken and names the login now in use. */
 async function send(
   deps: PodAccountSwitchDeps,
   ref: PodAccountRef,
@@ -89,6 +104,7 @@ async function send(
     if (accountId === null) {
       throw new RangeError('Gemini has no System default to switch to')
     }
+    const sent = deps.mark()
     // Reading agy's login may raise a keychain prompt on the PC; the official screens wait as long.
     const state = selectAntigravityAccount.interpret(
       await selectAntigravityAccount.request(
@@ -97,13 +113,12 @@ async function send(
         { timeoutMs: ANTIGRAVITY_ACCOUNT_ACTION_TIMEOUT_MS, failWhenDisconnected: true }
       )
     )
-    if (!sameConnection()) {
-      return false
-    }
-    deps.onGeminiSelected(state)
-    return state.activeAccountId === accountId
+    return (
+      sameConnection() && deps.onGeminiSelected(state, sent) && state.activeAccountId === accountId
+    )
   }
   const options = { timeoutMs: POD_ACCOUNT_SWITCH_TIMEOUT_MS, failWhenDisconnected: true }
+  const sent = deps.mark()
   const roster =
     ref.provider === 'claude'
       ? podAccountSelectClaude.interpret(
@@ -112,11 +127,11 @@ async function send(
       : podAccountSelectCodex.interpret(
           await podAccountSelectCodex.request(client, { accountId }, options)
         )
-  if (!sameConnection()) {
-    return false
-  }
-  deps.onSelected(ref.provider, roster)
-  return hostSelection(roster) === accountId
+  return (
+    sameConnection() &&
+    deps.onSelected(ref.provider, roster, sent) &&
+    hostSelection(roster) === accountId
+  )
 }
 
 /** One switch, start to end: sent once, its answer taken, the lists read back. */
@@ -129,8 +144,8 @@ export async function runPodAccountSwitch(
   const sameConnection = () => client.getGeneration?.() === generation
   try {
     const confirmed = await send(deps, ref, sameConnection)
-    await deps.readBack(ref.provider, confirmed && sameConnection())
-    return confirmed && sameConnection() && deps.shownInUse() === 'target'
+    const back = await deps.readBack(ref.provider)
+    return confirmed && sameConnection() && back.agree && deps.shownInUse() === 'target'
       ? { status: 'ok' }
       : failed('unknown-result')
   } catch (error) {
@@ -141,10 +156,10 @@ export async function runPodAccountSwitch(
       if (error.code === 'method_not_found') {
         return failed('unsupported')
       }
-      // A host may refuse after it changed the login (Gemini's writes agy's login first): what
-      // the host uses now decides between a refusal and an unknown result.
-      await deps.readBack(ref.provider, false)
-      return sameConnection() && deps.shownInUse() === 'before'
+      // A host may refuse after it changed the login (Gemini's writes agy's login first): only a
+      // read back that came, agrees and shows the login in use before says nothing changed.
+      const back = await deps.readBack(ref.provider)
+      return sameConnection() && back.read && back.agree && deps.shownInUse() === 'before'
         ? failed('refused')
         : failed('unknown-result')
     }
@@ -153,7 +168,7 @@ export async function runPodAccountSwitch(
       error instanceof RpcIncompatibleReplyError ||
       !sameConnection()
     ) {
-      await deps.readBack(ref.provider, false)
+      await deps.readBack(ref.provider)
       return failed('unknown-result')
     }
     // Refused before it was sent: the link was down.

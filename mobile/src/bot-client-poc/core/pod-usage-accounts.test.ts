@@ -222,15 +222,27 @@ describe('a login’s title', () => {
 describe('a switch', () => {
   it('asks with what it changes, where, and what it may stop or restart on the PC', () => {
     expect(podUsageSwitchQuestion('claude', '個人')).toBe(
-      'この接続先の Claude を「個人」に切り替えますか？接続先の PC でこれから起動する Claude のチャットやターミナルすべてに適用されます。PC 側の設定によっては実行中の Claude ターミナルが再起動され、進行中のサインインは中断される場合があります。'
+      'この接続先の Claude を「個人」に切り替えますか？接続先の PC で開いている Claude のチャットの次の送信や、これから起動するチャット・ターミナルに適用されます。PC 側の設定によっては実行中の Claude ターミナルが再起動され、進行中のサインインは中断される場合があります。'
     )
     expect(podUsageSwitchQuestion('chatgpt', 'work@example.test')).toBe(
-      'この接続先の ChatGPT を「work@example.test」に切り替えますか？接続先の PC でこれから起動する ChatGPT のチャットやターミナルすべてに適用されます。進行中のサインインは中断される場合があります。'
+      'この接続先の ChatGPT を「work@example.test」に切り替えますか？接続先の PC で開いている ChatGPT のチャットの次の送信や、これから起動するチャット・ターミナルに適用されます。進行中のサインインは中断される場合があります。'
     )
     expect(podUsageSwitchQuestion('gemini', 'g@example.test')).toBe(
-      'この接続先の Gemini を「g@example.test」に切り替えますか？接続先の PC でこれから起動する Gemini のチャットやターミナルすべてに適用されます。PC 側の設定によっては実行中のターミナルが再起動される場合があり、認証の確認が求められることがあります。'
+      'この接続先の Gemini を「g@example.test」に切り替えますか？接続先の PC で開いている Gemini のチャットの次の送信や、これから起動するチャット・ターミナルに適用されます。PC 側の設定によっては実行中のターミナルが再起動される場合があり、認証の確認が求められることがあります。'
     )
     expect(podUsageSwitchedText('claude')).toBe('Claude のアカウントを切り替えました')
+  })
+
+  it('says chats already open on the PC take it from their next send, for every provider (Astra m1)', () => {
+    for (const [provider, name] of [
+      ['claude', 'Claude'],
+      ['chatgpt', 'ChatGPT'],
+      ['gemini', 'Gemini']
+    ] as const) {
+      expect(podUsageSwitchQuestion(provider, '個人')).toContain(
+        `接続先の PC で開いている ${name} のチャットの次の送信や、これから起動するチャット・ターミナルに適用されます。`
+      )
+    }
   })
 
   it('says an unknown result as unknown, and every failure in PodChat’s words', () => {
@@ -243,6 +255,7 @@ describe('a switch', () => {
   it('marks what a question relies on: who is in use, listed, named or can be picked, not numbers', () => {
     const list = {
       switchable: true,
+      held: false,
       revision: 1,
       list: [account({ active: true }), account({ key: 'login-2' })]
     }
@@ -279,7 +292,12 @@ describe('the read when the sheet opens', () => {
       {
         id: 'claude',
         ...reading(),
-        accounts: { switchable: true, revision: 1, list: [account({ active: true }), ...others] }
+        accounts: {
+          switchable: true,
+          held: false,
+          revision: 1,
+          list: [account({ active: true }), ...others]
+        }
       }
     ]
   })

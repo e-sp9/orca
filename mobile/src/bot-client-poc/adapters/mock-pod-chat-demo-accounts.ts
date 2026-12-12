@@ -116,6 +116,7 @@ export function demoProviderOf(
     activeMark: active.key,
     accounts: {
       switchable: true,
+      held: false,
       revision,
       list: [active, ...logins.filter((each) => each !== active)]
     }

@@ -118,10 +118,12 @@ const RosterSchema = z.object({
   systemDefaultEmail: Label,
   systemDefaultOrganizationUuid: Identity,
   // Codex's System default login: whether the host holds one and of which kind, and its email.
+  // A kind PodChat doesn't know (or one sent in another shape) is read as none: only a kind the
+  // host's own contract names, or none at all from an older host, can stand for a login.
   systemDefault: z
     .object({
       hasAuth: z.boolean().optional().catch(undefined),
-      authKind: z.string().optional().catch(undefined),
+      authKind: z.enum(['oauth', 'api-key', 'none']).optional().catch('none'),
       email: z.string().nullable().optional().catch(undefined),
       providerAccountId: Identity,
       workspaceLabel: Identity

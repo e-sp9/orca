@@ -5,10 +5,12 @@
 // only the button inside an opened row asks, in the same place, before anything is switched. The
 // question names the login again right over its buttons, so a narrow screen showing the buttons
 // shows whom they switch to; two logins of one name are named with their second line wherever one
-// must be told from the other (a screen reader's row, the question, the buttons).
+// must be told from the other (a screen reader's row, the question, the buttons). Once asked, the
+// question takes the keyboard's and the screen reader's focus, so it is read before the buttons.
 import { useRef, type ComponentRef } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import {
+  POD_USAGE_HELD_SWITCH,
   POD_USAGE_OFFLINE_SWITCH,
   podUsageAccountNote,
   podUsageAccountSpeech,
@@ -65,12 +67,22 @@ export type PodUsageSwitchView = {
   ready: boolean
   /** Not connected, or the stream isn't live: the sheet says so instead of offering a switch. */
   offline: boolean
+  /** The host's list is being read again: the sheet says so instead of offering a switch. */
+  held: boolean
   /** The login whose switch is on its way, if it is this provider's. */
   switchingKey: string | null
 }
 
-/** The question's block, as laid out: the sheet scrolls it into sight once asked. */
-export type PodUsageQuestionShown = (key: string, block: ComponentRef<typeof View> | null) => void
+/** The question's block, as laid out, and its first line: the sheet scrolls the block into sight
+ *  once asked, and moves the focus to the question. */
+export type PodUsageQuestionShown = (
+  key: string,
+  block: ComponentRef<typeof View> | null,
+  question: ComponentRef<typeof Text> | null
+) => void
+
+/** On the web a text takes the focus only when told it may (never by Tab). */
+const FOCUSABLE_TEXT = Platform.OS === 'web' ? { tabIndex: -1 as const } : {}
 
 function SwitchArea(props: {
   provider: PodUsageProviderId
@@ -88,6 +100,7 @@ function SwitchArea(props: {
 }) {
   const theme = usePodTheme()
   const block = useRef<ComponentRef<typeof View>>(null)
+  const question = useRef<ComponentRef<typeof Text>>(null)
   const { provider, account, view, title } = props
   const testID = `pod-usage-account-${account.key}`
   if (account.blocked !== null) {
@@ -104,15 +117,23 @@ function SwitchArea(props: {
   if (view.offline && !switching) {
     return <Text style={[styles.note, { color: theme.ink3 }]}>{POD_USAGE_OFFLINE_SWITCH}</Text>
   }
+  if (view.held && !switching && !props.confirming) {
+    return <Text style={[styles.note, { color: theme.ink3 }]}>{POD_USAGE_HELD_SWITCH}</Text>
+  }
   if (props.confirming || switching) {
     return (
       <View
         ref={block}
         testID={`${testID}-confirm-block`}
-        onLayout={() => props.onQuestionShown?.(account.key, block.current)}
+        onLayout={() => props.onQuestionShown?.(account.key, block.current, question.current)}
         style={[styles.confirm, { backgroundColor: theme.surfaceSoft }]}
       >
-        <Text testID={`${testID}-question`} style={[styles.question, { color: theme.ink }]}>
+        <Text
+          ref={question}
+          testID={`${testID}-question`}
+          {...FOCUSABLE_TEXT}
+          style={[styles.question, { color: theme.ink }]}
+        >
           {podUsageSwitchQuestion(provider, title)}
         </Text>
         {/* Whom the buttons switch to, right over them; the buttons' own labels say it aloud. */}
