@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { inflateSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { extractPairingCodeFromUrl } from '../../pairing/pairing'
+import { podPngPixels, type PodPngPixels } from '../core/pod-png'
 
 type AppConfig = {
   name?: string
@@ -89,70 +90,40 @@ function imagePaths(value: unknown): string[] {
 const MOBILE_ROOT = new URL('../../../', import.meta.url)
 const PODCHAT_ASSETS = './src/bot-client-poc/assets/'
 
-/** A PNG's chunk names and its inflated image data. */
-function readPng(path: string): { bytes: Buffer; chunks: string[]; raw: Buffer } {
-  const bytes = readFileSync(new URL(path, MOBILE_ROOT))
-  const chunks: string[] = []
-  const imageData: Buffer[] = []
-  for (let offset = 8; offset + 12 <= bytes.length;) {
-    const length = bytes.readUInt32BE(offset)
-    const chunk = bytes.toString('ascii', offset + 4, offset + 8)
-    chunks.push(chunk)
-    if (chunk === 'IDAT') {
-      imageData.push(bytes.subarray(offset + 8, offset + 8 + length))
-    }
-    offset += length + 12
-  }
-  return { bytes, chunks, raw: inflateSync(Buffer.concat(imageData)) }
-}
-
 function expectPng(path: string, size: number, colorType: 2 | 6): void {
-  const { bytes, chunks, raw } = readPng(path)
+  const bytes = readFileSync(new URL(path, MOBILE_ROOT))
   expect(bytes.subarray(0, 8).toString('hex'), path).toBe('89504e470d0a1a0a')
   expect(bytes.readUInt32BE(8), path).toBe(13)
   expect(bytes.toString('ascii', 12, 16), path).toBe('IHDR')
   expect(bytes.readUInt32BE(16), path).toBe(size)
   expect(bytes.readUInt32BE(20), path).toBe(size)
   expect(bytes[25], path).toBe(colorType)
-  expect(chunks, path).not.toContain('tRNS')
+
+  const imageData: Buffer[] = []
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const length = bytes.readUInt32BE(offset)
+    const chunk = bytes.toString('ascii', offset + 4, offset + 8)
+    expect(chunk, path).not.toBe('tRNS')
+    if (chunk === 'IDAT') {
+      imageData.push(bytes.subarray(offset + 8, offset + 8 + length))
+    }
+    offset += length + 12
+  }
   if (colorType === 6) {
     expect(bytes[24], path).toBe(8)
     expect(bytes[28], path).toBe(0)
     // The first pixel has no neighbors, so PNG row filters leave its alpha byte unchanged.
-    expect(raw[4], path).toBe(0)
+    expect(inflateSync(Buffer.concat(imageData))[4], path).toBe(0)
   }
 }
 
-/** The pixels of an 8-bit, non-interlaced RGB or RGBA PNG, with its row filters undone. */
-function decodePng(path: string): { size: number; channels: number; pixels: Uint8Array } {
-  const { bytes, raw } = readPng(path)
-  const size = bytes.readUInt32BE(16)
-  const channels = bytes[25] === 6 ? 4 : 3
-  const stride = size * channels
-  const pixels = new Uint8Array(size * stride)
-  for (let y = 0; y < size; y++) {
-    const filter = raw[y * (stride + 1)]
-    for (let x = 0; x < stride; x++) {
-      const at = y * stride + x
-      const left = x >= channels ? pixels[at - channels] : 0
-      const up = y > 0 ? pixels[at - stride] : 0
-      const upLeft = x >= channels && y > 0 ? pixels[at - stride - channels] : 0
-      let predictor = 0
-      if (filter === 1) {
-        predictor = left
-      } else if (filter === 2) {
-        predictor = up
-      } else if (filter === 3) {
-        predictor = (left + up) >> 1
-      } else if (filter === 4) {
-        const estimate = left + up - upLeft
-        const [toLeft, toUp, toUpLeft] = [left, up, upLeft].map((n) => Math.abs(estimate - n))
-        predictor = toLeft <= toUp && toLeft <= toUpLeft ? left : toUp <= toUpLeft ? up : upLeft
-      }
-      pixels[at] = (raw[y * (stride + 1) + 1 + x] + predictor) & 0xff
-    }
+/** An image's pixels as the app's own PNG decoder reads them: always RGBA, 4 bytes a pixel. */
+function pngPixels(path: string): PodPngPixels {
+  const pixels = podPngPixels(readFileSync(new URL(path, MOBILE_ROOT)))
+  if (!pixels) {
+    throw new Error(`${path} is not a PNG the app can decode`)
   }
-  return { size, channels, pixels }
+  return pixels
 }
 
 function hexColor(rgb: ArrayLike<number>): string {
@@ -225,6 +196,7 @@ describe('app.config.js', () => {
   it('builds PodChat beside it with EXPO_PUBLIC_ORCA_POD_CHAT=1, without the official Firebase config', () => {
     const official = resolved(undefined)
     const podChat = resolved('1')
+    // Only the shown name is new: the podchat IDs stay, so a new build installs over an earlier one.
     expect(podChat).toMatchObject({
       name: 'Sabo',
       slug: 'podchat',
@@ -232,28 +204,12 @@ describe('app.config.js', () => {
       android: { package: 'dev.esp9.podchat' },
       ios: { bundleIdentifier: 'dev.esp9.podchat' }
     })
+    expect(JSON.stringify(podChat)).not.toContain('PodChat')
     expect(podChat.android).not.toHaveProperty('googleServicesFile')
     expect(podChat).not.toHaveProperty('extra.eas.projectId')
     // Everything else (plugins, entitlements) stays the official app's.
     expect(withoutPodChatOptions(podChat.plugins)).toEqual(withoutPodChatOptions(official.plugins))
     expect(podChat.ios?.entitlements).toEqual(official.ios?.entitlements)
-  })
-
-  it('shows the name Sabo, but keeps the podchat IDs so a new build installs over an earlier one', () => {
-    const podChat = resolved('1')
-    expect(podChat.name).toBe('Sabo')
-    expect(JSON.stringify(podChat)).not.toContain('PodChat')
-    expect({
-      slug: podChat.slug,
-      scheme: podChat.scheme,
-      androidPackage: podChat.android?.package,
-      iosBundleIdentifier: podChat.ios?.bundleIdentifier
-    }).toEqual({
-      slug: 'podchat',
-      scheme: 'podchat',
-      androidPackage: 'dev.esp9.podchat',
-      iosBundleIdentifier: 'dev.esp9.podchat'
-    })
   })
 
   it('leaves the Firebase config out of a PodChat build on both platforms', () => {
@@ -326,29 +282,29 @@ describe('app.config.js', () => {
   })
 
   it("sets the icon's mark on the same near-black the Android adaptive icon is drawn over", () => {
-    const { size, channels, pixels } = decodePng(`${PODCHAT_ASSETS}icon.png`)
+    const { width, height, rgba } = pngPixels(`${PODCHAT_ASSETS}icon.png`)
     const background = resolved('1').android?.adaptiveIcon?.backgroundColor
     expect(background).toBe('#0A0B0E')
     for (const [x, y] of [
       [0, 0],
-      [size - 1, 0],
-      [0, size - 1],
-      [size - 1, size - 1]
+      [width - 1, 0],
+      [0, height - 1],
+      [width - 1, height - 1]
     ]) {
-      const at = (y * size + x) * channels
-      expect(hexColor(pixels.subarray(at, at + 3))).toBe(background)
+      const at = (y * width + x) * 4
+      expect(hexColor(rgba.subarray(at, at + 3))).toBe(background)
     }
   })
 
   it("keeps the adaptive icon's mark inside the 66dp circle no launcher mask cuts", () => {
-    const { size, channels, pixels } = decodePng(`${PODCHAT_ASSETS}adaptive-icon.png`)
+    const { width, height, rgba } = pngPixels(`${PODCHAT_ASSETS}adaptive-icon.png`)
     // The foreground layer is 108dp square; every launcher mask shows at least its central 66dp.
-    const safeRadius = (size * 33) / 108
+    const safeRadius = (width * 33) / 108
     let farthest = 0
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        if (pixels[(y * size + x) * channels + 3] > 0) {
-          farthest = Math.max(farthest, Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2))
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (rgba[(y * width + x) * 4 + 3] > 0) {
+          farthest = Math.max(farthest, Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2))
         }
       }
     }
@@ -358,14 +314,14 @@ describe('app.config.js', () => {
   })
 
   it('draws the notification icon in white, its shape in the alpha channel alone', () => {
-    const { channels, pixels } = decodePng(`${PODCHAT_ASSETS}notification-icon.png`)
+    const { rgba } = pngPixels(`${PODCHAT_ASSETS}notification-icon.png`)
     let coloured = 0
     const alphas = new Set<number>()
-    for (let at = 0; at < pixels.length; at += channels) {
-      if (pixels[at] !== 255 || pixels[at + 1] !== 255 || pixels[at + 2] !== 255) {
+    for (let at = 0; at < rgba.length; at += 4) {
+      if (rgba[at] !== 255 || rgba[at + 1] !== 255 || rgba[at + 2] !== 255) {
         coloured++
       }
-      alphas.add(pixels[at + 3])
+      alphas.add(rgba[at + 3])
     }
     expect(coloured).toBe(0)
     expect(alphas.has(0) && alphas.has(255)).toBe(true)
