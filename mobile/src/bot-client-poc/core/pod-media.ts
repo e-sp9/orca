@@ -56,7 +56,10 @@ export function podBlockMedia(block: PodMdBlock): PodMedia[] {
         const media = span.target.media
         found.set(media.path, {
           ...media,
-          label: podSpansText(span.children).trim() || media.label
+          label:
+            span.children[0]?.type === 'code'
+              ? media.label
+              : podSpansText(span.children).trim() || media.label
         })
       }
       if ('children' in span) {

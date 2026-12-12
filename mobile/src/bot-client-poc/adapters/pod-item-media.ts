@@ -28,7 +28,12 @@ function askCard(item: BotItem, ask: PodOpenItemAsk, event?: BotItemEvent) {
       0,
       card.context
     )
-    card.visuals = rows.filter((row) => row.kind === 'visual')
+    card.visuals = rows
+      .filter((row) => row.kind === 'visual')
+      .map((row) => ({
+        ...row,
+        itemHeading: `#${item.number} ${item.title}`
+      }))
     card.context = rows.find((row) => row.kind === 'text')?.text ?? null
   }
   const text = event?.data.text
@@ -61,6 +66,7 @@ export function podItemActivity(
       )
     : null
   const media: PodMessage[] = []
+  const itemHeading = `#${item.number} ${item.title}`
   const { questions } = botItemQuestionPairing(item, events)
   for (const event of events) {
     if (event.kind !== 'commented' || event.id === ask?.askId || event.actor.kind !== 'bot') {
@@ -92,7 +98,7 @@ export function podItemActivity(
         row.kind === 'visual' ||
         (row.kind === 'text' && podParseMarkdown(row.text).some(podHasMedia))
       ) {
-        media.push(row)
+        media.push({ ...row, itemHeading })
       }
     }
     botItemCommentImages(event.data).forEach(({ path, name }, index) => {
@@ -101,6 +107,7 @@ export function podItemActivity(
       if (file?.kind === 'html') {
         media.push({
           kind: 'visual',
+          itemHeading,
           id,
           at: event.at,
           title: name,
@@ -108,7 +115,15 @@ export function podItemActivity(
           source: { kind: 'file', path: file.path }
         })
       } else {
-        media.push({ kind: 'image', role: 'assistant', id, path, previewUri: null, at: event.at })
+        media.push({
+          kind: 'image',
+          itemHeading,
+          role: 'assistant',
+          id,
+          path,
+          previewUri: null,
+          at: event.at
+        })
       }
     })
   }

@@ -86,6 +86,7 @@ export interface PodChatFacade {
     botId: string,
     itemsChatId: string | null,
     signal?: AbortSignal,
+    /** Recent comments can arrive after the asks. Aborting the read cancels delivery. */
     onMedia?: (messages: PodMessage[]) => void
   ): Promise<PodItemAskMessage[]>
   /** Answers a chat's question or approval, or an item's ask (a comment naming the ask). */
@@ -97,7 +98,8 @@ export interface PodChatFacade {
     path: string,
     workspaceId: string | null,
     signal?: AbortSignal,
-    chatId?: string
+    chatId?: string,
+    refresh?: boolean
   ): Promise<string | null>
   readVisual(
     chatId: string,

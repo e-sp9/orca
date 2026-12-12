@@ -5,7 +5,8 @@
 import MarkdownIt from 'markdown-it'
 import cjkFriendly from 'markdown-it-cjk-friendly'
 import { endLinkifyUrlsAtProsePunctuation } from '../../components/markdown/parsing/markdown-linkify-prose-boundary'
-import { podSpansOf, type PodMdToken } from './pod-markdown-inline'
+import { podMediaTarget } from './pod-media'
+import { POD_MEDIA_PATH_START, podSpansOf, type PodMdToken } from './pod-markdown-inline'
 import { podHasUnsafeLinkChars } from './pod-markdown-link'
 import { podLimitTableBlocks } from './pod-markdown-table-limit'
 import type {
@@ -33,11 +34,22 @@ markdown.normalizeLink = (href) => (podHasUnsafeLinkChars(href) ? '#' : normaliz
 const parseLinkDestination = markdown.helpers.parseLinkDestination
 markdown.helpers.parseLinkDestination = (source, start, end) => {
   const parsed = parseLinkDestination(source, start, end)
+  // An unbracketed local destination may include spaces. Leave titles and web URLs to markdown-it.
+  if (parsed.ok && source[parsed.pos] === ' ' && POD_MEDIA_PATH_START.test(parsed.str)) {
+    const rest = /^[^()\n\r<>"']+\)/.exec(source.slice(parsed.pos, Math.min(start + 8192, end)))
+    if (rest) {
+      const pos = parsed.pos + rest[0].length - 1
+      const path = source.slice(start, pos).replaceAll(' ', '%20')
+      if (!podHasUnsafeLinkChars(path) && podMediaTarget(path)) {
+        return { ...parsed, str: path, pos }
+      }
+    }
+  }
   // Markdown escapes can remove a backslash before normalizeLink sees the destination.
   if (
     parsed.ok &&
     source[start] === '<' &&
-    /^(?:file:\/\/\/|\/[^/]|[A-Za-z]:\/)/i.test(parsed.str) &&
+    POD_MEDIA_PATH_START.test(parsed.str) &&
     !podHasUnsafeLinkChars(parsed.str.replaceAll(' ', ''))
   ) {
     parsed.str = parsed.str.replaceAll(' ', '%20')

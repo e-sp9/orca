@@ -96,8 +96,75 @@ async function readActivity(client: RpcClient, uid: string, signal?: AbortSignal
   return { ...fresh, value: { ...fresh.value, events } }
 }
 
+const RECENT_MEDIA_ITEMS = 20
+const MEDIA_CACHE_LIMIT = 128
+
+function waiting(item: BotItem, now: number) {
+  const group = botItemGroupOf(item, null, now)
+  return group === 'needs_you' || (group !== 'closed' && group !== 'snoozed' && !!item.waitingAsk)
+}
+
+async function readWaiting(
+  client: RpcClient,
+  item: BotItem,
+  now: number,
+  signal?: AbortSignal
+): Promise<PodItemActivity> {
+  if (!signal?.aborted) {
+    const fresh = await readActivity(client, item.uid, signal)
+    if (
+      fresh.kind === 'read' &&
+      fresh.value.item.uid === item.uid &&
+      fresh.value.item.chat.id === item.chat.id
+    ) {
+      return podItemActivity(fresh.value.item, fresh.value.events, waiting(fresh.value.item, now))
+    }
+  }
+  const ask = podOpenItemAsk(item, [])
+  return { ask: ask ? podItemAskMessage(item, ask) : null, media: [] }
+}
+
+function recentMediaReader(client: RpcClient) {
+  // Cache in-flight reads too: the next transcript refresh may arrive before a relay reply.
+  const cache = new Map<string, Promise<PodMessage[]>>()
+  return (item: BotItem, signal?: AbortSignal): Promise<PodMessage[]> => {
+    if (signal?.aborted) {
+      return Promise.resolve([])
+    }
+    const key = JSON.stringify([item.chat.id, item.uid, item.version])
+    const saved = cache.get(key)
+    if (saved) {
+      cache.delete(key)
+      cache.set(key, saved)
+      return saved
+    }
+    const read = readBotItem(client, item.uid, { newest: true })
+      .then((fresh) => {
+        if (
+          fresh.kind !== 'read' ||
+          fresh.value.item.uid !== item.uid ||
+          fresh.value.item.chat.id !== item.chat.id ||
+          fresh.value.item.version !== item.version
+        ) {
+          cache.delete(key)
+          return []
+        }
+        return podItemActivity(fresh.value.item, fresh.value.events, false).media
+      })
+      .catch(() => {
+        cache.delete(key)
+        return []
+      })
+    cache.set(key, read)
+    if (cache.size > MEDIA_CACHE_LIMIT) {
+      cache.delete(cache.keys().next().value!)
+    }
+    return read
+  }
+}
+
 export function createPodItemReader(client: RpcClient, delaysMs?: readonly number[]) {
-  const cache = new Map<string, { version: number; activity: PodItemActivity }>()
+  const readMedia = recentMediaReader(client)
   return async (
     botId: string,
     itemsChatId: string | null,
@@ -106,48 +173,22 @@ export function createPodItemReader(client: RpcClient, delaysMs?: readonly numbe
   ): Promise<PodItemAskMessage[]> => {
     const items = await readPodItems(client, botId, itemsChatId, { signal, delaysMs })
     const now = Date.now()
-    const waiting = (item: BotItem) => botItemGroupOf(item, null, now) === 'needs_you'
-    const scoped = items.filter(
-      (item) => (!itemsChatId || item.chat.id === itemsChatId) && (waiting(item) || onMedia)
-    )
-    scoped.sort(
-      (a, b) => Number(waiting(b)) - Number(waiting(a)) || b.lastActivityAt - a.lastActivityAt
-    )
+    const scoped = items.filter((item) => !itemsChatId || item.chat.id === itemsChatId)
+    scoped.sort((a, b) => b.lastActivityAt - a.lastActivityAt)
     const rows = await mapWithConcurrency(
-      scoped,
+      scoped.filter((item) => waiting(item, now)),
       RPC_POD_ITEM_DETAIL_READS,
-      async (item): Promise<PodItemActivity> => {
-        const saved = cache.get(item.uid)
-        if (!waiting(item) && saved?.version === item.version) {
-          return saved.activity
-        }
-        if (!signal?.aborted) {
-          const fresh = await readActivity(client, item.uid, signal)
-          if (
-            fresh.kind === 'read' &&
-            fresh.value.item.uid === item.uid &&
-            fresh.value.item.chat.id === item.chat.id
-          ) {
-            const activity = podItemActivity(
-              fresh.value.item,
-              fresh.value.events,
-              waiting(fresh.value.item)
-            )
-            if (!activity.ask && !signal?.aborted) {
-              if (cache.size >= 64) {
-                cache.delete(cache.keys().next().value!)
-              }
-              cache.set(item.uid, { version: fresh.value.item.version, activity })
-            }
-            return activity
-          }
-        }
-        const ask = waiting(item) && podOpenItemAsk(item, [])
-        return { ask: ask ? podItemAskMessage(item, ask) : null, media: [] }
-      }
+      (item) => readWaiting(client, item, now, signal)
     )
-    if (!signal?.aborted) {
-      onMedia?.(rows.flatMap((row) => row.media))
+    if (onMedia && !signal?.aborted) {
+      const recent = scoped.filter((item) => !waiting(item, now)).slice(0, RECENT_MEDIA_ITEMS)
+      void mapWithConcurrency(recent, RPC_POD_ITEM_DETAIL_READS, (item) =>
+        readMedia(item, signal)
+      ).then((media) => {
+        if (!signal?.aborted) {
+          onMedia([...rows.flatMap((row) => row.media), ...media.flat()])
+        }
+      })
     }
     return rows.flatMap((row) => row.ask ?? [])
   }

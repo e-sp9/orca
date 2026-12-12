@@ -14,6 +14,22 @@ export function podVisualFrameAllows(url: string): boolean {
   return /^(?:about:blank|about:srcdoc)(?:#.*)?$/.test(url)
 }
 
+export function podVisualEscaped(data: string, token: string): boolean {
+  try {
+    const message: unknown = JSON.parse(data)
+    return (
+      !!message &&
+      typeof message === 'object' &&
+      'token' in message &&
+      message.token === token &&
+      'kind' in message &&
+      message.kind === 'escaped'
+    )
+  } catch {
+    return false
+  }
+}
+
 export function podVisualDocument(
   read: Extract<PodVisualRead, { kind: 'ready' }>,
   mode: 'light' | 'dark',

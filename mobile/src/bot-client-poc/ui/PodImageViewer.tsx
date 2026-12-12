@@ -1,4 +1,4 @@
-import { createElement, useState } from 'react'
+import { createElement, useLayoutEffect, useRef, useState } from 'react'
 export type PodViewerProps = {
   uri: string
   name: string
@@ -8,10 +8,18 @@ export type PodViewerProps = {
 
 export function PodImageViewer({ uri, name, onLoad, onError }: PodViewerProps) {
   const [zoom, setZoom] = useState(false)
+  const viewport = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const view = viewport.current
+    if (view) {
+      view.scrollLeft = (view.scrollWidth - view.clientWidth) / 2
+      view.scrollTop = (view.scrollHeight - view.clientHeight) / 2
+    }
+  }, [zoom])
   const toggle = () => setZoom((value) => !value)
   return createElement(
     'div',
-    { style: { flex: 1, overflow: 'auto', minHeight: 0 } },
+    { ref: viewport, style: { flex: 1, overflow: 'auto', minHeight: 0 } },
     createElement('img', {
       src: uri,
       alt: name,

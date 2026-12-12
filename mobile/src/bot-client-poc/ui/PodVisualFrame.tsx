@@ -1,3 +1,4 @@
+import { usePodHostImage, type PodImagePreview } from './PodHostImage'
 import { PodImageViewer } from './PodImageViewer'
 import { mediaJa } from '../locales/pod-media-ja'
 import { useState } from 'react'
@@ -33,12 +34,22 @@ export function PodVisualFrame({
   return <MediaStatus note={note} onRetry={read ? onRetry : undefined} />
 }
 
-export function PodFullImage({ uri, name }: { uri: string; name: string }) {
-  const [failed, setFailed] = useState(false)
-  return failed ? (
-    <MediaStatus note={mediaJa.imageFailed} onRetry={() => setFailed(false)} />
-  ) : (
-    <PodImageViewer uri={uri} name={name} onError={() => setFailed(true)} />
+export function PodFullImage(image: PodImagePreview) {
+  const { state, retry, attempt } = usePodHostImage(image)
+  const [failed, setFailed] = useState<number>()
+  if (state.kind === 'loading') {
+    return <MediaStatus note={mediaJa.loading} />
+  }
+  if (state.kind === 'failed' || failed === attempt) {
+    return <MediaStatus note={mediaJa.imageFailed} onRetry={retry} />
+  }
+  return (
+    <PodImageViewer
+      key={attempt}
+      uri={state.uri}
+      name={image.name}
+      onError={() => setFailed(attempt)}
+    />
   )
 }
 

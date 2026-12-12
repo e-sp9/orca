@@ -24,12 +24,7 @@ import type {
   PodTranscript
 } from '../core/pod-chat-model'
 import { podTimeline } from '../core/pod-timeline'
-import {
-  podJumpOffset,
-  podWaitingAbove,
-  podWaitingIds,
-  type PodRowBox
-} from '../core/pod-waiting-jump'
+import { podJumpOffset, type PodRowBox } from '../core/pod-waiting-jump'
 import { PodBotGlyph } from './PodBotGlyph'
 import { POD_CHAT_HEADER_ROW, PodChatHeader } from './PodChatHeader'
 import { PodQuickThreads, POD_QUICK_HEIGHT, type PodQuickThreadsProps } from './PodQuickThreads'
@@ -43,7 +38,7 @@ import { usePodChatFollow } from './use-pod-chat-follow'
 import { usePodChatSearch } from './use-pod-chat-search'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
 import { usePodKeyboardHeight } from './use-pod-keyboard'
-import { POD_WAITING_CHIP_ROW, PodWaitingChip } from './PodWaitingChip'
+import { POD_WAITING_CHIP_ROW, PodWaitingChip, usePodWaitingJumps } from './PodWaitingChip'
 import { PodOverlayBackground, podPressOrigin, type PodFocusTarget } from './PodOverlay'
 import { podChatPaneStyles } from './pod-chat-pane-styles'
 import { PodWorking } from './PodWorking'
@@ -149,12 +144,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const [searchFocused, setSearchFocused] = useState(false)
   const messages = useMemo(() => props.transcript?.messages ?? [], [props.transcript])
   const entries = useMemo(() => podTimeline(messages, props.now), [messages, props.now])
-  const waiting = useMemo(() => podWaitingIds(messages), [messages])
   const replying = props.transcript?.replying === true
   const working =
-    replying &&
-    waiting.length === 0 &&
-    !messages.some((message) => message.kind === 'text' && message.streaming)
+    replying && !messages.some((message) => message.kind === 'text' && message.streaming)
   const { width, fontScale } = useWindowDimensions()
   const paneWidth = width - (props.sidebar?.open ? POD_LIST_PANE_WIDTH : 0)
   const compact = paneWidth < 365 * Math.max(1, fontScale)
@@ -188,22 +180,18 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const chromeBottom = quickBottom + (search.open ? SEARCH_BAND : 0)
   // Content under the header and its fade can't be read: a card counts as seen below this line.
   const coveredTop = chromeBottom + 10
-  const [above, setAbove] = useState<readonly string[]>([])
-  const measureAbove = useCallback(() => {
-    const next = podWaitingAbove(waiting, boxes.current, scrollY.current + coveredTop)
-    setAbove((previous) =>
-      previous.length === next.length && previous.every((id, index) => id === next[index])
-        ? previous
-        : next
-    )
-  }, [waiting, coveredTop])
-  useEffect(measureAbove, [measureAbove])
+  const { latestReply, replyAbove, above, measureAbove } = usePodWaitingJumps(
+    messages,
+    boxes,
+    scrollY,
+    coveredTop
+  )
 
   // The dock: the waiting chip's row (when cards wait out of sight), the workers' line, the
   // composer, and the room under it. Android (edge to edge) reports the keyboard without the
   // navigation bar strip under it; iOS counts the home indicator in. The chip's row is worked out
   // here rather than measured, so the chat's padding and fade move in the same pass as the chip.
-  const chipShown = above.length > 0 && keyboard === 0
+  const chipShown = (above.length > 0 || replyAbove !== null) && keyboard === 0
   // The search row's keyboard is not the composer's: the dock stays put under it.
   const keyboardLift =
     keyboard > 0 && !searchFocused
@@ -229,14 +217,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
     onMoved: measureAbove,
     onJumpVisibility: setAwayFromLatest
   })
-  const { followEnd } = follow
   const dockWas = useRef(dockHeight)
-  useEffect(() => {
-    if (dockHeight > dockWas.current) {
-      followEnd()
-    }
-    dockWas.current = dockHeight
-  }, [followEnd, dockHeight])
 
   const topStops = useMemo(() => podFadeStops(chromeBottom, 34), [chromeBottom])
   // The waiting chip and the workers' line have rows of their own in the dock: the canvas stays
@@ -316,7 +297,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
                 pendingSearchJump.current = null
                 jumpTo(id)
               }
-              if (isWaiting) {
+              if (isWaiting || id === latestReply) {
                 measureAbove()
               }
             }}
@@ -371,10 +352,22 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
         {awayFromLatest ? (
           <PodJumpLatest bottom={dockHeight + 10} onPress={follow.jumpToLatest} />
         ) : null}
-        <View style={[styles.dock, { paddingBottom: dockBottom }]}>
+        <View
+          style={[styles.dock, { paddingBottom: dockBottom }]}
+          onLayout={({ nativeEvent: { layout } }) => {
+            if (layout.height > dockWas.current) {
+              follow.followEnd(true)
+            }
+            dockWas.current = layout.height
+          }}
+        >
           {chipShown ? (
             <View style={styles.chipColumn}>
-              <PodWaitingChip count={above.length} onPress={() => jumpTo(above[0])} />
+              <PodWaitingChip
+                count={above.length}
+                onPress={() => jumpTo(above[0])}
+                onReply={replyAbove ? () => jumpTo(replyAbove) : undefined}
+              />
             </View>
           ) : null}
           {workerDock.shown ? <PodWorkerBar dock={workerDock} now={props.now} /> : null}

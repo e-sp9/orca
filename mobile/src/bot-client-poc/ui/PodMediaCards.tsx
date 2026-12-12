@@ -4,17 +4,39 @@ import { Pressable, Text, View, type GestureResponderEvent } from 'react-native'
 import { getRuntimePathBasename } from '../../../../src/shared/file-access/cross-platform-path'
 import type { PodVisualMessage } from '../core/pod-chat-model'
 import type { PodMedia } from '../core/pod-media'
-import { PodHostImage, type PodImageLoader } from './PodHostImage'
+import { PodHostImage, type PodImageLoader, type PodOpenImage } from './PodHostImage'
 import { DocIcon } from './PodIcons'
 import { usePodMessageStyles } from './pod-message-styles'
 import { usePodTheme } from './pod-theme'
 
-type MediaActions = {
+export type MediaActions = {
   onOpenVisual: (visual: PodVisualMessage, event: GestureResponderEvent) => void
   loadImage: PodImageLoader
-  onOpenImage: (uri: string, name: string, event: GestureResponderEvent) => void
+  onOpenImage: PodOpenImage
 }
 export const PodMediaContext = createContext<MediaActions | null>(null)
+
+function linkedVisual({ path, label }: PodMedia): PodVisualMessage {
+  return {
+    kind: 'visual',
+    id: 'linked',
+    file: getRuntimePathBasename(path),
+    title: label,
+    source: { kind: 'file', path },
+    at: null
+  }
+}
+
+export function openPodMedia(actions: MediaActions, media: PodMedia, event: GestureResponderEvent) {
+  if (media.kind === 'html') {
+    actions.onOpenVisual(linkedVisual(media), event)
+  } else {
+    actions.onOpenImage(
+      { path: media.path, name: media.label, previewUri: null, loadImage: actions.loadImage },
+      event
+    )
+  }
+}
 
 export function PodMediaCards({
   items,
@@ -48,14 +70,7 @@ export function PodMediaCards({
         ) : (
           <VisualCard
             key={path}
-            message={{
-              kind: 'visual',
-              id: 'linked',
-              file: getRuntimePathBasename(path),
-              title: label,
-              source: { kind: 'file', path },
-              at: null
-            }}
+            message={linkedVisual({ path, label, kind })}
             onOpen={actions.onOpenVisual}
           />
         )

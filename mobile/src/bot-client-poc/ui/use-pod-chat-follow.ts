@@ -59,38 +59,42 @@ export function usePodChatFollow(options: {
     pending.current = null
   }, [])
 
-  const followEnd = useCallback(() => {
-    if (!following.current || podReaderIsScrolling(readerUntil.current, Date.now())) {
-      owed.current = following.current
-      updateJump()
-      return
-    }
-    owed.current = false
-    const metrics = metricsNow()
-    const distance = podDistanceFromEnd(metrics)
-    cancelEnd()
-    if (distance <= POD_SCROLL_ROUNDING) {
-      updateJump()
-      return
-    }
-    pending.current = { fromY: metrics.offsetY, targetY: metrics.offsetY + distance }
-    const jump = () => scroll.current?.scrollToEnd({ animated: false })
-    frame.current = requestAnimationFrame(() => {
-      frame.current = null
+  const followEnd = useCallback(
+    (dockGrew = false) => {
+      if (!following.current || podReaderIsScrolling(readerUntil.current, Date.now())) {
+        owed.current = following.current
+        updateJump()
+        return
+      }
+      owed.current = false
+      const metrics = metricsNow()
+      const distance = podDistanceFromEnd(metrics)
+      cancelEnd()
+      // The new padding can be committed before the scroll view reports its taller content.
+      if (!dockGrew && distance <= POD_SCROLL_ROUNDING) {
+        updateJump()
+        return
+      }
+      pending.current = { fromY: metrics.offsetY, targetY: metrics.offsetY + distance }
+      const jump = () => scroll.current?.scrollToEnd({ animated: false })
+      frame.current = requestAnimationFrame(() => {
+        frame.current = null
+        jump()
+      })
+      again.current = setTimeout(() => {
+        again.current = null
+        jump()
+      }, FOLLOW_AGAIN_MS)
+      expires.current = setTimeout(() => {
+        expires.current = null
+        pending.current = null
+        updateJump()
+      }, FOLLOW_EXPIRES_MS)
       jump()
-    })
-    again.current = setTimeout(() => {
-      again.current = null
-      jump()
-    }, FOLLOW_AGAIN_MS)
-    expires.current = setTimeout(() => {
-      expires.current = null
-      pending.current = null
       updateJump()
-    }, FOLLOW_EXPIRES_MS)
-    jump()
-    updateJump()
-  }, [cancelEnd, metricsNow, scroll, updateJump])
+    },
+    [cancelEnd, metricsNow, scroll, updateJump]
+  )
 
   const latest = useRef(followEnd)
   useEffect(() => {

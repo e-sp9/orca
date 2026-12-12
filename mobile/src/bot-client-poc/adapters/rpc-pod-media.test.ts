@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { fakeRpcClient, type FakeRpcReplies } from './pod-fake-rpc-client.test-fixture'
+import { createRpcPodChatLists } from './rpc-pod-chat-lists'
 import { createPodMediaReader } from './rpc-pod-media'
 
 const revision = 'abcdef0123456789'
@@ -19,6 +20,88 @@ function reader(replies: FakeRpcReplies) {
 }
 
 describe('host media boundaries', () => {
+  it('uses the listed folder or the matching chat location for both HTML and home-relative images', async () => {
+    const folder = '00000000-0000-4000-8000-000000000002'
+    const chart = '/Users/person/Desktop/chart.png'
+    const { client } = fakeRpcClient(
+      {
+        'bots.list': () => ({
+          botsEnabled: true,
+          hideBotCreatedWorkspaces: false,
+          bots: [folder, null].map((folderWorkspaceId, i) => ({
+            id: String(i),
+            name: 'Research',
+            folder: 'research',
+            folderWorkspaceId,
+            agent: 'claude',
+            paused: false,
+            avatar: null,
+            chatSessionId: 'chat',
+            notifications: { needsPermission: false, taskComplete: false, couldNotFinish: false },
+            members: [],
+            slack: null,
+            linear: null,
+            github: null,
+            google: false
+          }))
+        }),
+        'orchestration.partyLocation': () => ({
+          location: { kind: 'chat', sessionId: 'chat', worktreeId: `folder:${folder}` }
+        }),
+        'files.resolveTerminalPath': (params) =>
+          params &&
+          typeof params === 'object' &&
+          'pathText' in params &&
+          params.pathText === details
+            ? { exists: true, absolutePath: details, relativePath: '案内.html' }
+            : {
+                exists: true,
+                absolutePath: chart,
+                openTarget: { kind: 'absolute-file', absolutePath: chart, grantId: 'unused' }
+              },
+        'files.read': () => ({ content: '<p>details</p>' }),
+        'files.readChatImage': (params) => ({
+          isImage:
+            !!params && typeof params === 'object' && 'path' in params && params.path === chart,
+          mimeType: 'image/png',
+          content: 'YWJj'
+        })
+      },
+      folder
+    )
+    const bots = await createRpcPodChatLists(client).listBots()
+    expect(bots.map((bot) => bot.workspaceId)).toEqual([`folder:${folder}`, null])
+    const media = createPodMediaReader(client)
+    const open = (chat: string, workspace: string | null) =>
+      media.readVisual(chat, '案内.html', undefined, { kind: 'file', path: details }, workspace)
+    for (const { workspaceId } of bots) {
+      expect(await open('chat', workspaceId)).toMatchObject({
+        kind: 'ready',
+        html: '<p>details</p>'
+      })
+      expect(await media.readImage(chart, workspaceId, undefined, 'chat')).toBe(data)
+      expect(await media.readImage('~/Desktop/chart.png', workspaceId, undefined, 'chat')).toBe(
+        data
+      )
+    }
+    expect(await open('another-chat', null)).toEqual({
+      kind: 'unavailable',
+      reason: 'no-workspace'
+    })
+    expect(await open('chat', folder)).toEqual({ kind: 'unavailable', reason: 'refused' })
+  })
+  it('distinguishes a refused attachment from a disconnected host', async () => {
+    const file = `${store}/a.html`
+    const { client } = fakeRpcClient({})
+    const open = () =>
+      createPodMediaReader(client).readVisual('chat', 'a.html', undefined, {
+        kind: 'file',
+        path: file
+      })
+    expect(await open()).toEqual({ kind: 'unavailable', reason: 'attachment' })
+    client.getState = () => 'disconnected'
+    expect(await open()).toEqual({ kind: 'unavailable', reason: 'unreachable' })
+  })
   it('embeds a relative scratch image before rendering an inline visual', async () => {
     const { readVisual } = reader({
       'agentSession.readVisual': () => ({ ok: true, revision, html: '<img src="shot.png">' }),
@@ -157,6 +240,17 @@ describe('host media boundaries', () => {
       hasLocalImages: false
     })
   })
+  it('replaces cached attachment bytes with a fresh host read on explicit retry', async () => {
+    let content = 'YWJj'
+    const { readImage } = reader({
+      'agentSessionAttachment.read': () => ({ isImage: true, mimeType: 'image/png', content })
+    })
+    const path = `${store}/photo.png`
+    expect(await readImage(path, null)).toBe(data)
+    content = 'ZGVm'
+    expect(await readImage(path, null, undefined, 'chat', true)).toBe('data:image/png;base64,ZGVm')
+  })
+
   it('keeps the rest of a fenced page on missing images and stops on cancellation', async () => {
     const { readVisual } = reader({})
     const code = { kind: 'code' as const, html: '<p>案内</p><img src="/tmp/missing.png">' }

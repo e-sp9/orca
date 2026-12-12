@@ -13,38 +13,24 @@ import {
   type GestureResponderEvent,
   type ViewStyle
 } from 'react-native'
-import { PodImageViewer } from './PodImageViewer'
 import { ImageIcon } from './PodIcons'
 import { usePodTheme } from './pod-theme'
 
 /** Reads a host image; `signal` aborts the read when the image leaves the screen. */
-export type PodImageLoader = (path: string, signal: AbortSignal) => Promise<string | null>
-
-function basename(path: string | null): string {
-  return path ? (path.split('/').pop() ?? path) : '画像'
-}
-
-export function PodHostImage({
-  path,
-  name = basename(path),
-  previewUri,
-  loadImage,
-  onOpen,
-  width = 240,
-  height = 150,
-  testID
-}: {
-  name?: string
+export type PodImageLoader = (
+  path: string,
+  signal: AbortSignal,
+  refresh?: boolean
+) => Promise<string | null>
+export type PodImagePreview = {
+  name: string
   path: string | null
-  /** Already on the phone (a screenshot just sent): no host read. */
   previewUri: string | null
   loadImage: PodImageLoader
-  onOpen: (uri: string, name: string, event: GestureResponderEvent) => void
-  width?: number
-  height?: number
-  testID?: string
-}) {
-  const theme = usePodTheme()
+}
+export type PodOpenImage = (image: PodImagePreview, event: GestureResponderEvent) => void
+
+export function usePodHostImage({ path, previewUri, loadImage }: Omit<PodImagePreview, 'name'>) {
   const [attempt, retry] = useState(0)
   const [state, setState] = useState<
     { kind: 'loading' } | { kind: 'ready'; uri: string } | { kind: 'failed' }
@@ -68,7 +54,7 @@ export function PodHostImage({
     // Leaving the screen (or a new path) aborts the read, so it stops taking the host's time.
     const reading = new AbortController()
     setState({ kind: 'loading' })
-    loadImage(path, reading.signal)
+    loadImage(path, reading.signal, attempt > 0)
       .catch(() => null)
       .then((uri) => {
         if (!reading.signal.aborted) {
@@ -80,15 +66,55 @@ export function PodHostImage({
     }
   }, [path, previewUri, loadImage, attempt])
 
+  return {
+    state,
+    attempt,
+    retry: () => {
+      if (path) {
+        setState({ kind: 'loading' })
+      }
+      retry((number) => number + 1)
+    }
+  }
+}
+
+function basename(path: string | null): string {
+  return path ? (path.split('/').pop() ?? path) : '画像'
+}
+
+export function PodHostImage({
+  path,
+  name = basename(path),
+  previewUri,
+  loadImage,
+  onOpen,
+  width = 240,
+  height = 150,
+  testID
+}: {
+  name?: string
+  path: string | null
+  /** Already on the phone (a screenshot just sent): no host read. */
+  previewUri: string | null
+  loadImage: PodImageLoader
+  onOpen: PodOpenImage
+  width?: number
+  height?: number
+  testID?: string
+}) {
+  const theme = usePodTheme()
+  const { state, attempt, retry } = usePodHostImage({ path, previewUri, loadImage })
   const uri = state.kind === 'ready' ? state.uri : null
   return (
     <PodImageFrame
       key={`${attempt}:${uri ? 'image' : 'empty'}`}
-      onRetry={() => retry((n) => n + 1)}
+      onRetry={retry}
       uri={uri}
       name={name}
       loading={state.kind === 'loading'}
-      onOpen={uri ? (event) => onOpen(uri, name, event) : undefined}
+      onOpen={
+        uri ? (event) => onOpen({ previewUri: uri, path, name, loadImage }, event) : undefined
+      }
       testID={testID}
       frameStyle={{
         width,
@@ -123,7 +149,11 @@ export function PodImageFrame({
   frameStyle?: ViewStyle
 }) {
   const [decoded, setDecoded] = useState<'loading' | 'ready' | 'failed'>('loading')
-  const kind = uri ? decoded : loading ? 'loading' : 'failed'
+  const format =
+    uri && Platform.OS !== 'web'
+      ? /^data:image\/(svg|gif|webp|avif|x-icon)(?:\+xml)?;/i.exec(uri)?.[1]?.toUpperCase()
+      : null
+  const kind = format ? 'ready' : uri ? decoded : loading ? 'loading' : 'failed'
   const canRetry = kind === 'failed' && Boolean(onRetry)
   const canOpen = kind === 'ready' && onOpen !== undefined
   return (
@@ -158,17 +188,9 @@ export function PodImageFrame({
           />
         </View>
       ) : null}
-      {uri &&
-      kind !== 'failed' &&
-      Platform.OS !== 'web' &&
-      /^data:image\/(svg\+xml|gif|webp|avif);/i.test(uri) ? (
-        <View pointerEvents="none" style={styles.image}>
-          <PodImageViewer
-            uri={uri}
-            name={name}
-            onLoad={() => setDecoded('ready')}
-            onError={() => setDecoded('failed')}
-          />
+      {format ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.placeholder]}>
+          <Label name={name} note={format} badge />
         </View>
       ) : uri && kind !== 'failed' ? (
         <Image
@@ -184,7 +206,7 @@ export function PodImageFrame({
 }
 
 /** A quiet picture icon, the file's name and what is happening to it. */
-function Label({ name, note }: { name: string; note: string }) {
+function Label({ name, note, badge }: { name: string; note: string; badge?: boolean }) {
   const theme = usePodTheme()
   return (
     <>
@@ -192,7 +214,21 @@ function Label({ name, note }: { name: string; note: string }) {
       <Text numberOfLines={1} ellipsizeMode="middle" style={[styles.name, { color: theme.ink2 }]}>
         {name}
       </Text>
-      <Text style={[styles.note, { color: theme.ink3 }]}>{note}</Text>
+      <Text
+        style={[
+          styles.note,
+          { color: theme.ink3 },
+          badge && {
+            color: theme.ink2,
+            backgroundColor: theme.chipBg,
+            borderRadius: 9,
+            paddingHorizontal: 8,
+            paddingVertical: 2
+          }
+        ]}
+      >
+        {note}
+      </Text>
     </>
   )
 }

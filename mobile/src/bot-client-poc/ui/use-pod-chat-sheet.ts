@@ -9,8 +9,8 @@ export function usePodImageLoader(
   chatId: string | null
 ) {
   return useCallback(
-    (path: string, signal: AbortSignal) =>
-      facade.readImage(path, workspaceId, signal, chatId ?? undefined),
+    (path: string, signal: AbortSignal, refresh?: boolean) =>
+      facade.readImage(path, workspaceId, signal, chatId ?? undefined, refresh),
     [facade, workspaceId, chatId]
   )
 }
@@ -22,6 +22,7 @@ export function usePodChatSheet(facade: PodChatFacade) {
   const chatId = visual?.chatId
   const file = visual?.visual.file
   const visualId = visual?.visual.id
+  const itemVisual = !!visual?.visual.itemHeading && !visual.visual.source
   const request = visual?.request
   const source = visual?.visual.source
   const workspaceId = visual?.workspaceId
@@ -40,13 +41,19 @@ export function usePodChatSheet(facade: PodChatFacade) {
             current?.kind === 'visual' &&
             current.visual.id === visualId &&
             current.request === request
-              ? { ...current, read }
+              ? {
+                  ...current,
+                  read:
+                    itemVisual && read.kind === 'unavailable' && read.reason === 'refused'
+                      ? { kind: 'unavailable', reason: 'session' }
+                      : read
+                }
               : current
           )
         }
       })
     return () => controller.abort()
-  }, [facade, chatId, file, visualId, request, source, workspaceId])
+  }, [facade, chatId, file, visualId, request, source, workspaceId, itemVisual])
 
   const openVisual = (
     chat: string,

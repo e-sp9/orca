@@ -133,14 +133,63 @@ describe('Bot item asks over the official item operations', () => {
       },
       []
     )
-    const rows: PodMessage[] = []
-    expect(
-      await facade.listItemAsks('b1', 'home-1', undefined, (media) => rows.push(...media))
-    ).toEqual([])
-    expect(rows).toMatchObject([
-      { kind: 'text', text },
+    const rows = new Promise<PodMessage[]>((resolve) => {
+      void facade.listItemAsks('b1', 'home-1', undefined, resolve)
+    })
+    expect(await rows).toMatchObject([
+      { kind: 'text', text, itemHeading: '#12 Migration timing' },
       { kind: 'image', path: '/store/agent-session-attachments/u/diff.png' }
     ])
+  })
+
+  it('returns asks before slow comments and reuses only unchanged versions in a long chat', async () => {
+    const recent = Array.from({ length: 80 }, (_, n) =>
+      item('working', {
+        uid: `other-${n}`,
+        question: null,
+        lastActivityAt: 2000 + n
+      })
+    )
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const reads: string[] = []
+    const { pod: facade } = pod(
+      {
+        'bots.items.owner.list': () => ({ ...listed, items: [...recent, item('needs_you')] }),
+        'bots.items.owner.show': async (params) => {
+          const uid = params && typeof params === 'object' && 'item' in params ? params.item : null
+          if (uid === 'item-1') {
+            return { item: item('needs_you'), events: [questionEvent] }
+          }
+          const row = recent.find((entry) => entry.uid === uid)!
+          reads.push(row.uid)
+          await pending
+          return { item: row, events: [] }
+        }
+      },
+      []
+    )
+    const reload = () => {
+      let deliver!: (rows: PodMessage[]) => void
+      const media = new Promise<PodMessage[]>((resolve) => {
+        deliver = resolve
+      })
+      return { media, asks: facade.listItemAsks('b1', 'home-1', undefined, deliver) }
+    }
+    const first = reload()
+    expect(await first.asks).toMatchObject([{ askId: 'e41' }])
+    const next = reload()
+    await next.asks
+    release()
+    await Promise.all([first.media, next.media])
+    expect(reads).toEqual(Array.from({ length: 20 }, (_, n) => `other-${79 - n}`))
+    await reload().media
+    expect(reads).toHaveLength(20)
+    recent[65]!.version += 1
+    await reload().media
+    expect(reads.slice(20)).toEqual(['other-65'])
   })
 
   it('recovers the waiting prompt pushed off the page by later proposal comments', async () => {

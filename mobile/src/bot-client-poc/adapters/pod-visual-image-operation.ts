@@ -2,6 +2,18 @@ import * as z from 'zod'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
 import { rpcResultVariant } from '../../transport/rpc/rpc-operation-result-reader'
 
+import { filePreviewImageSchema } from '../../files/preview/file-preview-reply-schema'
+
+export const attachmentImage = bindDeferredRpcOperation(
+  defineRpcOperation({
+    name: 'pod-chat.refresh-attachment-image',
+    method: 'agentSessionAttachment.read',
+    acceptance: 'object-result-or-null',
+    barrier: 'after-caller-barrier',
+    read: rpcResultVariant('chat-attachment-image', filePreviewImageSchema)
+  })
+)
+
 export const visualImage = bindDeferredRpcOperation(
   defineRpcOperation({
     name: 'pod-chat.visual-image',

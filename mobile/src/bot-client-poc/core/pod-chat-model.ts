@@ -172,6 +172,7 @@ export type PodAskOption = {
 export type PodPromptState = 'pending' | 'answered' | 'cancelled'
 
 export type PodTextMessage = {
+  itemHeading?: string
   kind: 'text'
   id: string
   role: 'user' | 'assistant'
@@ -182,6 +183,7 @@ export type PodTextMessage = {
 }
 
 export type PodImageMessage = {
+  itemHeading?: string
   kind: 'image'
   id: string
   role: 'user' | 'assistant'
@@ -195,6 +197,7 @@ export type PodImageMessage = {
 export type PodVisualSource = { kind: 'file'; path: string } | { kind: 'code'; html: string }
 
 export type PodVisualMessage = {
+  itemHeading?: string
   source?: PodVisualSource
   kind: 'visual'
   id: string
@@ -342,4 +345,7 @@ export type PodWriteOutcome =
 
 export type PodVisualRead =
   | { kind: 'ready'; html: string; hasLocalImages?: boolean }
-  | { kind: 'unavailable'; reason: 'refused' | 'unreachable' | 'too-large' }
+  | {
+      kind: 'unavailable'
+      reason: 'refused' | 'unreachable' | 'too-large' | 'no-workspace' | 'attachment' | 'session'
+    }

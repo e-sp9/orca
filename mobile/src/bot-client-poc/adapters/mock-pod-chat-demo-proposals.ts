@@ -42,9 +42,9 @@ export function demoProposals(at: number) {
     [
       '月払いなら、まずは少額で試せます。年払いなら年間で 2 か月分お得です。',
       '',
-      '![月額のグラフ](/demo/research/hosting-chart.png)',
+      '月額のグラフは \x60/demo/research/hosting-chart.png\x60 です。',
       '',
-      '[費用の内訳](file:///demo/research/details.html)',
+      '費用の内訳は /demo/research/details.htmlを開いてください。',
       '',
       '```html',
       '<p style="padding:16px">年間の割引額は <strong id="amount"></strong> です。</p>',

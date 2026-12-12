@@ -1,6 +1,5 @@
 import { mediaJa } from '../locales/pod-media-ja'
 import { PodMediaCards } from './PodMediaCards'
-import type { GestureResponderEvent } from 'react-native'
 // The cards a bot asks through, inside the chat: A/B/C choices (one tap answers a single question),
 // the same card for a Bot item waiting on the owner, and an approval with its allow / send-back
 // decision. A waiting card is trimmed to its question and its choices: the field for typed words
@@ -26,7 +25,7 @@ import {
   podUnansweredRequired
 } from '../core/pod-ask-answer'
 import { PodAskQuestions } from './PodAskQuestions'
-import { PodHostImage, type PodImageLoader } from './PodHostImage'
+import { PodHostImage, type PodImageLoader, type PodOpenImage } from './PodHostImage'
 import { DocIcon, TerminalIcon } from './PodIcons'
 import { PodMarkdown, PodMarkdownLine } from './PodMarkdown'
 import { PodSettledCard } from './PodSettledCard'
@@ -43,7 +42,7 @@ export type PodPromptControls = {
 
 export type PodAskCardHandlers = PodPromptControls & {
   loadImage: PodImageLoader
-  onOpenImage: (uri: string, name: string, event: GestureResponderEvent) => void
+  onOpenImage: PodOpenImage
 }
 
 function PromptAction({
@@ -187,6 +186,15 @@ export function PodAskCard({
   return (
     <View style={styles.card} testID={testID}>
       <View style={styles.askBody}>
+        <View
+          style={styles.waitingHead}
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel={mediaJa.waitingForAnswer}
+        >
+          <View style={styles.approvalStateDot} />
+          <Text style={styles.waitingText}>{mediaJa.waitingForAnswer}</Text>
+        </View>
         {message.kind === 'item-ask' ? (
           <>
             <Text numberOfLines={1} style={styles.cardContext}>
@@ -195,10 +203,6 @@ export function PodAskCard({
             <ItemAskBody message={message} handlers={handlers} />
           </>
         ) : null}
-        <View style={styles.waitingHead} accessibilityLiveRegion="polite">
-          <View style={styles.approvalStateDot} />
-          <Text style={styles.waitingText}>{mediaJa.waitingForAnswer}</Text>
-        </View>
         <PodAskQuestions
           message={message}
           draft={{

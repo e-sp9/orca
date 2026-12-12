@@ -14,6 +14,25 @@ export function podIsWaiting(message: PodMessage): boolean {
   )
 }
 
+export function podReplyBeforeWaiting(
+  messages: readonly PodMessage[],
+  waiting: number
+): string | null {
+  if (!waiting) {
+    return null
+  }
+  for (let i = messages.length - waiting - 1; i >= 0; i--) {
+    const row = messages[i]
+    if (
+      row.kind === 'visual' ||
+      ((row.kind === 'text' || row.kind === 'image') && row.role === 'assistant')
+    ) {
+      return row.id
+    }
+  }
+  return null
+}
+
 export function podWaitingIds(messages: readonly PodMessage[]): string[] {
   return messages.filter(podIsWaiting).map((message) => message.id)
 }

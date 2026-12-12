@@ -5,6 +5,8 @@ import {
   isRuntimePathAbsolute,
   resolveRuntimePath
 } from '../../../../src/shared/file-access/cross-platform-path'
+import { filePreviewExtension } from '../../../../src/shared/file-preview/file-preview-kind'
+import { IMAGE_FILE_MIME_TYPES } from '../../../../src/shared/file-preview/image-mime-types'
 import { buildImageDataUri } from '../../../../src/shared/file-preview/image-data-uri'
 import { NATIVE_CHAT_VISUAL_MAX_BYTES } from '../../../../src/shared/native-chat/visuals/native-chat-visual-directive'
 import {
@@ -15,7 +17,6 @@ import {
 import { isNativeChatVisualImageSrc } from '../../../../src/shared/native-chat/visuals/native-chat-visual-images'
 import { createMobileChatAttachmentReader } from '../../files/attachments/mobile-chat-attachment-read'
 import {
-  terminalArtifactPathResolve,
   terminalArtifactTextRead,
   filePreviewTextRead,
   filePreviewImageRead
@@ -27,64 +28,18 @@ import { readMobileNativeChatVisual } from '../../session/native-chat/visual/mob
 import type { PodVisualRead, PodVisualSource } from '../core/pod-chat-model'
 import { podHostPath, podMediaTarget } from '../core/pod-media'
 import { podReadAgainIfSwitched } from '../core/pod-read-recovery'
-import { visualImage } from './pod-visual-image-operation'
+import {
+  type PodMediaContext as Context,
+  mediaOptions as options,
+  withWorkspace,
+  resolveFile
+} from './pod-media-workspace'
+import { attachmentImage, visualImage } from './pod-visual-image-operation'
 
-type Context = {
-  client: RpcClient
-  workspaceId: string | null
-  chatId?: string
-  signal: AbortSignal
-}
-const options = ({ signal }: Context) => ({ signal, timeoutMs: 15_000, budgetSpansConnect: true })
 const missingImage = { ok: false as const, error: 'not_found' as const }
 const refused = { kind: 'unavailable', reason: 'refused' } as const
 const large = { kind: 'unavailable', reason: 'too-large' } as const
 const unreachable = { kind: 'unavailable', reason: 'unreachable' } as const
-
-async function resolveFile(ctx: Context, pathText: string) {
-  if (!ctx.workspaceId || ctx.signal.aborted) {
-    return null
-  }
-  const reply = terminalArtifactPathResolve.interpret(
-    await terminalArtifactPathResolve.request(
-      ctx.client,
-      {
-        worktree: `id:${ctx.workspaceId}`,
-        pathText,
-        crossWorkspace: true
-      },
-      options(ctx)
-    )
-  )
-  if (!reply.accepted || !reply.value.exists || reply.value.isDirectory || ctx.signal.aborted) {
-    return null
-  }
-  const { worktree, relativePath, openTarget, absolutePath } = reply.value
-  const owner = typeof worktree === 'string' && worktree ? worktree : ctx.workspaceId
-  if (openTarget?.kind === 'absolute-file') {
-    if (!openTarget.absolutePath || !openTarget.grantId) {
-      return null
-    }
-    return {
-      kind: 'absolute' as const,
-      path: openTarget.absolutePath,
-      params: {
-        worktree: `id:${owner}`,
-        absolutePath: openTarget.absolutePath,
-        grantId: openTarget.grantId
-      }
-    }
-  }
-  const relative = openTarget?.relativePath ?? relativePath
-  if (typeof relative !== 'string' || !relative) {
-    return null
-  }
-  return {
-    kind: 'workspace' as const,
-    path: openTarget?.absolutePath ?? (typeof absolutePath === 'string' ? absolutePath : pathText),
-    params: { worktree: `id:${owner}`, relativePath: relative }
-  }
-}
 
 async function readHtml(ctx: Context, source: PodVisualSource) {
   if (source.kind === 'code') {
@@ -100,12 +55,22 @@ async function readHtml(ctx: Context, source: PodVisualSource) {
       (request) => read(request, ctx.signal),
       path,
       NATIVE_CHAT_VISUAL_MAX_BYTES
-    )
+    ).catch(() => undefined)
+    if (base64 === undefined) {
+      return ctx.signal.aborted || ctx.client.getState() !== 'connected'
+        ? unreachable
+        : ({ kind: 'unavailable', reason: 'attachment' } as const)
+    }
     if (base64 === null) {
       return large
     }
     const bytes = decodeCanonicalBase64Bytes(base64)
     return bytes ? { html: new TextDecoder().decode(bytes), path } : refused
+  }
+  if (!ctx.workspaceId) {
+    return ctx.client.getState() === 'connected'
+      ? ({ kind: 'unavailable', reason: 'no-workspace' } as const)
+      : unreachable
   }
   const file = await resolveFile(ctx, path)
   if (!file || !/\.html?$/i.test(file.path)) {
@@ -139,12 +104,20 @@ async function workspaceImage(ctx: Context, path: string) {
     : null
 }
 
+async function homeImagePath(ctx: Context, path: string) {
+  const file = await resolveFile(ctx, path)
+  return file && isRuntimePathAbsolute(file.path) && podMediaTarget(file.path)?.kind === 'image'
+    ? file.path
+    : null
+}
+
 function pageImage(ctx: Context, base: string | null, single?: string): NativeChatVisualImageCall {
   return async ({ src, ...range }) => {
     if (ctx.signal.aborted) {
       return 'unreachable'
     }
-    const path = single ?? podHostPath(src)
+    const local = single ?? podHostPath(src)
+    const path = local?.startsWith('~/') ? await homeImagePath(ctx, local).catch(() => null) : local
     if (!path) {
       return missingImage
     }
@@ -163,7 +136,7 @@ function pageImage(ctx: Context, base: string | null, single?: string): NativeCh
       return 'unreachable'
     }
     const direct =
-      stored || (!single && isRuntimePathAbsolute(absolute))
+      stored || (!single && ctx.workspaceId && isRuntimePathAbsolute(absolute))
         ? await readHostChatImage(
             { client: ctx.client, worktreeId: ctx.workspaceId ?? '' },
             absolute,
@@ -182,15 +155,44 @@ function pageImage(ctx: Context, base: string | null, single?: string): NativeCh
   }
 }
 
-async function readImage(ctx: Context, path: string) {
+// Explicit retries bypass the immutable thumbnail cache, including for multi-part attachments.
+async function refreshAttachment(ctx: Context, path: string) {
+  const reply = await attachmentImage.request(ctx.client, { path }, options(ctx))
+  if (reply.ok || reply.error.message !== 'file_too_large') {
+    const image = attachmentImage.interpret(reply)
+    return image?.isImage && image.content ? buildImageDataUri(image.mimeType, image.content) : null
+  }
+  const read = createMobileChatAttachmentReader(ctx.client)
+  const bytes = await readAttachmentBase64InRanges(
+    (request) => read(request, ctx.signal),
+    path,
+    10 * 1024 * 1024
+  )
+  return bytes ? buildImageDataUri(IMAGE_FILE_MIME_TYPES[filePreviewExtension(path)], bytes) : null
+}
+
+async function readImage(ctx: Context, path: string, refresh?: boolean) {
   if (ctx.signal.aborted) {
     return null
   }
-  const uri = await readHostChatImage(
-    { client: ctx.client, worktreeId: ctx.workspaceId ?? '' },
-    path,
-    ctx.signal
-  )
+  if (refresh && isAgentSessionAttachmentStorePath(path)) {
+    return refreshAttachment(ctx, path)
+  }
+  if (path.startsWith('~/')) {
+    const expanded = await homeImagePath(ctx, path)
+    if (!expanded) {
+      return null
+    }
+    path = expanded
+  }
+  const uri =
+    ctx.workspaceId || isAgentSessionAttachmentStorePath(path)
+      ? await readHostChatImage(
+          { client: ctx.client, worktreeId: ctx.workspaceId ?? '' },
+          path,
+          ctx.signal
+        )
+      : null
   if (uri || ctx.signal.aborted || isAgentSessionAttachmentStorePath(path)) {
     return uri
   }
@@ -223,8 +225,11 @@ async function readDocument(
       ? { kind: 'ready', html: read.html, hasLocalImages: read.hasLocalImages }
       : { kind: 'unavailable', reason: read.kind }
   }
+  if (source.kind === 'file' && !isAgentSessionAttachmentStorePath(source.path)) {
+    ctx = await withWorkspace(ctx)
+  }
   const page = await readHtml(ctx, source)
-  if ('kind' in page) {
+  if (page.kind === 'unavailable') {
     return page
   }
   if (ctx.signal.aborted || !page.html.trim()) {
@@ -257,14 +262,24 @@ export function createPodMediaReader(client: RpcClient, delaysMs?: readonly numb
       path: string,
       workspaceId: string | null,
       signal = new AbortController().signal,
-      chatId?: string
+      chatId?: string,
+      refresh?: boolean
     ) {
       const local = /^file:/i.test(path) ? podHostPath(path) : path
       if (!local) {
         return Promise.resolve(null)
       }
       return podReadAgainIfSwitched(
-        () => readImage({ client, workspaceId, signal, chatId }, local).catch(() => null),
+        () => {
+          const ctx = { client, workspaceId, signal, chatId }
+          const target = isAgentSessionAttachmentStorePath(local)
+            ? Promise.resolve(ctx)
+            : withWorkspace(ctx)
+          return target
+            .catch(() => ctx)
+            .then((resolved) => readImage(resolved, local, refresh))
+            .catch(() => null)
+        },
         { missed: (uri) => !uri, epoch, signal, delaysMs }
       )
     },

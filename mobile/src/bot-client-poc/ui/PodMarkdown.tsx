@@ -72,7 +72,10 @@ function drawBlocks(blocks: readonly PodMdBlock[], draw: Draw, depth: number): R
           block.type === 'paragraph' &&
           block.spans.every(
             (span) =>
-              (span.type === 'link' && span.target.kind === 'file' && span.target.media) ||
+              (span.type === 'link' &&
+                span.target.kind === 'file' &&
+                span.target.media &&
+                span.children[0]?.type !== 'code') ||
               (span.type === 'text' && !span.value.trim())
           )
         return (
@@ -255,12 +258,14 @@ export function PodMarkdown({
     const read = parsed ?? podParseMarkdown(streaming ? podCloseStreamingTail(text) : text)
     return streaming ? podWithCaret(read) : read
   }, [parsed, text, streaming])
+  const actions = useContext(PodMediaContext)
   const draw: Draw = {
     styles,
     metrics: POD_MARKDOWN_METRICS[tone],
     selectable,
     interactive,
-    media: useContext(PodMediaContext) !== null && !streaming,
+    media: actions !== null && !streaming,
+    actions: interactive && !streaming ? actions : null,
     muted: false,
     linkMark: { color: theme.ink2, tile: theme.chipBg }
   }

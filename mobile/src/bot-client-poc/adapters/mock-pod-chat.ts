@@ -106,11 +106,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     }
     found.chat.thread = { ...found.chat.thread, lastActiveAt: now() }
     recount(found.bot)
-    found.bot.bot = {
-      ...found.bot.bot,
-      working: found.bot.chats.some((chat) => chat.replying),
-      lastActiveAt: now()
-    }
+    found.bot.bot = { ...found.bot.bot, lastActiveAt: now() }
     listeners.get(chatId)?.forEach((listener) => listener(view(chatId, found.chat), false))
   }
 
@@ -189,6 +185,11 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       if (!found) {
         onError('チャットが見つかりません')
         return () => {}
+      }
+      if (chatId === 'research:home' && itemAsks.research?.some((ask) => ask.state === 'pending')) {
+        found.chat.replying = true
+        found.chat.thread = { ...found.chat.thread, live: 'replying' }
+        recount(found.bot)
       }
       const set = listeners.get(chatId) ?? new Set()
       set.add(listener)

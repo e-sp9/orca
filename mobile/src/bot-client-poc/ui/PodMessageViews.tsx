@@ -16,7 +16,7 @@ import type {
   PodVisualMessage
 } from '../core/pod-chat-model'
 import type { PodTimelineEntry, PodTimelineGap } from '../core/pod-timeline'
-import { PodHostImage, type PodImageLoader } from './PodHostImage'
+import { PodHostImage, type PodImageLoader, type PodOpenImage } from './PodHostImage'
 import { PodMediaContext, VisualCard } from './PodMediaCards'
 import { podHasMedia } from '../core/pod-media'
 import { PodMarkdown } from './PodMarkdown'
@@ -27,7 +27,7 @@ export type PodMessageHandlers = PodPromptControls & {
   onOpenVisual: (visual: PodVisualMessage, event: GestureResponderEvent) => void
   /** Reads a host image for the open chat (its workspace is the adapter's business). */
   loadImage: PodImageLoader
-  onOpenImage: (uri: string, name: string, event: GestureResponderEvent) => void
+  onOpenImage: PodOpenImage
 }
 
 export function PodTimelineView({
@@ -79,6 +79,11 @@ export function PodTimelineView({
                 pointerEvents="none"
                 style={styles.searchHit}
               />
+            ) : null}
+            {'itemHeading' in entry.message && entry.message.itemHeading ? (
+              <Text style={styles.itemHeading} accessibilityRole="header">
+                {entry.message.itemHeading}
+              </Text>
             ) : null}
             <PodMessageView message={entry.message} handlers={handlers} />
           </View>

@@ -156,15 +156,28 @@ export function usePodItemAsks(
       }
       const { mine, signal } = beginPodRead(target)
       const startedSeq = nextPodSequence()
-      let itemMedia: PodMessage[] = []
+      let media: PodMessage[] | undefined
       void facade
         .listItemAsks(botId, itemsChatId, signal, (rows) => {
-          itemMedia = rows
+          if (target.request === mine) {
+            media = rows
+            setState((previous) =>
+              previous?.target === target && previous.read.startedSeq === startedSeq
+                ? { ...previous, itemMedia: rows }
+                : previous
+            )
+          }
         })
         .then((asks) => {
           if (target.request === mine) {
             // The whole waiting list of this chat: an item it leaves out no longer waits.
-            setState({ target, asks, itemMedia, read: { startedSeq, messages: asks, itemsChatId } })
+            const initial = media
+            setState((previous) => ({
+              target,
+              asks,
+              itemMedia: initial ?? (previous?.target === target ? previous.itemMedia : []),
+              read: { startedSeq, messages: asks, itemsChatId }
+            }))
           }
         })
         .catch(() => {})

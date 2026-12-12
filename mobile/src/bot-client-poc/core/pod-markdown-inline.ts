@@ -10,7 +10,8 @@ import { podPushText, podSpansText, type PodMdSpan } from './pod-markdown-model'
 
 export type PodMdToken = ReturnType<MarkdownIt['parse']>[number]
 
-// Keep `_` literal beside a path or word character, so a/__tests__/x.ts and snake_case_id stay whole.
+export const POD_MEDIA_PATH_START = /^(?:file:\/\/(?:localhost)?\/|~\/|\/(?!\/)|[A-Za-z]:[\\/])/i
+// Keep `_` literal beside a path or word character.
 const PATH_FLANK = /[\w\\/]/
 
 /** Inline tokens from `start` up to the `close` type, and the index of that closing token. */
@@ -26,7 +27,7 @@ export function podSpansOf(
     index += 1
     switch (token.type) {
       case 'text':
-        if (close === 'link_close' || !/[/@]/.test(token.content)) {
+        if (close === 'link_close' || !/[/\\@]/.test(token.content)) {
           podPushText(spans, token.content)
         } else {
           pushMediaText(spans, token.content)
@@ -36,9 +37,20 @@ export function podSpansOf(
       case 'hardbreak':
         podPushText(spans, '\n')
         break
-      case 'code_inline':
-        spans.push({ type: 'code', value: token.content })
+      case 'code_inline': {
+        const value = token.content
+        const code = { type: 'code' as const, value }
+        const media =
+          close !== 'link_close' &&
+          POD_MEDIA_PATH_START.test(value) &&
+          !/[?#\r\n]| (?:\/|~\/|--)/.test(value)
+            ? podMediaTarget(value)
+            : null
+        spans.push(
+          media ? { type: 'link', target: { kind: 'file', media }, children: [code] } : code
+        )
         break
+      }
       case 'image': {
         const media = podMediaTarget(token.attrGet('src') ?? '', token.content)
         if (media) {
@@ -94,11 +106,10 @@ function pushMediaText(spans: PodMdSpan[], value: string) {
     const pieces = part.path
       ? [part.path]
       : part.text.split(
-          /(^|[\s(（「])((?:file:\/\/|\/(?!\/)|[A-Za-z]:[\\/])[^\s「」<>]+?\.(?:png|jpe?g|gif|webp|avif|bmp|svg|ico|html?)(?=$|[\s.,、。)）」]))/i
+          /(^|[\s(（「【：])((?:file:\/\/(?:localhost)?\/|~\/|\/(?!\/)|[A-Za-z]:[\\/])(?:[^\s「」<>、。]| (?=(?:Support|Files|Docs|Settings|Drive)[\\/]))+?\.(?:png|jpe?g|gif|webp|avif|bmp|svg|ico|html?)(?=$|[\s,、。)）」】！？：!]|[.](?!\w)|[\u3040-\u30ff\u3400-\u9fff]))/i
         )
     for (const piece of pieces) {
-      const media =
-        part.path || /^(?:file:|\/|[a-z]:[\\/])/i.test(piece) ? podMediaTarget(piece) : null
+      const media = part.path || POD_MEDIA_PATH_START.test(piece) ? podMediaTarget(piece) : null
       if (media) {
         spans.push({
           type: 'link',

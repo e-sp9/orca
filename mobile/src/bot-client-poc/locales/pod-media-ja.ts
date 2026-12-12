@@ -1,4 +1,7 @@
 export const mediaJa = {
+  waitingCount: (count: number) => `要確認 ${count}`,
+  jumpToWaiting: (count: number) => `上にある要確認 ${count} 件へ移動`,
+  latestReply: '最新の返信',
   waitingForAnswer: '回答待ち',
   documentName: 'HTML 資料',
   preview: 'プレビュー',
@@ -12,6 +15,11 @@ export const mediaJa = {
   documentFailed: '資料を表示できませんでした。',
   readFailure: {
     'too-large': '資料が 512 KB を超えています。ファイルを小さくしてください。',
+    'no-workspace': 'ワークスペースのない Bot ではこのファイルを開けません。',
+    attachment:
+      '添付ファイルを開けません。削除や変更がないか、ホストが添付の読み込みに対応しているか確認してください。',
+    session:
+      'このチャットで資料を開けません。別のセッションで作成した資料は、元のチャットで開いてください。',
     refused: '資料を開けません。ホストにファイルがあるか確認してください。',
     unreachable: '資料を読み込めません。ホストとの接続を確認してください。'
   },

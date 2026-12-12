@@ -7,13 +7,14 @@ type PodReadTarget = {
   request: number
   active: boolean
   /** The newest read's abort: a newer read, a new scope or unmounting stops its repeats. */
+  busy: boolean
   reading: AbortController | null
   pending: (() => void) | null
 }
 
 export function usePodReadTarget(facade: PodChatFacade, key: string | null): PodReadTarget {
   const target = useMemo<PodReadTarget>(
-    () => ({ facade, key, request: 0, active: false, reading: null, pending: null }),
+    () => ({ facade, key, request: 0, active: false, busy: false, reading: null, pending: null }),
     [facade, key]
   )
   useLayoutEffect(() => {
@@ -22,6 +23,7 @@ export function usePodReadTarget(facade: PodChatFacade, key: string | null): Pod
       target.active = false
       target.request += 1
       target.reading?.abort()
+      target.busy = false
       target.reading = null
       target.pending = null
     }
@@ -33,6 +35,7 @@ export function usePodReadTarget(facade: PodChatFacade, key: string | null): Pod
 export function beginPodRead(target: PodReadTarget): { mine: number; signal: AbortSignal } {
   target.reading?.abort()
   const reading = new AbortController()
+  target.busy = true
   target.reading = reading
   target.pending = null
   target.request += 1
@@ -40,7 +43,7 @@ export function beginPodRead(target: PodReadTarget): { mine: number; signal: Abo
 }
 
 export function deferPodReload(target: PodReadTarget, reload: () => void): boolean {
-  if (!target.reading) {
+  if (!target.busy) {
     return false
   }
   target.pending = reload
@@ -51,7 +54,8 @@ export function finishPodRead(target: PodReadTarget, mine: number): void {
   if (target.request !== mine) {
     return
   }
-  target.reading = null
+  // A later read or unmount must still cancel background media after the asks arrive.
+  target.busy = false
   const pending = target.pending
   target.pending = null
   pending?.()
