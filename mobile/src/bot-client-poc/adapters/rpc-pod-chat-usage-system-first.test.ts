@@ -259,10 +259,15 @@ const named = (email: string | null) => (value: HostUsageSnapshot) => {
   }
 }
 
-/** System default's reading the host cached while A is in use, read at `at`: no credentials
- *  found, numbers, or a lapsed token. */
+/** The two ways the host says it found no credentials at System default: `unavailable` where
+ *  there is nothing to sign in with, `error` where a refresh token is left without its token. */
+const NO_CREDENTIALS = ['unavailable', 'error'] as const
+type NoCredentials = (typeof NO_CREDENTIALS)[number]
+
+/** System default's reading the host cached while A is in use, read at `at`: numbers, or a
+ *  failure of `kind` (no credentials found as `status` says, else `error`). */
 const systemRead =
-  (at: number, kind: 'missing-credentials' | 'fine' | 'stale-token') =>
+  (at: number, kind: string, status: NoCredentials = 'unavailable') =>
   (value: HostUsageSnapshot) => {
     const fine = kind === 'fine'
     value.rateLimits.inactiveClaudeAccounts = [
@@ -271,7 +276,7 @@ const systemRead =
         rateLimits: {
           ...value.rateLimits.claude,
           ...(fine ? {} : { session: null, weekly: null, fableWeekly: null }),
-          status: fine ? 'ok' : kind === 'stale-token' ? 'error' : 'unavailable',
+          status: fine ? 'ok' : kind === 'missing-credentials' ? status : 'error',
           updatedAt: at,
           usageMetadata: fine
             ? { readingAccount: host(null) }
@@ -313,139 +318,156 @@ async function switchWithReadFirst(setup: Harness, read: HostUsageSnapshot, emai
   return outcome
 }
 
-describe('Claude’s System default, its email still named after its login is gone', () => {
-  it('sends nothing where the list read first finds no credentials beside that email (Astra R5f B1)', async () => {
-    // A second after the first frame the host still names the email it read; six seconds after,
-    // it names none. Either way the switch stops there.
-    for (const email of [CLI, null]) {
-      const setup = after(snapshot(named(CLI)))
-      expect(setup.row('claude', SYSTEM)?.blocked).toBeNull()
-      vi.setSystemTime(email === null ? NOW + 6 * SECOND : OUT_AT)
-      const read = snapshot(named(email), systemRead(OUT_AT, 'missing-credentials'))
-      await expect(switchWithReadFirst(setup, read, CLI), String(email)).resolves.toEqual({
+for (const status of NO_CREDENTIALS) {
+  /** No credentials found at `at`, as `status` says. */
+  const lapse = (at: number) => systemRead(at, 'missing-credentials', status)
+
+  describe(`Claude’s System default, its email still named after its login is gone (${status})`, () => {
+    it('sends nothing where the list read first finds no credentials beside that email (Astra R5f B1)', async () => {
+      // A second after the first frame the host still names the email it read; six seconds after,
+      // it names none. Either way the switch stops there.
+      for (const email of [CLI, null]) {
+        const setup = after(snapshot(named(CLI)))
+        expect(setup.row('claude', SYSTEM)?.blocked).toBeNull()
+        vi.setSystemTime(email === null ? NOW + 6 * SECOND : OUT_AT)
+        const read = snapshot(named(email), lapse(OUT_AT))
+        await expect(switchWithReadFirst(setup, read, CLI), String(email)).resolves.toEqual({
+          status: 'failed',
+          reason: 'needs-sign-in'
+        })
+        expect(setup.sentOf('accounts.selectClaude')).toEqual([])
+        expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
+        // The same reading beside the same email again changes nothing.
+        setup.push({ type: 'snapshot', rosterRevision: 9, snapshot: read })
+        expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
+        await expect(setup.switchTo('claude', SYSTEM)).resolves.toMatchObject({ status: 'failed' })
+        expect(setup.sentOf('accounts.list')).toHaveLength(1)
+        expect(setup.sentOf('accounts.selectClaude')).toEqual([])
+      }
+    })
+
+    it('stops a frame’s reading the same way, before anything is asked', async () => {
+      const setup = after(snapshot(named(CLI)), snapshot(named(CLI), lapse(OUT_AT)))
+      expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
+      await expect(setup.switchTo('claude', SYSTEM)).resolves.toEqual({
         status: 'failed',
         reason: 'needs-sign-in'
       })
-      expect(setup.sentOf('accounts.selectClaude')).toEqual([])
-      expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
-      // The same reading beside the same email again changes nothing.
-      setup.push({ type: 'snapshot', rosterRevision: 9, snapshot: read })
-      expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
-      await expect(setup.switchTo('claude', SYSTEM)).resolves.toMatchObject({ status: 'failed' })
-      expect(setup.sentOf('accounts.list')).toHaveLength(1)
-      expect(setup.sentOf('accounts.selectClaude')).toEqual([])
-    }
-  })
-
-  it('stops a frame’s reading the same way, before anything is asked', async () => {
-    const setup = after(
-      snapshot(named(CLI)),
-      snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials'))
-    )
-    expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
-    await expect(setup.switchTo('claude', SYSTEM)).resolves.toEqual({
-      status: 'failed',
-      reason: 'needs-sign-in'
-    })
-    expect(setup.sent()).toEqual([])
-  })
-
-  /** Each way someone signs in there again while the host still lists the old reading. */
-  const SIGNED_IN_AGAIN: Record<
-    string,
-    { frames: HostUsageSnapshot[]; read: HostUsageSnapshot; email: string }
-  > = {
-    'an email named where none was': {
-      frames: [
-        snapshot(systemRead(OUT_AT, 'missing-credentials')),
-        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials'))
-      ],
-      read: snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
-      email: CLI
-    },
-    'the same email named again after none': {
-      frames: [
-        snapshot(named(CLI)),
-        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
-        snapshot(named(null), systemRead(OUT_AT, 'missing-credentials')),
-        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials'))
-      ],
-      read: snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
-      email: CLI
-    },
-    'another email named': {
-      frames: [
-        snapshot(named(CLI)),
-        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
-        snapshot(named(OTHER), systemRead(OUT_AT, 'missing-credentials'))
-      ],
-      read: snapshot(named(OTHER), systemRead(OUT_AT, 'missing-credentials')),
-      email: OTHER
-    },
-    'a newer reading with numbers': {
-      frames: [
-        snapshot(named(CLI)),
-        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
-        snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'fine'))
-      ],
-      read: snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'fine')),
-      email: CLI
-    },
-    'a newer reading with a lapsed token': {
-      frames: [
-        snapshot(named(CLI)),
-        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials')),
-        snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'stale-token'))
-      ],
-      read: snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'stale-token')),
-      email: CLI
-    }
-  }
-
-  for (const [way, { frames, read, email }] of Object.entries(SIGNED_IN_AGAIN)) {
-    it(`sends it once signed in there again, the old reading still listed: ${way}`, async () => {
-      const setup = after(...frames.slice(0, -1))
-      expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
-      setup.push({ type: 'snapshot', rosterRevision: frames.length, snapshot: frames.at(-1) })
-      expect(setup.row('claude', SYSTEM)?.blocked).toBeNull()
-      await expect(switchWithReadFirst(setup, read, email)).resolves.toEqual({ status: 'ok' })
-      expect(setup.sentOf('accounts.selectClaude')).toEqual([
-        ['accounts.selectClaude', { accountId: null }]
-      ])
-      expect(setup.inUse()).toBe(SYSTEM)
+      expect(setup.sent()).toEqual([])
     })
 
-    it(`stops again on a newer reading with no credentials found: ${way}`, async () => {
-      const setup = after(...frames)
-      expect(setup.row('claude', SYSTEM)?.blocked).toBeNull()
-      const again = snapshot(named(email), systemRead(OUT_AT + 2 * SECOND, 'missing-credentials'))
-      await expect(switchWithReadFirst(setup, again, email)).resolves.toEqual({
+    /** Each way someone signs in there again while the host still lists the old reading. */
+    const SIGNED_IN_AGAIN: Record<
+      string,
+      { frames: HostUsageSnapshot[]; read: HostUsageSnapshot; email: string }
+    > = {
+      'an email named where none was': {
+        frames: [snapshot(lapse(OUT_AT)), snapshot(named(CLI), lapse(OUT_AT))],
+        read: snapshot(named(CLI), lapse(OUT_AT)),
+        email: CLI
+      },
+      'the same email named again after none': {
+        frames: [
+          snapshot(named(CLI)),
+          snapshot(named(CLI), lapse(OUT_AT)),
+          snapshot(named(null), lapse(OUT_AT)),
+          snapshot(named(CLI), lapse(OUT_AT))
+        ],
+        read: snapshot(named(CLI), lapse(OUT_AT)),
+        email: CLI
+      },
+      'another email named': {
+        frames: [
+          snapshot(named(CLI)),
+          snapshot(named(CLI), lapse(OUT_AT)),
+          snapshot(named(OTHER), lapse(OUT_AT))
+        ],
+        read: snapshot(named(OTHER), lapse(OUT_AT)),
+        email: OTHER
+      },
+      'a newer reading with numbers': {
+        frames: [
+          snapshot(named(CLI)),
+          snapshot(named(CLI), lapse(OUT_AT)),
+          snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'fine'))
+        ],
+        read: snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'fine')),
+        email: CLI
+      },
+      'a newer reading with a lapsed token': {
+        frames: [
+          snapshot(named(CLI)),
+          snapshot(named(CLI), lapse(OUT_AT)),
+          snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'stale-token'))
+        ],
+        read: snapshot(named(CLI), systemRead(OUT_AT + SECOND, 'stale-token')),
+        email: CLI
+      }
+    }
+
+    for (const [way, { frames, read, email }] of Object.entries(SIGNED_IN_AGAIN)) {
+      it(`sends it once signed in there again, the old reading still listed: ${way}`, async () => {
+        const setup = after(...frames.slice(0, -1))
+        expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
+        setup.push({ type: 'snapshot', rosterRevision: frames.length, snapshot: frames.at(-1) })
+        expect(setup.row('claude', SYSTEM)?.blocked).toBeNull()
+        expect(setup.row('claude', SYSTEM)?.reading.issue).not.toBe('sign-in')
+        await expect(switchWithReadFirst(setup, read, email)).resolves.toEqual({ status: 'ok' })
+        expect(setup.sentOf('accounts.selectClaude')).toEqual([
+          ['accounts.selectClaude', { accountId: null }]
+        ])
+        expect(setup.inUse()).toBe(SYSTEM)
+      })
+
+      it(`stops again on a newer reading with no credentials found: ${way}`, async () => {
+        // Whichever way the host says it found none this time.
+        for (const again of NO_CREDENTIALS) {
+          const setup = after(...frames)
+          expect(setup.row('claude', SYSTEM)?.blocked).toBeNull()
+          const newer = systemRead(OUT_AT + 2 * SECOND, 'missing-credentials', again)
+          await expect(
+            switchWithReadFirst(setup, snapshot(named(email), newer), email),
+            again
+          ).resolves.toEqual({ status: 'failed', reason: 'needs-sign-in' })
+          expect(setup.sentOf('accounts.selectClaude')).toEqual([])
+          expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
+        }
+      })
+    }
+
+    it('lets an answer’s own reading stop it where the rosters in force left that reading out', () => {
+      const wire = (...bends: ((value: HostUsageSnapshot) => void)[]) =>
+        PodUsageWireSchema.parse(snapshot(...bends))
+      const signIn = createPodClaudeSystemSignIn()
+      expect(signIn.observe(wire(named(CLI)), 1)).toBe(false)
+      expect(signIn.allows(wire(named(CLI)), 1)).toBe(true)
+      expect(signIn.allows(wire(named(CLI), lapse(OUT_AT)), 1)).toBe(false)
+      // Asking changes nothing that was read.
+      expect(signIn.allows(wire(named(CLI)), 1)).toBe(true)
+      // A reading already counted, beside an email named since, no longer stops it.
+      signIn.observe(wire(lapse(OUT_AT)), 1)
+      signIn.observe(wire(named(CLI), lapse(OUT_AT)), 1)
+      expect(signIn.allows(wire(named(CLI), lapse(OUT_AT)), 1)).toBe(true)
+      // On another connection nothing read before counts.
+      expect(signIn.allows(wire(named(CLI), lapse(OUT_AT)), 2)).toBe(false)
+    })
+  })
+}
+
+describe('Claude’s System default signed in there again, its reading needing a sign-in still', () => {
+  it('stops it on a failure other than no credentials found that a sign-in fixes', async () => {
+    for (const kind of ['keychain-unavailable', 'refreshable-credentials-without-token']) {
+      const setup = after(
+        snapshot(named(CLI)),
+        snapshot(named(CLI), systemRead(OUT_AT, 'missing-credentials', 'error')),
+        snapshot(named(OTHER), systemRead(OUT_AT + SECOND, kind))
+      )
+      expect(setup.row('claude', SYSTEM)?.blocked, kind).toBe('needs-sign-in')
+      await expect(setup.switchTo('claude', SYSTEM), kind).resolves.toEqual({
         status: 'failed',
         reason: 'needs-sign-in'
       })
-      expect(setup.sentOf('accounts.selectClaude')).toEqual([])
-      expect(setup.row('claude', SYSTEM)?.blocked).toBe('needs-sign-in')
-    })
-  }
-
-  it('lets an answer’s own reading stop it where the rosters in force left that reading out', () => {
-    const wire = (...bends: ((value: HostUsageSnapshot) => void)[]) =>
-      PodUsageWireSchema.parse(snapshot(...bends))
-    const signIn = createPodClaudeSystemSignIn()
-    expect(signIn.observe(wire(named(CLI)), 1)).toBe(false)
-    expect(signIn.allows(wire(named(CLI)), 1)).toBe(true)
-    expect(signIn.allows(wire(named(CLI), systemRead(OUT_AT, 'missing-credentials')), 1)).toBe(
-      false
-    )
-    // Asking changes nothing that was read.
-    expect(signIn.allows(wire(named(CLI)), 1)).toBe(true)
-    // A reading already counted, beside an email named since, no longer stops it.
-    signIn.observe(wire(systemRead(OUT_AT, 'missing-credentials')), 1)
-    signIn.observe(wire(named(CLI), systemRead(OUT_AT, 'missing-credentials')), 1)
-    expect(signIn.allows(wire(named(CLI), systemRead(OUT_AT, 'missing-credentials')), 1)).toBe(true)
-    // On another connection nothing read before counts.
-    expect(signIn.allows(wire(named(CLI), systemRead(OUT_AT, 'missing-credentials')), 2)).toBe(
-      false
-    )
+      expect(setup.sent(), kind).toEqual([])
+    }
   })
 })

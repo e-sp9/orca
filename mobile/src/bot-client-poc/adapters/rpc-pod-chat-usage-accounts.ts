@@ -149,6 +149,15 @@ export type PodUsageRow = PodUsageAccount & { order: number; hold: PodUsageHold 
 const runtimeOf = (account: PodUsageRoster['accounts'][number]) =>
   account.managedHomeRuntime ?? account.managedAuthRuntime ?? 'host'
 
+/** Claude's System default read with no credentials found reads as not set up, whatever status
+ *  the host gave it (`error` where a refresh token is left): whether a login is there is the
+ *  sign-in watch's to say, which holds the row apart until someone signs in there again. */
+function noCredentialsUnset(reading: PodUsageReading | null): PodUsageReading | null {
+  return reading?.status === 'error' && reading.usageMetadata?.failureKind === 'missing-credentials'
+    ? { ...reading, status: 'unavailable' }
+    : reading
+}
+
 /** Claude's or ChatGPT's logins on the host itself: its saved accounts and System default. */
 export function hostAccountList(input: HostListInput): PodUsageListed | null {
   const { id, provider, roster, activeId, keyFor } = input
@@ -234,7 +243,7 @@ export function hostAccountList(input: HostListInput): PodUsageListed | null {
       }) ?? unstamped(ownReadings(entry?.rateLimits))
     const reading = systemActive
       ? podViewOf(input.activeView)
-      : readingOf(raw, entry?.isFetching === true)
+      : readingOf(provider === 'claude' ? noCredentialsUnset(raw) : raw, entry?.isFetching === true)
     const email = podShownEmail(
       provider === 'claude' ? roster.systemDefaultEmail : roster.systemDefault?.email,
       ids
