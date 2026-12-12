@@ -12,6 +12,9 @@
 // &collapsed=<section id,…> (folded sections)
 // &host=offline (the host is away) &bots=<count> (limit the number of demo bots) &slowStart=1 (a new chat takes a
 // moment, to show the ＋ sheet's waiting face)
+// &usage=normal|tight|limit|partial|empty|stale|loading|unreadable|refresh-fail|none (the AI usage
+// the demo host reports: calm, little left, a limit hit, a failed provider, nothing set up, an old
+// reading, never read, unreadable, a failing 今すぐ更新, or a host that tells none)
 // &avatars=1 (a few bots whose look was picked by hand) &fontScale=1.35 (the phone's text size setting: text
 // grows, the layout's own reading of the scale stays 1).
 // With any of pins / groups / avatars the three are kept in memory, so a preview never reads or

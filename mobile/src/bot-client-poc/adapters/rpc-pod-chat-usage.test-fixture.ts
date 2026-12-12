@@ -1,0 +1,219 @@
+// A host's accounts snapshot as a desktop sends it, for the usage adapter's tests: the shape of a
+// real one (rosters, readings with their stamps, Antigravity's four buckets, the Gemini CLI slot),
+// carrying made-up personal details, plan names and English host text that must never reach
+// PodChat's screens. It passes the official decoder as it is; a test bends it where it needs to.
+import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
+
+export const MINUTE = 60_000
+export const HOUR = 60 * MINUTE
+export const DAY = 24 * HOUR
+
+/** Every string here that PodChat must never show or keep. */
+export const POD_USAGE_SECRETS = [
+  'person@example.test',
+  'Example Organisation',
+  'org-uuid-7f3a',
+  'acct-claude-a',
+  'acct-claude-b',
+  'acct-codex-a',
+  'prov-acct-9',
+  'Example Workspace',
+  'ws-acct-7',
+  'ag-account-55',
+  'enterprise-plan-x',
+  'Resets in 2 hr 29 min',
+  'Gemini Weekly Quota',
+  'Claude and GPT Models',
+  'Gemini CLI is not signed in',
+  '/Users/someone/.claude',
+  'Codex usage endpoint returned 500'
+]
+
+function window(usedPercent: number, windowMinutes: number, resetsAt: number | null) {
+  return { usedPercent, windowMinutes, resetsAt, resetDescription: 'Resets in 2 hr 29 min' }
+}
+
+function bucket(
+  id: string,
+  group: string,
+  usedPercent: number,
+  windowMinutes: number,
+  resetsAt: number | null
+) {
+  return {
+    ...window(usedPercent, windowMinutes, resetsAt),
+    id,
+    group,
+    name: 'Gemini Weekly Quota',
+    windowName: windowMinutes === 300 ? '5 hours' : 'Weekly'
+  }
+}
+
+/** An inactive-account list a test may fill with any entry. */
+function noEntries(): unknown[] {
+  return []
+}
+
+export function hostUsageSnapshot(now: number) {
+  const updatedAt = now - MINUTE
+  return {
+    claude: {
+      accounts: [
+        {
+          id: 'acct-claude-a',
+          email: 'person@example.test',
+          displayName: 'Person',
+          managedAuthRuntime: 'host',
+          organizationUuid: 'org-uuid-7f3a',
+          organizationName: 'Example Organisation'
+        },
+        {
+          id: 'acct-claude-b',
+          email: 'person@example.test',
+          managedAuthRuntime: 'host',
+          organizationName: 'Example Organisation'
+        }
+      ],
+      activeAccountId: 'acct-claude-a'
+    },
+    codex: {
+      accounts: [
+        {
+          id: 'acct-codex-a',
+          email: 'person@example.test',
+          providerAccountId: 'prov-acct-9',
+          workspaceLabel: 'Example Workspace',
+          workspaceAccountId: 'ws-acct-7',
+          updatedAt: now - DAY
+        }
+      ],
+      activeAccountId: 'acct-codex-a',
+      activeAccountIdsByRuntime: { host: 'acct-codex-a', wsl: {} }
+    },
+    rateLimits: {
+      claude: {
+        provider: 'claude',
+        session: window(3, 300, now + 149 * MINUTE),
+        weekly: window(61, 10_080, now + 17 * HOUR),
+        fableWeekly: window(35, 10_080, now + 17 * HOUR),
+        planType: 'enterprise-plan-x',
+        extraUsage: { enabled: false },
+        updatedAt,
+        error: null,
+        status: 'ok',
+        usageMetadata: {
+          readingAccount: { accountId: 'acct-claude-a', runtime: 'host', wslDistro: null },
+          credentialSource: '/Users/someone/.claude'
+        }
+      },
+      codex: {
+        provider: 'codex',
+        session: null,
+        weekly: window(60, 10_080, now + 4 * DAY),
+        rateLimitResetCredits: {
+          availableCount: 0,
+          totalEarnedCount: 1,
+          nextExpiresAt: null,
+          credits: []
+        },
+        planType: 'enterprise-plan-x',
+        updatedAt,
+        error: null,
+        status: 'ok',
+        usageMetadata: {
+          readingAccount: { accountId: 'acct-codex-a', runtime: 'host', wslDistro: null }
+        }
+      },
+      antigravity: {
+        provider: 'antigravity',
+        session: window(6, 300, now + 3 * HOUR),
+        weekly: window(51, 10_080, now + 2 * DAY),
+        // Weekly first, as the host sends them.
+        buckets: [
+          bucket('gemini-weekly', 'Gemini Models', 51, 10_080, now + 2 * DAY),
+          bucket('3p-weekly', 'Claude and GPT Models', 50, 10_080, now + 7 * DAY),
+          bucket('gemini-5h', 'Gemini Models', 6, 300, now + 3 * HOUR),
+          bucket('3p-5h', 'Claude and GPT Models', 0, 300, null)
+        ],
+        updatedAt,
+        error: null,
+        status: 'ok',
+        usageMetadata: { account: { id: 'ag-account-55', email: 'person@example.test' } }
+      },
+      gemini: {
+        provider: 'gemini',
+        session: null,
+        weekly: null,
+        updatedAt: 0,
+        error: 'Gemini CLI is not signed in',
+        status: 'unavailable'
+      },
+      claudeTarget: { runtime: 'host', wslDistro: null },
+      codexTarget: { runtime: 'host', wslDistro: null },
+      antigravityTarget: { runtime: 'host', wslDistro: null },
+      inactiveClaudeAccounts: noEntries(),
+      inactiveCodexAccounts: noEntries(),
+      antigravityAccounts: [
+        {
+          accountId: 'ag-account-55',
+          email: 'person@example.test',
+          active: true,
+          selected: true,
+          rateLimits: null
+        }
+      ]
+    }
+  }
+}
+
+export type HostUsageSnapshot = ReturnType<typeof hostUsageSnapshot>
+
+type Pending = {
+  method: string
+  params: unknown
+  reply: (result: unknown) => void
+  refuse: (code: string, message: string) => void
+  fail: (error: Error) => void
+}
+
+/** A client whose requests wait until the test answers them, and whose streams it drives. */
+export function deferredRpcClient() {
+  const pending: Pending[] = []
+  const streams: { method: string; push: (payload: unknown) => void; closed: boolean }[] = []
+  const link: { generation: number; state: 'connected' | 'disconnected' } = {
+    generation: 1,
+    state: 'connected'
+  }
+  let next = 0
+  const port = {
+    sendRequest: (method: string, params?: unknown) =>
+      new Promise((resolve, reject) => {
+        next += 1
+        const id = String(next)
+        pending.push({
+          method,
+          params,
+          reply: (result) => resolve({ id, ok: true, result }),
+          refuse: (code, message) => resolve({ id, ok: false, error: { code, message } }),
+          fail: reject
+        })
+      }),
+    subscribe: (method: string, _params: unknown, push: (payload: unknown) => void) => {
+      const stream = { method, push, closed: false }
+      streams.push(stream)
+      return () => {
+        stream.closed = true
+      }
+    },
+    getState: () => link.state,
+    getGeneration: () => link.generation,
+    onStateChange: () => () => {}
+  }
+  return {
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the adapter uses only these members.
+    client: port as unknown as RpcClient,
+    pending,
+    streams,
+    link
+  }
+}

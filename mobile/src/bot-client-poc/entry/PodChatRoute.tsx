@@ -1,7 +1,8 @@
 // Wires PodChat into the official app: the first paired desktop through the shared host client
 // (Direct / Relay, E2EE, reconnect all upstream's), the official pairing screens, and the official
 // photo picker. Only a PodChat build has this route (any other goes home), and `?demo=1` runs the
-// same screens on the in-memory host only where the build allows the demo.
+// same screens on the in-memory host only where the build allows the demo (`&usage=` picks the AI
+// usage it reports, as the web preview's query does).
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
@@ -13,6 +14,7 @@ import { handOffPastedPairingCode } from '../../pairing/pasted-pairing-code'
 import { useHostClient } from '../../transport/connection/host-client-hooks'
 import { useHostStatusGates } from '../../transport/connection/host-status-gates'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
+import { podDemoUsageScenario } from '../adapters/mock-pod-chat-demo-usage'
 import { POD_DEMO_PINNED_IDS } from '../adapters/mock-pod-chat-demo-organize'
 import { createRpcPodChat, podHostState } from '../adapters/rpc-pod-chat'
 import { podThreadDeletion } from '../adapters/rpc-pod-chat-sessions'
@@ -31,7 +33,7 @@ const NO_CAPABILITIES: readonly string[] = []
 const NO_HEADER = { headerShown: false } as const
 
 export function PodChatRoute() {
-  const params = useLocalSearchParams<{ demo?: string }>()
+  const params = useLocalSearchParams<{ demo?: string; usage?: string }>()
   const mode = podChatRouteMode({
     entryEnabled: POD_CHAT_ENTRY_ENABLED,
     demoEnabled: POD_CHAT_DEMO_ENABLED,
@@ -40,10 +42,17 @@ export function PodChatRoute() {
   if (mode === 'home') {
     return <Redirect href="/" />
   }
-  return <PodChatScreen key={mode} demo={mode === 'demo'} />
+  const usage = mode === 'demo' ? podDemoUsageScenario(params.usage) : null
+  return <PodChatScreen key={JSON.stringify([mode, usage])} demo={mode === 'demo'} usage={usage} />
 }
 
-function PodChatScreen({ demo }: { demo: boolean }) {
+function PodChatScreen({
+  demo,
+  usage
+}: {
+  demo: boolean
+  usage: ReturnType<typeof podDemoUsageScenario> | null
+}) {
   const router = useRouter()
   const insets = useSafeAreaInsets()
   const [hosts, setHosts] = useState<HostProfile[] | null>(null)
@@ -76,7 +85,10 @@ function PodChatScreen({ demo }: { demo: boolean }) {
   const deleteAvailability = demo
     ? 'available'
     : podThreadDeletion(verifiedCapabilities, podHostState(state))
-  const mock = useMemo(() => (demo ? createMockPodChat() : null), [demo])
+  const mock = useMemo(
+    () => (demo ? createMockPodChat({ usage: usage ?? undefined }) : null),
+    [demo, usage]
+  )
   const rpc = useMemo(
     () =>
       client && host

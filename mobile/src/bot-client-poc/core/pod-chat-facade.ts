@@ -16,6 +16,7 @@ import type {
   PodVisualRead,
   PodWriteOutcome
 } from './pod-chat-model'
+import type { PodUsageRefreshOutcome, PodUsageState } from './pod-usage-model'
 
 export type PodTranscriptListener = (transcript: PodTranscript, snapshot: boolean) => void
 
@@ -95,4 +96,10 @@ export interface PodChatFacade {
    *  `data:image/png;base64,…` URI, null for an empty upload read, undefined for an unsupported host.
    *  Rejects when the read itself failed, so it can go again later. */
   readBotAvatar?(botId: string, signal?: AbortSignal): Promise<string | null | undefined>
+  /** The host's AI usage (Claude, ChatGPT, Gemini): the state as it stands at once, then each
+   *  change. While anything listens the host keeps reading it, so a screen listens only in front
+   *  and connected. Absent where the host can't tell it. Returns the unsubscribe. */
+  subscribeUsage?(listener: (state: PodUsageState) => void): () => void
+  /** Asks the host to read every provider's usage again now; one at a time, then a short pause. */
+  refreshUsage?(): Promise<PodUsageRefreshOutcome>
 }

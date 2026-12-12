@@ -1,8 +1,9 @@
 import type { PodFocusTarget } from './PodOverlay'
 // The chat's … menu: things that all work from here. The bot's profile, a search inside this chat,
 // the bot's other chats, closing or deleting this one (not Home), a new chat, pinning the bot and
-// putting it in a group, and reading the lists again.
-import { SearchIcon } from './PodIcons'
+// putting it in a group, the host's AI usage (so a phone in a chat needn't go back to the list for
+// it), and reading the lists again.
+import { GaugeIcon, SearchIcon } from './PodIcons'
 import { ComposeIcon, PinIcon, ProfileIcon, RefreshIcon, SwitchIcon } from './PodMenuIcons'
 import { GroupsIcon } from './PodOrganizeIcons'
 import { PodPopover, type PodPopoverItem } from './PodPopover'
@@ -24,6 +25,8 @@ export function PodChatMenu(props: {
   /** The open chat's tidy-up sheet; absent on Home, which is never closed or deleted. */
   onThreadActions?: () => void
   onNewThread: () => void
+  /** 使用量とリミット; absent where the host tells no usage. */
+  onOpenUsage?: () => void
   onRefresh: () => void
 }) {
   const items: PodPopoverItem[] = [
@@ -74,6 +77,16 @@ export function PodChatMenu(props: {
       icon: (color) => <GroupsIcon color={color} />,
       onPress: props.onOpenGroup
     },
+    ...(props.onOpenUsage
+      ? [
+          {
+            key: 'usage',
+            label: '使用量とリミット',
+            icon: (color: string) => <GaugeIcon color={color} size={20} />,
+            onPress: props.onOpenUsage
+          }
+        ]
+      : []),
     {
       key: 'refresh',
       label: '一覧を更新',

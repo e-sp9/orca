@@ -210,3 +210,14 @@ export function MailLinkIcon({ color, tile, size = 15 }: IconProps & { tile: str
     </Svg>
   )
 }
+
+/** Usage and limits: a gauge's arc with its needle. */
+export function GaugeIcon({ color, size = 19 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M4 16a8 8 0 0 1 16 0" {...stroke(color)} />
+      <Path d="M12 16l3.6-4.6" {...stroke(color)} />
+      <Circle cx={12} cy={16} r={1.5} fill={color} />
+    </Svg>
+  )
+}

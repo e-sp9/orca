@@ -1,7 +1,8 @@
 // PodChat once a desktop is paired (or the demo host stands in): the talk list, the open chat, the
-// bot's profile over it, the sheets and the toast, all on the facade's reads. Narrow screens show
-// one pane at a time; from POD_TWO_PANE_MIN_WIDTH (an unfolded Fold) the list and the chat sit side
-// by side, and the chat's lead pill hides the list to give the chat the whole width.
+// bot's profile over it, the sheets (the host's AI usage among them) and the toast, all on the
+// facade's reads. Narrow screens show one pane at a time; from POD_TWO_PANE_MIN_WIDTH (an unfolded
+// Fold) the list and the chat sit side by side, and the chat's lead pill hides the list to give
+// the chat the whole width.
 import { useCallback, useMemo, useState } from 'react'
 import { Keyboard, useWindowDimensions } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
@@ -72,10 +73,10 @@ export function PodChatShell(
   // The bot whose profile is open over its chat; another bot's chat never shows it.
   const [profileBotId, setProfileBotId] = useState<string | null>(null)
   const [chatSearchScope, setChatSearchScope] = useState<string | null>(null)
-  const overlays = usePodChatOverlays(facade, setProfileBotId)
-  const { menu, setMenu, closeMenu, sheet, setSheet, openHost, openProfile, prepareSheet } =
-    overlays
   const now = usePodNow()
+  const overlays = usePodChatOverlays(facade, setProfileBotId, { host, now, showToast })
+  const { menu, setMenu, closeMenu, sheet, setSheet, openHost, openProfile, prepareSheet, usage } =
+    overlays
 
   const bot = podSelectedBot(bots, requestedBotId, wide ? fallbackBot : null)
   const selectedBotId = bot?.id ?? null
@@ -227,7 +228,7 @@ export function PodChatShell(
 
   const list = (
     <PodTalkList
-      {...{ wide, covered: sheet !== null || menu !== null }}
+      {...{ wide, covered: sheet !== null || menu !== null, usage: usage.list }}
       bottomInset={props.insets.bottom}
       bots={countedBots}
       {...podOrganizeListProps(organize, openSheet)}
@@ -334,6 +335,7 @@ export function PodChatShell(
         refresh()
         showToast('一覧を更新しています')
       }}
+      onOpenUsage={usage.openFromMenu}
       handlers={{
         answers: actions.answers,
         onAnswer: (prompt, pick) => void actions.answer(prompt, pick),
@@ -391,7 +393,7 @@ export function PodChatShell(
   const sheets = (
     <PodChatShellSheets
       {...{ sheet, organize, tidy, facade, host, bot, now, creatingThread, filter, query }}
-      {...{ searchOpen, mode: props.mode, followingSystem: props.followingSystem }}
+      {...{ searchOpen, mode: props.mode, followingSystem: props.followingSystem, usage }}
       history={threadState.history}
       threadCounts={reads}
       visibleChatId={wide || !showMobileList ? chatId : null}

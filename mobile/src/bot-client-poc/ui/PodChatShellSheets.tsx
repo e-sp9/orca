@@ -7,7 +7,7 @@ import type { PodBot, PodHostLink, PodThread } from '../core/pod-chat-model'
 import type { PodThemeChoice } from '../core/pod-bot-profile'
 import type { PodListFilter } from '../core/pod-bot-list'
 import type { PodThreadShelf } from '../core/pod-thread-shelves'
-import { PodChatSheets, type PodChatSheet } from './PodChatSheets'
+import { PodChatSheets, type PodChatSheet, type PodUsageSheetData } from './PodChatSheets'
 import { PodNewChatPickSheet } from './PodNewChatPickSheet'
 import { PodNewSheet, type PodNewBots } from './PodNewSheet'
 import { PodOrganizeSheets } from './PodOrganizeSheets'
@@ -51,6 +51,8 @@ export function PodChatShellSheets(props: {
   onTheme: (choice: PodThemeChoice) => void
   onRefresh: () => void
   onRepair: () => void
+  /** The host's AI usage, for its sheet. */
+  usage: { sheet: PodUsageSheetData | null }
 }) {
   const { sheet, tidy, history, visibleChatId, threadCounts } = props
   const insets = { topInset: props.insets.top, bottomInset: props.insets.bottom }
@@ -133,6 +135,7 @@ export function PodChatShellSheets(props: {
           onTheme={props.onTheme}
           onRefresh={props.onRefresh}
           onRepair={props.onRepair}
+          usage={props.usage.sheet}
         />
       )}
       <PodChatTidySheet

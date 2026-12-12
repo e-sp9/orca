@@ -102,6 +102,8 @@ export type PodChatPaneProps = {
   onNewThread: () => void
   /** Reads the bot list, the chats and the waiting items again. */
   onRefresh: () => void
+  /** Opens 使用量とリミット; absent where the host tells no usage. */
+  onOpenUsage?: (origin: PodFocusTarget) => void
   handlers: PodMessageHandlers
 }
 
@@ -429,6 +431,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           onOpenGroup={() => props.onOpenGroup(props.menu?.origin ?? null)}
           onNewThread={props.onNewThread}
           creatingThread={props.creatingThread}
+          onOpenUsage={
+            props.onOpenUsage ? () => props.onOpenUsage?.(props.menu?.origin ?? null) : undefined
+          }
           onRefresh={props.onRefresh}
         />
       ) : null}

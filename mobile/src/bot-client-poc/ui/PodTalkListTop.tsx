@@ -1,7 +1,8 @@
-// The top of the talk list. Normally two floating circles: the host this phone talks to (its dot
-// says whether it is connected; a tap opens the host, theme and refresh sheet) and ＋, which opens
-// the 新規作成 sheet (a new chat with a bot picked there, or a section). On the search screen the
-// filter chips take their place, in one row that scrolls sideways.
+// The top of the talk list. Normally floating circles: the host this phone talks to (its dot says
+// whether it is connected; a tap opens the host, theme and refresh sheet), beside it the host's AI
+// usage (a dot when a window runs low or hits its limit; a tap opens 使用量とリミット), and alone on
+// the right ＋, which opens the 新規作成 sheet (a new chat with a bot picked there, or a section).
+// On the search screen the filter chips take their place, in one row that scrolls sideways.
 import { useMemo } from 'react'
 import {
   type GestureResponderEvent,
@@ -14,7 +15,7 @@ import {
 import type { PodHostLink } from '../core/pod-chat-model'
 import type { PodListFilter } from '../core/pod-bot-list'
 import { PodDemoTag } from './PodDemoTag'
-import { DesktopIcon, PlusIcon } from './PodIcons'
+import { DesktopIcon, GaugeIcon, PlusIcon } from './PodIcons'
 import {
   POD_MIN_TAP_TARGET,
   POD_TOUCH,
@@ -23,12 +24,21 @@ import {
   type PodTheme
 } from './pod-theme'
 
+export type PodTalkListUsage = {
+  dot: 'none' | 'warning' | 'limit'
+  label: string
+  open: boolean
+  onOpen: (event: GestureResponderEvent) => void
+}
+
 export function PodTalkListTop(props: {
   /** Beside an open chat: the host's name sits by its button (the chat carries the DEMO tag). */
   wide: boolean
   canvas: string
   host: PodHostLink
   onOpenHost: (event: GestureResponderEvent) => void
+  /** The usage button, where the host tells its usage. */
+  usage?: PodTalkListUsage | null
   /** The 新規作成 sheet (or one it led to) is open. */
   newOpen: boolean
   onOpenNew: (event: GestureResponderEvent) => void
@@ -55,6 +65,9 @@ export function PodTalkListTop(props: {
           <View style={[styles.hostDot, { backgroundColor: hostDot, borderColor: props.canvas }]} />
         </View>
       </Pressable>
+      {props.usage ? (
+        <UsageButton usage={props.usage} canvas={props.canvas} styles={styles} />
+      ) : null}
       {props.wide ? (
         <Text numberOfLines={1} style={styles.hostName}>
           {props.host.name}
@@ -76,6 +89,39 @@ export function PodTalkListTop(props: {
         </View>
       </Pressable>
     </View>
+  )
+}
+
+function UsageButton({
+  usage,
+  canvas,
+  styles
+}: {
+  usage: PodTalkListUsage
+  canvas: string
+  styles: ReturnType<typeof createStyles>
+}) {
+  const theme = usePodTheme()
+  const dot = usage.dot === 'limit' ? theme.danger : usage.dot === 'warning' ? theme.accent : null
+  return (
+    <Pressable
+      testID="pod-usage-open"
+      accessibilityRole="button"
+      accessibilityLabel={usage.label}
+      accessibilityState={{ expanded: usage.open }}
+      onPress={usage.onOpen}
+      style={styles.target}
+    >
+      <View style={[styles.circle, podFloatShadow(theme)]}>
+        <GaugeIcon color={theme.ink} size={20} />
+        {dot ? (
+          <View
+            testID={`pod-usage-dot-${usage.dot}`}
+            style={[styles.usageDot, { backgroundColor: dot, borderColor: canvas }]}
+          />
+        ) : null}
+      </View>
+    </Pressable>
   )
 }
 
@@ -155,6 +201,15 @@ function createStyles(theme: PodTheme) {
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0
+    },
+    usageDot: {
+      position: 'absolute',
+      right: 1,
+      top: 1,
+      width: 12,
+      height: 12,
+      borderRadius: 6,
+      borderWidth: 2
     },
     hostDot: {
       position: 'absolute',

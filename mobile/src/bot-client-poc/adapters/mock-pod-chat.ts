@@ -14,6 +14,7 @@ import { podShownPreview } from '../core/pod-transcript-noise'
 import { demoReadBotAvatar } from './mock-pod-chat-demo-avatars'
 import { DEMO_HOST_IMAGES } from './mock-pod-chat-demo-images'
 import { demoNewThread } from './mock-pod-chat-demo-threads'
+import { demoUsageFacade, type PodDemoUsageScenario } from './mock-pod-chat-demo-usage'
 import { mockListedBots } from './mock-pod-chat-lists'
 import { mockPodChatTidy } from './mock-pod-chat-tidy'
 import {
@@ -29,6 +30,8 @@ export type MockPodChatOptions = {
   /** Delay between streamed reply chunks; 0 streams synchronously (tests). */
   streamDelayMs?: number
   schedule?: (run: () => void, ms: number) => void
+  /** The AI usage the demo host reports (`normal` without it). */
+  usage?: PodDemoUsageScenario
 }
 
 function mockPreview(text: string | null): string | null {
@@ -306,6 +309,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       return { kind: 'ready', html: DEMO_VISUAL(file.replace(/\.html$/, '')) }
     },
     // A desktop picture takes a moment over the link, as a host image does.
-    readBotAvatar: demoReadBotAvatar(schedule, delay * 4)
+    readBotAvatar: demoReadBotAvatar(schedule, delay * 4),
+    ...demoUsageFacade(options.usage ?? 'normal', now, schedule)
   }
 }

@@ -34,7 +34,7 @@ import { PodPinShelf, PodTalkDragOverlay, podDropNote } from './PodTalkDragOverl
 import { PodTalkListDock } from './PodTalkListDock'
 import { PodTalkListSections } from './PodTalkListSections'
 import { PodTalkListStage } from './PodTalkListStage'
-import { PodTalkListFilters, PodTalkListTop } from './PodTalkListTop'
+import { PodTalkListFilters, PodTalkListTop, type PodTalkListUsage } from './PodTalkListTop'
 import { podBotPress } from './pod-bot-press'
 import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
 import type { PodDragSensorConfig } from './use-pod-drag-sensor'
@@ -85,6 +85,8 @@ export type PodTalkListProps = {
   onOpenNew: (event: GestureResponderEvent) => void
   newOpen: boolean
   onOpenHost: (event: GestureResponderEvent) => void
+  /** The host's AI usage button beside the host's; null where the host tells none. */
+  usage?: PodTalkListUsage | null
   onRefresh: () => void
   onRetry: () => void
 }
@@ -222,6 +224,7 @@ export function PodTalkList(props: PodTalkListProps) {
           canvas={canvas}
           host={props.host}
           onOpenHost={props.onOpenHost}
+          usage={props.usage}
           onOpenNew={props.onOpenNew}
           newOpen={props.newOpen}
         />

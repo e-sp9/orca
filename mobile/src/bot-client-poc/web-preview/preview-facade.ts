@@ -1,7 +1,8 @@
 // The demo host as the web preview asks for it in its query (see main.tsx): refused or unknown
-// sends and answers, a failing bot list, many past chats, a host that is away or has no bots, and a
-// slow new chat.
+// sends and answers, a failing bot list, many past chats, a host that is away or has no bots, a
+// slow new chat, and the AI usage it reports (`usage=`).
 import { createMockPodChat } from '../adapters/mock-pod-chat'
+import { podDemoUsageScenario } from '../adapters/mock-pod-chat-demo-usage'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import { POD_SWITCH_INTERRUPTED, PodReadError } from '../core/pod-read-recovery'
 
@@ -32,7 +33,7 @@ export function previewFacade(params: URLSearchParams): PodChatFacade {
 
 /** The demo host, with sends refused after a short wait when the preview asks for it. */
 function demoFacade(params: URLSearchParams): PodChatFacade {
-  const mock = createMockPodChat()
+  const mock = createMockPodChat({ usage: podDemoUsageScenario(params.get('usage')) })
   const many: Partial<PodChatFacade> =
     params.get('threads') === 'many'
       ? {

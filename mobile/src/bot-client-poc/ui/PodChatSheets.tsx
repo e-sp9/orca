@@ -1,6 +1,6 @@
 // PodChat's sheets: switch or start a chat, the host this phone talks to (with the theme and a
-// list refresh, which the list's own corner button opens), and the near full-screen viewers for an
-// inline HTML document and a host image. Every row carries a small icon; the chat's own menu is the
+// list refresh, which the list's own corner button opens), the host's AI usage, and the near
+// full-screen viewers for an inline HTML document and a host image. Every row carries a small icon; the chat's own menu is the
 // popover under its … button (PodChatMenu), not a sheet.
 import { StyleSheet, Text } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
@@ -25,16 +25,19 @@ import { DesktopIcon, ImageIcon, QrIcon } from './PodIcons'
 import { PulseIcon, RefreshIcon, RouteIcon, ThemeIcon } from './PodMenuIcons'
 import { PodThemeSegments, usePodStackedControl } from './PodSettingsGroup'
 import { PodSheet, PodSheetRow } from './PodSheet'
+import { PodUsageSheet } from './PodUsageSheet'
 import { PodVisualFrame } from './PodVisualFrame'
 import type { PodNewSheetKind } from './pod-new-sheet'
 import type { PodOrganizeSheet } from './pod-organize-sheet'
 import { usePodTheme, type PodThemeMode } from './pod-theme'
 
 import type { PodThreadChanges } from './use-pod-thread-list'
+import type { PodUsageState } from '../core/pod-usage-model'
 
 export type PodChatSheet =
   | { kind: 'threads'; botId: string }
   | { kind: 'host' }
+  | { kind: 'usage' }
   | { kind: 'attach' }
   | {
       kind: 'visual'
@@ -46,6 +49,14 @@ export type PodChatSheet =
   | { kind: 'image'; uri: string; name: string }
   | PodNewSheetKind
   | PodOrganizeSheet
+
+/** What the usage sheet shows and does, from the shell's usePodUsage. */
+export type PodUsageSheetData = {
+  state: PodUsageState
+  connected: boolean
+  onRefresh: () => void
+  onClose: () => void
+}
 
 export function PodChatSheets(props: {
   sheet: PodChatSheet
@@ -75,6 +86,7 @@ export function PodChatSheets(props: {
   onTheme: (choice: PodThemeChoice) => void
   onRefresh: () => void
   onRepair: () => void
+  usage?: PodUsageSheetData | null
 }) {
   const theme = usePodTheme()
   const stacked = usePodStackedControl()
@@ -137,6 +149,19 @@ export function PodChatSheets(props: {
             testID="pod-host-repair"
           />
         </PodSheet>
+      ) : null}
+
+      {sheet.kind === 'usage' && props.usage ? (
+        <PodUsageSheet
+          state={props.usage.state}
+          connected={props.usage.connected}
+          now={props.now}
+          bottomInset={bottomInset}
+          topInset={props.topInset}
+          origin={props.origin}
+          onClose={props.usage.onClose}
+          onRefresh={props.usage.onRefresh}
+        />
       ) : null}
 
       {sheet.kind === 'attach' ? (
