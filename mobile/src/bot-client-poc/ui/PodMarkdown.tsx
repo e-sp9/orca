@@ -5,6 +5,7 @@
 // words as quiet chips and open nothing.
 import { useMemo, type ReactNode } from 'react'
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -53,7 +54,7 @@ function gapBefore(previous: PodMdBlock | undefined, block: PodMdBlock, m: PodMa
 function textStyle(draw: Draw, block: PodMdBlock): StyleProp<TextStyle> {
   const { styles } = draw
   if (block.type === 'heading') {
-    return [styles.h1, styles.h2, styles.h3, styles.h4][block.level - 1]
+    return [styles.h1, styles.h2, styles.h3, styles.h4][Math.min(block.level, 4) - 1]
   }
   return draw.muted ? [styles.text, styles.quoteText] : styles.text
 }
@@ -91,11 +92,16 @@ function drawBlocks(blocks: readonly PodMdBlock[], draw: Draw, depth: number): R
             </Pressable>
           )
         }
+        const webHeading =
+          Platform.OS === 'web' && block.type === 'heading'
+            ? { 'aria-level': block.level }
+            : undefined
         return (
           <Text
             key={index}
             selectable={draw.selectable}
             accessibilityRole={block.type === 'heading' ? 'header' : undefined}
+            {...webHeading}
             style={[textStyle(draw, block), top]}
           >
             {drawSpans(block.spans, draw)}
@@ -141,7 +147,12 @@ function ListMarker({
   const { fontScale } = useWindowDimensions()
   if (item.checked !== null) {
     return (
-      <View style={styles.taskCol}>
+      <View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={item.checked ? '完了' : '未完了'}
+        style={styles.taskCol}
+      >
         <View style={[styles.taskBox, item.checked && styles.taskBoxDone]}>
           {item.checked ? <CheckIcon color={theme.surfaceSoft} size={12} width={3} /> : null}
         </View>
@@ -185,7 +196,11 @@ function MdList({
   return (
     <View style={listTop} accessibilityRole="list">
       {list.items.map((item, index) => (
-        <View key={index} style={[draw.styles.itemRow, index > 0 && { marginTop: gap }]}>
+        <View
+          key={index}
+          role="listitem"
+          style={[draw.styles.itemRow, index > 0 && { marginTop: gap }]}
+        >
           <ListMarker list={list} item={item} index={index} draw={draw} depth={depth} />
           <View style={draw.styles.itemBody}>
             {drawBlocks(item.blocks, item.checked ? { ...draw, muted: true } : draw, depth + 1)}
