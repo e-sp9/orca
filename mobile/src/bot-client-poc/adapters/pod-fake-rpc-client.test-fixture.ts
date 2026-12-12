@@ -32,6 +32,7 @@ export function fakeRpcClient(replies: FakeRpcReplies) {
     getState: () => 'connected' as const,
     getActivePath: () => 'relay' as const,
     getGeneration: () => generation,
+    getLastConnectedAt: () => 1,
     onStateChange: () => () => {}
   }
   return {

@@ -1,9 +1,11 @@
+import { mediaJa } from '../locales/pod-media-ja'
 // An image the host keeps (a bot's screenshot, an item's attachment): read through the facade, with
 // a quiet named box while it loads or draws, the same box saying so when it can't be read or the
 // phone can't draw it, and a tap to see it large.
 import { useEffect, useState } from 'react'
 import {
   Image,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -11,6 +13,7 @@ import {
   type GestureResponderEvent,
   type ViewStyle
 } from 'react-native'
+import { PodImageViewer } from './PodImageViewer'
 import { ImageIcon } from './PodIcons'
 import { usePodTheme } from './pod-theme'
 
@@ -23,6 +26,7 @@ function basename(path: string | null): string {
 
 export function PodHostImage({
   path,
+  name = basename(path),
   previewUri,
   loadImage,
   onOpen,
@@ -30,6 +34,7 @@ export function PodHostImage({
   height = 150,
   testID
 }: {
+  name?: string
   path: string | null
   /** Already on the phone (a screenshot just sent): no host read. */
   previewUri: string | null
@@ -40,6 +45,7 @@ export function PodHostImage({
   testID?: string
 }) {
   const theme = usePodTheme()
+  const [attempt, retry] = useState(0)
   const [state, setState] = useState<
     { kind: 'loading' } | { kind: 'ready'; uri: string } | { kind: 'failed' }
   >(() =>
@@ -51,7 +57,7 @@ export function PodHostImage({
   )
 
   useEffect(() => {
-    if (previewUri) {
+    if (previewUri && (!attempt || !path)) {
       setState({ kind: 'ready', uri: previewUri })
       return
     }
@@ -72,13 +78,13 @@ export function PodHostImage({
     return () => {
       reading.abort()
     }
-  }, [path, previewUri, loadImage])
+  }, [path, previewUri, loadImage, attempt])
 
-  const name = basename(path)
   const uri = state.kind === 'ready' ? state.uri : null
   return (
     <PodImageFrame
-      key={uri}
+      key={`${attempt}:${uri ? 'image' : 'empty'}`}
+      onRetry={() => retry((n) => n + 1)}
       uri={uri}
       name={name}
       loading={state.kind === 'loading'}
@@ -86,6 +92,7 @@ export function PodHostImage({
       testID={testID}
       frameStyle={{
         width,
+        maxWidth: '100%',
         height,
         borderRadius: 18,
         borderWidth: 1,
@@ -100,6 +107,7 @@ export function PodImageFrame({
   uri,
   name,
   loading = false,
+  onRetry,
   contain = false,
   onOpen,
   testID,
@@ -108,6 +116,7 @@ export function PodImageFrame({
   uri: string | null
   name: string
   loading?: boolean
+  onRetry?: () => void
   contain?: boolean
   onOpen?: (event: GestureResponderEvent) => void
   testID?: string
@@ -115,29 +124,53 @@ export function PodImageFrame({
 }) {
   const [decoded, setDecoded] = useState<'loading' | 'ready' | 'failed'>('loading')
   const kind = uri ? decoded : loading ? 'loading' : 'failed'
+  const canRetry = kind === 'failed' && Boolean(onRetry)
   const canOpen = kind === 'ready' && onOpen !== undefined
   return (
     <Pressable
       testID={testID ? `${testID}-${kind}` : undefined}
       accessible
-      accessibilityRole={canOpen ? 'imagebutton' : 'image'}
+      accessibilityRole={canRetry ? 'button' : canOpen ? 'imagebutton' : 'image'}
       accessibilityLabel={
-        canOpen
-          ? `${name} を拡大`
-          : kind === 'ready'
-            ? name
-            : `${name}（${kind === 'loading' ? '読み込み中' : '表示できません'}）`
+        canRetry
+          ? mediaJa.retryImage(name)
+          : canOpen
+            ? mediaJa.enlargeImage(name)
+            : kind === 'ready'
+              ? name
+              : `${name}（${kind === 'loading' ? '読み込み中' : '表示できません'}）`
       }
-      disabled={!canOpen}
-      onPress={onOpen}
+      disabled={!canOpen && !canRetry}
+      onPress={canRetry ? onRetry : onOpen}
       style={[styles.clip, contain ? styles.viewer : frameStyle]}
     >
       {kind !== 'ready' ? (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.placeholder]}>
-          <Label name={name} note={kind === 'loading' ? '読み込み中…' : '画像を表示できません'} />
+          <Label
+            name={name}
+            note={
+              kind === 'loading'
+                ? '読み込み中…'
+                : canRetry
+                  ? '表示できません。タップで再読み込み'
+                  : '画像を表示できません'
+            }
+          />
         </View>
       ) : null}
-      {uri && kind !== 'failed' ? (
+      {uri &&
+      kind !== 'failed' &&
+      Platform.OS !== 'web' &&
+      /^data:image\/(svg\+xml|gif|webp|avif);/i.test(uri) ? (
+        <View pointerEvents="none" style={styles.image}>
+          <PodImageViewer
+            uri={uri}
+            name={name}
+            onLoad={() => setDecoded('ready')}
+            onError={() => setDecoded('failed')}
+          />
+        </View>
+      ) : uri && kind !== 'failed' ? (
         <Image
           source={{ uri }}
           style={styles.image}

@@ -37,11 +37,12 @@ export function usePodChatOverlays(
   const openVisual = (
     chatId: string | null,
     visual: PodVisualMessage,
-    event: GestureResponderEvent
+    event: GestureResponderEvent,
+    workspaceId: string | null
   ) => {
     if (chatId) {
       prepareSheet(podPressOrigin(event))
-      readVisual(chatId, visual)
+      readVisual(chatId, visual, workspaceId)
     }
   }
   const openImage = (uri: string, name: string, event: GestureResponderEvent) => {

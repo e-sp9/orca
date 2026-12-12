@@ -6,7 +6,7 @@ import {
   BOTS_ITEM_COMMENT_SKIPPED_RUNTIME_CAPABILITY
 } from '../../../../src/shared/bot-runtime-capabilities'
 import { podTapPick } from '../core/pod-ask-answer'
-import type { PodItemAskMessage } from '../core/pod-chat-model'
+import type { PodMessage, PodItemAskMessage } from '../core/pod-chat-model'
 import { fakeRpcClient } from './pod-fake-rpc-client.test-fixture'
 import { createRpcPodChat } from './rpc-pod-chat'
 import { readPodNeedsYouByChat } from './rpc-pod-chat-items'
@@ -117,6 +117,60 @@ describe('Bot item asks over the official item operations', () => {
         ['idle', 2]
       ])
     )
+  })
+
+  it('keeps proposal comments and --file attachments even when the item has no open question', async () => {
+    const working = item('working', { question: null })
+    const text =
+      '@"' + '/host/agent-session-attachments/00000000-0000-4000-8000-000000000001/page.html"'
+    const { pod: facade } = pod(
+      {
+        'bots.items.owner.list': () => ({ ...listed, items: [working] }),
+        'bots.items.owner.show': () => ({
+          item: working,
+          events: [{ ...questionEvent, data: { text, images: questionEvent.data.images } }]
+        })
+      },
+      []
+    )
+    const rows: PodMessage[] = []
+    expect(
+      await facade.listItemAsks('b1', 'home-1', undefined, (media) => rows.push(...media))
+    ).toEqual([])
+    expect(rows).toMatchObject([
+      { kind: 'text', text },
+      { kind: 'image', path: '/store/agent-session-attachments/u/diff.png' }
+    ])
+  })
+
+  it('recovers the waiting prompt pushed off the page by later proposal comments', async () => {
+    const waiting = item('needs_you')
+    const { pod: facade } = pod(
+      {
+        'bots.items.owner.list': () => ({ ...listed, items: [waiting] }),
+        'bots.items.owner.show': (p) =>
+          p && typeof p === 'object' && 'before' in p && p.before === 'e42'
+            ? { item: waiting, events: [questionEvent] }
+            : {
+                item: waiting,
+                events: [
+                  {
+                    ...questionEvent,
+                    id: 'e42',
+                    at: 2000,
+                    data: { text: '[比較](/tmp/compare.html)' }
+                  }
+                ],
+                earlierCursor: 'e42'
+              }
+      },
+      []
+    )
+    expect(await firstAsk(facade)).toMatchObject({
+      askId: 'e41',
+      at: 1000,
+      questions: [{ question: 'When do we migrate?' }]
+    })
   })
 
   it('skips item details when the list answers after cancellation', async () => {
@@ -419,7 +473,10 @@ describe('item and image reads across a connection switch', () => {
       retryDelaysMs: NO_WAIT
     })
     await expect(refusing.readImage('/Users/me/missing.png', 'ws-1')).resolves.toBeNull()
-    expect(refused.calls).toHaveLength(1)
+    expect(refused.calls.map((call) => call.method)).toEqual([
+      'files.readChatImage',
+      'files.resolveTerminalPath'
+    ])
   })
 
   it('does not read an image again for a bubble that left the screen', async () => {

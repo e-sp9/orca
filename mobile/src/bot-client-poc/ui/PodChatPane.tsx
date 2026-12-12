@@ -1,7 +1,5 @@
 // One conversation: the floating header (PodChatHeader) over the messages, and the composer at the
-// bottom. Messages dim away under both instead of colliding with them, and the composer rides up
-// with the soft keyboard. Cards waiting in this chat stay where they were asked; a chip in the
-// composer's dock leads back to any that scrolled out of sight, and a small round button brings a
+// bottom. A chip leads back to earlier questions in the pending group, and a button brings a
 // chat scrolled well up back to its newest row. The header's … opens the chat's menu right under
 // it; "チャット内を検索" puts a search row under the header that scrolls to each hit.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -154,7 +152,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const waiting = useMemo(() => podWaitingIds(messages), [messages])
   const replying = props.transcript?.replying === true
   const working =
-    replying && !messages.some((message) => message.kind === 'text' && message.streaming)
+    replying &&
+    waiting.length === 0 &&
+    !messages.some((message) => message.kind === 'text' && message.streaming)
   const { width, fontScale } = useWindowDimensions()
   const paneWidth = width - (props.sidebar?.open ? POD_LIST_PANE_WIDTH : 0)
   const compact = paneWidth < 365 * Math.max(1, fontScale)
@@ -203,7 +203,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   // composer, and the room under it. Android (edge to edge) reports the keyboard without the
   // navigation bar strip under it; iOS counts the home indicator in. The chip's row is worked out
   // here rather than measured, so the chat's padding and fade move in the same pass as the chip.
-  const chipShown = above.length > 0
+  const chipShown = above.length > 0 && keyboard === 0
   // The search row's keyboard is not the composer's: the dock stays put under it.
   const keyboardLift =
     keyboard > 0 && !searchFocused

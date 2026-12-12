@@ -1,7 +1,4 @@
-// The chat's "要確認" chip (in the composer's dock): cards still waiting on the owner that have
-// scrolled up out of sight (they stay where they were asked, so a long talk after them pushes them
-// up). The chip counts them and a tap scrolls to the nearest one; each card keeps its place in the
-// conversation.
+// Earlier waiting cards may sit above the visible part of a long group.
 import type { PodMessage } from './pod-chat-model'
 
 /** A row's place in the chat's scroll content. */

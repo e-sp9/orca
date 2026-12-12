@@ -105,6 +105,11 @@ export function PodChatShellSheets(props: {
         />
       ) : (
         <PodChatSheets
+          onRetryVisual={() => {
+            if (sheet.kind === 'visual') {
+              props.onSheet({ ...sheet, request: sheet.request + 1, read: null })
+            }
+          }}
           {...{ sheet, ...insets }}
           facade={props.facade}
           host={props.host}

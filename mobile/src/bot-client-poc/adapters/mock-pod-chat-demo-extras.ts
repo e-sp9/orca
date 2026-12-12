@@ -1,3 +1,5 @@
+import type { PodChatFacade } from '../core/pod-chat-facade'
+import { demoProposalAsk, demoComparison } from './mock-pod-chat-demo-proposals'
 // The demo host's documents and Bot item asks (its pictures: mock-pod-chat-demo-images). Generic on
 // purpose.
 import type { PodItemAskMessage } from '../core/pod-chat-model'
@@ -12,6 +14,7 @@ import { addDemoWorkers } from './mock-pod-chat-demo-workers'
 /** Each demo bot's items waiting on the owner, by bot id. */
 export function demoItemAsks(now: number): Record<string, PodItemAskMessage[]> {
   return {
+    research: [demoProposalAsk(now)],
     release: [
       podItemAskMessage(
         {
@@ -50,12 +53,16 @@ export function demoItemAsks(now: number): Record<string, PodItemAskMessage[]> {
 
 /** Which demo chat each demo item sits in. */
 export const DEMO_ITEM_CHATS: Readonly<Record<string, string>> = {
+  'demo-item-18': 'research:home',
   'demo-item-12': 'release:home'
 }
 
-export const DEMO_VISUAL = (
-  title: string
-) => `<!doctype html><html lang="ja"><head><meta charset="utf-8">
+export const demoReadVisual: PodChatFacade['readVisual'] = async (_chatId, file, _signal, source) =>
+  source || file === 'plans.html'
+    ? demoComparison(source)
+    : { kind: 'ready', hasLocalImages: false, html: DEMO_VISUAL(file.replace(/\.html$/, '')) }
+
+const DEMO_VISUAL = (title: string) => `<!doctype html><html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <style>body{font-family:system-ui,sans-serif;margin:0;padding:20px;color:#111;background:#fff}
 h1{font-size:18px;margin:0 0 12px}.bars{display:flex;gap:14px;align-items:flex-end;height:140px;border-bottom:1px solid #ddd;padding:0 8px}

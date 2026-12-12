@@ -1,3 +1,5 @@
+import { mediaJa } from '../locales/pod-media-ja'
+import { PodMediaCards } from './PodMediaCards'
 import type { GestureResponderEvent } from 'react-native'
 // The cards a bot asks through, inside the chat: A/B/C choices (one tap answers a single question),
 // the same card for a Bot item waiting on the owner, and an approval with its allow / send-back
@@ -107,6 +109,7 @@ function ItemAskBody({
           <PodMarkdown text={message.context} tone="card" />
         </View>
       ) : null}
+      {message.visuals?.length ? <PodMediaCards items={[]} visuals={message.visuals} /> : null}
       {message.images.length > 0 ? (
         <View style={styles.itemImages}>
           {message.images.map((image) => (
@@ -192,6 +195,10 @@ export function PodAskCard({
             <ItemAskBody message={message} handlers={handlers} />
           </>
         ) : null}
+        <View style={styles.waitingHead} accessibilityLiveRegion="polite">
+          <View style={styles.approvalStateDot} />
+          <Text style={styles.waitingText}>{mediaJa.waitingForAnswer}</Text>
+        </View>
         <PodAskQuestions
           message={message}
           draft={{

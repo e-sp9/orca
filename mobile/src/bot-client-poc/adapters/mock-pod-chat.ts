@@ -19,7 +19,7 @@ import { mockListedBots } from './mock-pod-chat-lists'
 import { mockPodChatTidy } from './mock-pod-chat-tidy'
 import {
   DEMO_ITEM_CHATS,
-  DEMO_VISUAL,
+  demoReadVisual,
   demoHostBots,
   demoItemAsks,
   demoNeedsYouByChat
@@ -305,9 +305,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
         )
       })
     },
-    async readVisual(_chatId, file) {
-      return { kind: 'ready', html: DEMO_VISUAL(file.replace(/\.html$/, '')) }
-    },
+    readVisual: demoReadVisual,
     // A desktop picture takes a moment over the link, as a host image does.
     readBotAvatar: demoReadBotAvatar(schedule, delay * 4),
     ...demoUsageFacade(options.usage ?? 'normal', now, schedule)

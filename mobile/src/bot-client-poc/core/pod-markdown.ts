@@ -34,7 +34,14 @@ const parseLinkDestination = markdown.helpers.parseLinkDestination
 markdown.helpers.parseLinkDestination = (source, start, end) => {
   const parsed = parseLinkDestination(source, start, end)
   // Markdown escapes can remove a backslash before normalizeLink sees the destination.
-  if (parsed.ok && podHasUnsafeLinkChars(source.slice(start, parsed.pos))) {
+  if (
+    parsed.ok &&
+    source[start] === '<' &&
+    /^(?:file:\/\/\/|\/[^/]|[A-Za-z]:\/)/i.test(parsed.str) &&
+    !podHasUnsafeLinkChars(parsed.str.replaceAll(' ', ''))
+  ) {
+    parsed.str = parsed.str.replaceAll(' ', '%20')
+  } else if (parsed.ok && podHasUnsafeLinkChars(source.slice(start, parsed.pos))) {
     parsed.str = '#'
   }
   return parsed

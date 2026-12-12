@@ -7,6 +7,9 @@ import type { PodAskMessage, PodAskQuestion, PodItemAskMessage } from '../core/p
 import { podAnswerAttachmentName, podSettledTypedAnswer } from '../core/pod-prompt-summary'
 import { podChoiceKey } from '../core/pod-ask-answer'
 import { PencilIcon } from './PodIcons'
+import { podParseMarkdown } from '../core/pod-markdown'
+import { podBlockMedia, podMediaTarget } from '../core/pod-media'
+import { PodMediaCards } from './PodMediaCards'
 import { PodMarkdownLine } from './PodMarkdown'
 import { usePodCardStyles } from './pod-card-styles'
 import { usePodTheme } from './pod-theme'
@@ -96,6 +99,16 @@ export function PodAskQuestions({
   return (
     <>
       {message.questions.map((question, questionIndex) => {
+        const references = [
+          question.header,
+          question.question,
+          ...question.options.flatMap((option) => [option.label, option.description])
+        ]
+          .filter(Boolean)
+          .join('\n')
+        const media = /[/\\]/.test(references)
+          ? podParseMarkdown(references).flatMap(podBlockMedia)
+          : []
         const chosen = draft
           ? (draft.picks[question.id] ?? [])
           : (message.answered[question.id] ?? [])
@@ -109,6 +122,7 @@ export function PodAskQuestions({
               <PodMarkdownLine text={question.header} style={styles.cardHeader} />
             ) : null}
             <PodMarkdownLine text={question.question} style={styles.cardQuestion} />
+            {media.length ? <PodMediaCards items={media} /> : null}
             {question.options.map((option, index) => {
               const picked = chosen.includes(option.id)
               return (
@@ -164,13 +178,18 @@ export function PodAskQuestions({
               </View>
             ) : null}
             {!draft && message.kind === 'ask'
-              ? (message.answeredAttachments?.[question.id] ?? []).map((path) => (
-                  <View key={path} style={[styles.choice, styles.choicePicked]}>
-                    <Text selectable style={[styles.choiceBody, styles.choiceLabel]}>
-                      添付: {podAnswerAttachmentName(path)}
-                    </Text>
-                  </View>
-                ))
+              ? (message.answeredAttachments?.[question.id] ?? []).map((path) => {
+                  const target = podMediaTarget(path)
+                  return target ? (
+                    <PodMediaCards key={path} items={[target]} />
+                  ) : (
+                    <View key={path} style={[styles.choice, styles.choicePicked]}>
+                      <Text selectable style={[styles.choiceBody, styles.choiceLabel]}>
+                        添付: {podAnswerAttachmentName(path)}
+                      </Text>
+                    </View>
+                  )
+                })
               : null}
           </View>
         )

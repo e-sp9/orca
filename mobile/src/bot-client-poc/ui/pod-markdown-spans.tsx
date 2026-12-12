@@ -15,6 +15,7 @@ export type Draw = {
   selectable: boolean
   /** Web links open on tap; inside a pressable row they are words only. */
   interactive: boolean
+  media?: boolean
   /** Text colour for the blocks inside a quote. */
   muted: boolean
   /** Inline code's size, when the text around it is not the tone's own size. */

@@ -3,7 +3,7 @@
 // facade's reads. Narrow screens show one pane at a time; from POD_TWO_PANE_MIN_WIDTH (an unfolded
 // Fold) the list and the chat sit side by side, and the chat's lead pill hides the list to give
 // the chat the whole width.
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Keyboard, useWindowDimensions } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodThread } from '../core/pod-chat-model'
@@ -30,6 +30,7 @@ import { podNewFlowOpen } from './pod-new-sheet'
 import { POD_TWO_PANE_MIN_WIDTH, type PodThemeMode } from './pod-theme'
 import { usePodChatActions } from './use-pod-chat-actions'
 import { usePodBots } from './use-pod-bots'
+import { usePodImageLoader } from './use-pod-chat-sheet'
 import { usePodHost } from './use-pod-chat-data'
 import { usePodChatReads } from './use-pod-chat-reads'
 import { usePodChatThreads } from './use-pod-chat-threads'
@@ -164,10 +165,7 @@ export function PodChatShell(
     reads.reloadItems()
   })
   const workspaceId = bot?.workspaceId ?? null
-  const loadImage = useCallback(
-    (path: string, signal: AbortSignal) => facade.readImage(path, workspaceId, signal),
-    [facade, workspaceId]
-  )
+  const loadImage = usePodImageLoader(facade, workspaceId, chatId)
 
   const selectBot = (botId: string) => {
     closeMenu()
@@ -339,7 +337,7 @@ export function PodChatShell(
       handlers={{
         answers: actions.answers,
         onAnswer: (prompt, pick) => void actions.answer(prompt, pick),
-        onOpenVisual: (visual, event) => overlays.openVisual(chatId, visual, event),
+        onOpenVisual: (visual, event) => overlays.openVisual(chatId, visual, event, workspaceId),
         onOpenImage: overlays.openImage,
         loadImage
       }}

@@ -1,46 +1,67 @@
-// An inline HTML document from the bot, in a WebView. The page is wrapped in the official visual
-// shell, whose CSP blocks network access, so a page can only draw itself. Navigation is decided here
-// alone: `originWhitelist` lets every URL through to `onShouldStartLoadWithRequest` (an origin it
-// rejected would go to the OS through Linking.openURL), and that refuses all but the document itself.
-// No message bridge and no injected script: the page can't reach the app.
-import { useMemo } from 'react'
-import { WebView } from 'react-native-webview'
-import {
-  buildNativeChatVisualDocument,
-  newNativeChatVisualChannel
-} from '../../../../src/shared/native-chat/visuals/native-chat-visual-shell'
-import {
-  POD_VISUAL_DOCUMENT_URL,
-  podVisualDocumentForWebView,
-  podVisualFrameAllows
-} from '../core/pod-visual-navigation'
-import type { PodThemeMode } from './pod-theme'
+import { PodImageViewer } from './PodImageViewer'
+import { mediaJa } from '../locales/pod-media-ja'
+import { useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
+import type { PodVisualRead } from '../core/pod-chat-model'
+import { POD_MIN_TAP_TARGET, usePodTheme, type PodThemeMode } from './pod-theme'
+import { PodVisualDocument } from './PodVisualDocument'
 
-const EVERY_ORIGIN = ['*']
+export type PodDocumentProps = {
+  read: Extract<PodVisualRead, { kind: 'ready' }>
+  mode: PodThemeMode
+  onFailed: () => void
+}
 
-export function PodVisualFrame({ html, mode }: { html: string; mode: PodThemeMode }) {
-  const document = useMemo(
-    () =>
-      podVisualDocumentForWebView(
-        buildNativeChatVisualDocument({
-          html,
-          channel: newNativeChatVisualChannel(),
-          theme: { colorScheme: mode, tokens: {} }
-        })
-      ),
-    [html, mode]
+export function PodVisualFrame({
+  read,
+  mode,
+  onRetry
+}: {
+  read: PodVisualRead | null
+  mode: PodThemeMode
+  onRetry: () => void
+}) {
+  const [failed, setFailed] = useState(false)
+  if (read?.kind === 'ready' && !failed) {
+    return <PodVisualDocument read={read} mode={mode} onFailed={() => setFailed(true)} />
+  }
+  const note = !read
+    ? mediaJa.loading
+    : read.kind === 'unavailable'
+      ? mediaJa.readFailure[read.reason]
+      : mediaJa.documentFailed
+  return <MediaStatus note={note} onRetry={read ? onRetry : undefined} />
+}
+
+export function PodFullImage({ uri, name }: { uri: string; name: string }) {
+  const [failed, setFailed] = useState(false)
+  return failed ? (
+    <MediaStatus note={mediaJa.imageFailed} onRetry={() => setFailed(false)} />
+  ) : (
+    <PodImageViewer uri={uri} name={name} onError={() => setFailed(true)} />
   )
+}
+
+function MediaStatus({ note, onRetry }: { note: string; onRetry?: () => void }) {
+  const theme = usePodTheme()
   return (
-    <WebView
-      originWhitelist={EVERY_ORIGIN}
-      source={{ html: document, baseUrl: POD_VISUAL_DOCUMENT_URL }}
-      onShouldStartLoadWithRequest={(request) => podVisualFrameAllows(request.url)}
-      setSupportMultipleWindows={false}
-      javaScriptCanOpenWindowsAutomatically={false}
-      allowFileAccess={false}
-      allowFileAccessFromFileURLs={false}
-      allowUniversalAccessFromFileURLs={false}
-      style={{ flex: 1, backgroundColor: 'transparent' }}
-    />
+    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, padding: 16 }}>
+      <Text style={{ fontSize: 14, textAlign: 'center', color: theme.ink2 }}>{note}</Text>
+      {onRetry ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={onRetry}
+          style={{
+            minHeight: POD_MIN_TAP_TARGET,
+            justifyContent: 'center',
+            paddingHorizontal: 16,
+            borderRadius: 16,
+            backgroundColor: theme.surfaceSoft
+          }}
+        >
+          <Text style={{ color: theme.ink, fontSize: 14 }}>{mediaJa.retry}</Text>
+        </Pressable>
+      ) : null}
+    </View>
   )
 }

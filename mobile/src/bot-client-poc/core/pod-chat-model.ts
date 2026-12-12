@@ -192,7 +192,10 @@ export type PodImageMessage = {
   at: number | null
 }
 
+export type PodVisualSource = { kind: 'file'; path: string } | { kind: 'code'; html: string }
+
 export type PodVisualMessage = {
+  source?: PodVisualSource
   kind: 'visual'
   id: string
   /** Bare file name in the chat's folder, as `::orca-visual{file=…}` named it. */
@@ -264,6 +267,7 @@ export type PodItemAskMessage = {
   askId: string
   /** The ask's context above its questions. */
   context: string | null
+  visuals?: PodVisualMessage[]
   /** Every question line of the ask, in order; `openLines` are the ones still unanswered. */
   lines: {
     question: string
@@ -337,5 +341,5 @@ export type PodWriteOutcome =
   | { status: 'unknown' }
 
 export type PodVisualRead =
-  | { kind: 'ready'; html: string }
-  | { kind: 'unavailable'; reason: 'refused' | 'unreachable' }
+  | { kind: 'ready'; html: string; hasLocalImages?: boolean }
+  | { kind: 'unavailable'; reason: 'refused' | 'unreachable' | 'too-large' }

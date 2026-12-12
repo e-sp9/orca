@@ -1,3 +1,8 @@
+import {
+  nativeChatTextAttachmentParts,
+  isChatAttachmentStorePath
+} from '../../../../src/shared/native-chat/attachments/native-chat-text-attachment-references'
+import { podMediaTarget } from './pod-media'
 // A paragraph's inline tokens (markdown-it's) as PodChat's spans.
 import type MarkdownIt from 'markdown-it'
 import { podLinkTarget } from './pod-markdown-link'
@@ -21,7 +26,11 @@ export function podSpansOf(
     index += 1
     switch (token.type) {
       case 'text':
-        podPushText(spans, token.content)
+        if (close === 'link_close' || !/[/@]/.test(token.content)) {
+          podPushText(spans, token.content)
+        } else {
+          pushMediaText(spans, token.content)
+        }
         break
       case 'softbreak':
       case 'hardbreak':
@@ -30,10 +39,19 @@ export function podSpansOf(
       case 'code_inline':
         spans.push({ type: 'code', value: token.content })
         break
-      case 'image':
-        // The words a picture stands for; the picture itself stays on the desktop.
-        podPushText(spans, token.content)
+      case 'image': {
+        const media = podMediaTarget(token.attrGet('src') ?? '', token.content)
+        if (media) {
+          spans.push({
+            type: 'link',
+            target: { kind: 'file', media },
+            children: [{ type: 'text', value: media.label }]
+          })
+        } else {
+          podPushText(spans, token.content)
+        }
         break
+      }
       default:
         if (token.nesting === 1) {
           const inner = podSpansOf(tokens, index, token.type.replace(/_open$/, '_close'))
@@ -69,4 +87,27 @@ export function podSpansOf(
     }
   }
   return { spans, next: index }
+}
+
+function pushMediaText(spans: PodMdSpan[], value: string) {
+  for (const part of nativeChatTextAttachmentParts(value, true, isChatAttachmentStorePath)) {
+    const pieces = part.path
+      ? [part.path]
+      : part.text.split(
+          /(^|[\s(（「])((?:file:\/\/|\/(?!\/)|[A-Za-z]:[\\/])[^\s「」<>]+?\.(?:png|jpe?g|gif|webp|avif|bmp|svg|ico|html?)(?=$|[\s.,、。)）」]))/i
+        )
+    for (const piece of pieces) {
+      const media =
+        part.path || /^(?:file:|\/|[a-z]:[\\/])/i.test(piece) ? podMediaTarget(piece) : null
+      if (media) {
+        spans.push({
+          type: 'link',
+          target: { kind: 'file', media },
+          children: [{ type: 'text', value: media.label }]
+        })
+      } else {
+        podPushText(spans, part.path ? part.text : piece)
+      }
+    }
+  }
 }
