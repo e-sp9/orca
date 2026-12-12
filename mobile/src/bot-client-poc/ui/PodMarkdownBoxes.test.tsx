@@ -6,11 +6,12 @@ import { PodMarkdown } from './PodMarkdown'
 
 vi.mock('react-native', () => ({
   Linking: {},
-  Platform: { select: (options: { default: string }) => options.default },
+  Platform: { OS: 'web', select: (options: { default: string }) => options.default },
   Pressable: 'button',
   ScrollView: 'div',
   StyleSheet: { create: (styles: unknown) => styles },
   Text: 'span',
+  useWindowDimensions: () => ({ fontScale: 1 }),
   View: 'div'
 }))
 vi.mock('react-native-svg', () => ({
@@ -30,6 +31,41 @@ afterEach(() => {
   act(() => tree?.unmount())
   tree = undefined
   vi.useRealTimers()
+})
+
+it('exposes the Markdown heading levels on web', () => {
+  act(() => {
+    tree = create(
+      <PodMarkdown text={'# One\n## Two\n### Three\n#### Four\n##### Five\n###### Six'} />
+    )
+  })
+  const headings = tree!.root
+    .findAllByType('span')
+    .filter((node) => node.props.accessibilityRole === 'header')
+  expect(headings.map((node) => node.props['aria-level'])).toEqual([1, 2, 3, 4, 5, 6])
+})
+
+it('exposes list rows and task markers without adding checkbox controls', () => {
+  act(() => {
+    tree = create(<PodMarkdown text={'- Plain\n  1. Nested\n- [x] Finished\n- [ ] Open'} />)
+  })
+  const views = tree!.root.findAllByType('div')
+  const lists = views.filter((node) => node.props.accessibilityRole === 'list')
+  const items = views.filter((node) => node.props.role === 'listitem')
+  expect(lists.map((list) => items.filter((item) => item.parent === list).length)).toEqual([3, 1])
+  expect(
+    items.flatMap((item) =>
+      item
+        .findAllByType('div')
+        .filter((node) => node.props.accessibilityRole === 'image')
+        .map((node) => node.props.accessibilityLabel)
+    )
+  ).toEqual(['完了', '未完了'])
+  expect(
+    views.some(
+      (node) => node.props.role === 'checkbox' || node.props.accessibilityRole === 'checkbox'
+    )
+  ).toBe(false)
 })
 
 it('does not schedule copy feedback when a pending clipboard write finishes after unmount', async () => {
