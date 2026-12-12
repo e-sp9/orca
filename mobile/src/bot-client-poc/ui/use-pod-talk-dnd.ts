@@ -7,6 +7,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Animated, LayoutAnimation } from 'react-native'
 import type { PodPoint, PodRect } from '../core/pod-dnd'
 import type { PodPointerKind } from '../core/pod-dnd-sensor'
+import type { PodListSection } from '../core/pod-group-view'
 import { podTalkDrop, type PodTalkDragItem, type PodTalkDrop } from '../core/pod-talk-dnd'
 import type { PodView } from './PodOverlay'
 import { podScroller } from './pod-scroller'
@@ -32,6 +33,7 @@ import {
 import { podLandTalkDrag, podTalkReflows } from './pod-talk-drag-landing'
 import { podReadTalkLayout, type PodTalkLayoutRead } from './pod-talk-drag-layout'
 import { usePodDragSession, type PodDragPress } from './use-pod-drag-session'
+import { usePodTalkSectionOrder } from './use-pod-talk-section-order'
 
 type Press = PodDragPress & {
   source: Promise<[PodRect | null, PodRect | null]>
@@ -45,6 +47,7 @@ export { type PodTalkDragView } from './pod-talk-drag'
 export { POD_SHELF } from './pod-talk-drag-layout'
 export function usePodTalkDnd(input: {
   context: string
+  sections: readonly PodListSection[]
   enabled: boolean
   wide: boolean
   pinTotal: number
@@ -58,13 +61,13 @@ export function usePodTalkDnd(input: {
     latest.current = input
   })
   const [drag, setDrag] = useState<PodTalkDragView | null>(null)
-  const [locked, setLocked] = useState(false)
+  const { context, sections, locked, lock, unlock } = usePodTalkSectionOrder(input)
   const { active, clear, owns, bind } = usePodDragSession<Press>(
-    JSON.stringify([input.context, input.enabled, input.stageIds, input.pinTotal]),
+    JSON.stringify([context, input.enabled, input.stageIds, input.pinTotal]),
     useCallback(() => {
       setDrag(null)
-      setLocked(false)
-    }, [])
+      unlock()
+    }, [unlock])
   )
   // The talk list and the group pills' row, as the drag reads and scrolls them.
   const list = useMemo(() => podScroller('y'), [])
@@ -170,7 +173,7 @@ export function usePodTalkDnd(input: {
     kind: PodPointerKind
   ) => {
     const layoutRead = (press.layout ??= readLayout(press))
-    setLocked(true)
+    lock(latest.current)
     const [pane, source] = await press.source
     if (!owns(press)) {
       return
@@ -253,7 +256,7 @@ export function usePodTalkDnd(input: {
       },
       {
         lift: (press) => {
-          setLocked(true)
+          lock(latest.current)
           press.layout = readLayout(press)
         },
         start: (press, point, kind) => void begin(press, item, point, kind),
@@ -309,5 +312,5 @@ export function usePodTalkDnd(input: {
     }
   })
 
-  return { drag, locked, refs, list, strip, sensorFor, noteTile }
+  return { drag, locked, context, sections, refs, list, strip, sensorFor, noteTile }
 }

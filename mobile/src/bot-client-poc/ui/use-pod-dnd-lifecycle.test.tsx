@@ -3,21 +3,22 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { podDemoGroups } from '../adapters/mock-pod-chat-demo-organize'
+import { applyPodGroupOp } from '../core/pod-bot-groups'
 import { podGlyphFor } from '../core/pod-shapes'
 import type { PodTalkDrop } from '../core/pod-talk-dnd'
 import { podFrameLoop, podScrollFrame } from './pod-dnd-measure'
+import { PodGroupPills } from './PodGroupPills'
 import { PodTalkList, type PodTalkListProps } from './PodTalkList'
+import { PodTalkListSections } from './PodTalkListSections'
 import { PodTalkListStage } from './PodTalkListStage'
 import type { PodView } from './PodOverlay'
 import { podScroller } from './pod-scroller'
 import { usePodSortable } from './use-pod-sortable'
 import { usePodTalkDnd } from './use-pod-talk-dnd'
 
-vi.mock('react-native', async () => {
-  const web = await vi.importActual<typeof import('react-native')>('react-native-web')
-  return { ...web, Keyboard: { ...web.Keyboard, metrics: () => undefined } }
-})
+vi.mock('react-native', async () => vi.importActual('react-native-web'))
 vi.mock('react-native-svg', () => import('../web-preview/react-native-svg-preview-shim'))
+vi.mock('./use-pod-keyboard', () => ({ usePodKeyboardHeight: () => 0 }))
 
 const stageIds = ['a', 'b', 'c']
 const start = { x: 35, y: 106 }
@@ -60,6 +61,7 @@ function mountTalk(delay?: { source?: (() => void)[]; layout?: (() => void)[] })
   function List({ context, ids }: { context: string; ids: readonly string[] }) {
     board = usePodTalkDnd({
       context,
+      sections: [],
       enabled: true,
       wide: false,
       pinTotal: ids.length,
@@ -171,12 +173,12 @@ it.each(['filter', 'search', 'overlay', 'pin order'])(
   }
 )
 
-it('suppresses the inner list presses for the duration of a pin landing', async () => {
+async function mountTalkList(override?: (props: PodTalkListProps) => Partial<PodTalkListProps>) {
   const mock = createMockPodChat()
   const bots = await mock.listBots()
   const pinned = bots.slice(0, 3)
   const ignore = () => {}
-  const props: PodTalkListProps = {
+  const defaults: PodTalkListProps = {
     covered: false,
     wide: false,
     bottomInset: 0,
@@ -213,6 +215,7 @@ it('suppresses the inner list presses for the duration of a pin landing', async 
     onRefresh: ignore,
     onRetry: ignore
   }
+  const props = { ...defaults, ...override?.(defaults) }
   await act(async () => {
     tree = create(<PodTalkList {...props} />, {
       createNodeMock: () => {
@@ -225,6 +228,11 @@ it('suppresses the inner list presses for the duration of a pin landing', async 
       }
     })
   })
+  return props
+}
+
+it('suppresses the inner list presses for the duration of a pin landing', async () => {
+  const { pinned } = await mountTalkList()
   const getButtons = () =>
     tree!.root
       .findAllByType(Pressable)
@@ -249,6 +257,113 @@ it('suppresses the inner list presses for the duration of a pin landing', async 
   await flushFrames()
   expect(getButtons().every((button) => button.props.disabled === false)).toBe(true)
 })
+
+function listSections(): Pick<
+  Parameters<typeof PodTalkListSections>[0],
+  'sections' | 'sensorOf' | 'sectionRef' | 'rowRef' | 'drag'
+> {
+  const { sections, sensorOf, sectionRef, rowRef, drag } =
+    tree!.root.findByType(PodTalkListSections).props
+  return { sections, sensorOf, sectionRef, rowRef, drag }
+}
+
+async function liftRow(onDropBot: PodTalkListProps['onDropBot']) {
+  const props = await mountTalkList(({ bots, groups }) => {
+    const groupId = groups.groups[0]!.id
+    const listed = bots.slice(0, 2).map((bot, index) => ({ ...bot, lastActiveAt: 1000 - index }))
+    const pinned = bots.slice(2, 4)
+    return {
+      bots: [...listed, ...pinned],
+      pinned,
+      groups: {
+        ...groups,
+        memberOf: new Map(listed.map((bot) => [bot.id, groupId]))
+      },
+      onDropBot
+    }
+  })
+  const [first, second] = props.bots
+  const pills = tree!.root.findByType(PodGroupPills).props
+  pills.rowRef.current = measured(0, 0, 300, 30)
+  const stage = tree!.root.findByType(PodTalkListStage).props
+  stage.stageRef.current = measured(0, 30, 300, 110)
+  const tileRef: Parameters<typeof PodTalkListStage>[0]['tileRef'] = stage.tileRef
+  props.pinned.forEach((bot, index) => tileRef(bot.id)(measured(27 + index * 123, 40, 123, 88)))
+  const section = listSections().sections[0]!
+  listSections().sectionRef(section.id)(measured(0, 140, 300, 160))
+  listSections().rowRef(first!.id)(measured(0, 180, 300, 60))
+  listSections().rowRef(second!.id)(measured(0, 240, 300, 60))
+  const sensor = listSections().sensorOf(first!, section.id)
+  await act(async () => {
+    sensor.onPressIn?.()
+    sensor.onLift?.({ x: 50, y: 200 }, 'mouse')
+    sensor.onDragStart?.({ x: 50, y: 200 }, 'mouse')
+  })
+  expect(listSections().drag?.item.botId).toBe(first!.id)
+  return { props, sensor, first: first!, second: second! }
+}
+
+function receiveReply({ props, first, second }: Awaited<ReturnType<typeof liftRow>>) {
+  const updated = { ...second, lastActiveAt: 2000, preview: 'New reply' }
+  act(() => tree!.update(<PodTalkList {...props} bots={[first, updated, ...props.pinned]} />))
+  expect(listSections().drag?.item.botId).toBe(first.id)
+  expect(listSections().sections[0]?.bots).toEqual([first, updated])
+  return updated
+}
+
+const thirdPin = { x: 250, y: 70 }
+
+it('keeps the row order through landing and pins the dragged row at the measured index', async () => {
+  const onDropBot = vi.fn<PodTalkListProps['onDropBot']>()
+  const list = await liftRow(onDropBot)
+  const { props, sensor, first } = list
+  const updated = receiveReply(list)
+  act(() => sensor.onDragMove?.(thirdPin))
+  expect(listSections().drag?.target).toEqual({ zone: 'stage', index: 2 })
+  act(() => sensor.onDrop?.(thirdPin))
+  expect(listSections().drag?.landing).toBe(true)
+  expect(listSections().sections[0]?.bots).toEqual([first, updated])
+  await flushFrames()
+  expect(onDropBot).toHaveBeenCalledExactlyOnceWith(
+    { kind: 'place-pin', botId: first.id, index: 2 },
+    props.pinned
+  )
+  expect(listSections().drag).toBeNull()
+  expect(listSections().sections[0]?.bots).toEqual([updated, first])
+})
+
+it('applies fresh row order after a manual drag cancellation', async () => {
+  const onDropBot = vi.fn<PodTalkListProps['onDropBot']>()
+  const list = await liftRow(onDropBot)
+  const updated = receiveReply(list)
+  act(() => list.sensor.onDragCancel?.())
+  expect(onDropBot).not.toHaveBeenCalled()
+  expect(listSections().drag).toBeNull()
+  expect(listSections().sections[0]?.bots).toEqual([updated, list.first])
+})
+
+it.each(['addition', 'deletion', 'pin', 'group', 'host', 'epoch'] as const)(
+  'cancels a row drag on %s',
+  async (change) => {
+    const onDropBot = vi.fn<PodTalkListProps['onDropBot']>()
+    const { props, sensor, first, second } = await liftRow(onDropBot)
+    const nextProps = {
+      addition: { bots: [...props.bots, { ...second, id: 'added' }] },
+      deletion: { bots: [first, ...props.pinned] },
+      pin: { pinned: [...props.pinned, second] },
+      group: {
+        groups: applyPodGroupOp(props.groups, { kind: 'assign', botId: second.id, groupId: null })
+      },
+      host: { host: { ...props.host, hostId: 'another-host' } },
+      epoch: { host: { ...props.host, epoch: (props.host.epoch ?? 0) + 1 } }
+    }[change]
+    act(() => tree!.update(<PodTalkList {...props} {...nextProps} />))
+    expect(listSections().drag).toBeNull()
+    act(() => sensor.onDrop?.(thirdPin))
+    await flushFrames()
+    expect(onDropBot).not.toHaveBeenCalled()
+  }
+)
 
 it('uses the release coordinate when the sort handle is released while measuring', async () => {
   const placed: [string, number][] = []
