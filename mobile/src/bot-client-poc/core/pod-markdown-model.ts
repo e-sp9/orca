@@ -21,6 +21,7 @@ export type PodMdSpan =
   | { type: 'caret' }
 
 export type PodMdAlign = 'left' | 'center' | 'right' | null
+export type PodMdHeadingLevel = 1 | 2 | 3 | 4 | 5 | 6
 
 export type PodMdListItem = {
   /** A task item's box, null on a plain item. */
@@ -30,7 +31,7 @@ export type PodMdListItem = {
 
 export type PodMdBlock =
   | { type: 'paragraph'; spans: PodMdSpan[] }
-  | { type: 'heading'; level: 1 | 2 | 3 | 4; spans: PodMdSpan[] }
+  | { type: 'heading'; level: PodMdHeadingLevel; spans: PodMdSpan[] }
   | { type: 'list'; ordered: boolean; start: number; items: PodMdListItem[] }
   | { type: 'quote'; blocks: PodMdBlock[] }
   | { type: 'code'; lang: string | null; value: string }

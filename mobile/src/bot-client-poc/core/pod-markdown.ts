@@ -8,7 +8,13 @@ import { endLinkifyUrlsAtProsePunctuation } from '../../components/markdown/pars
 import { podSpansOf, type PodMdToken } from './pod-markdown-inline'
 import { podHasUnsafeLinkChars } from './pod-markdown-link'
 import { podLimitTableBlocks } from './pod-markdown-table-limit'
-import type { PodMdAlign, PodMdBlock, PodMdListItem, PodMdSpan } from './pod-markdown-model'
+import type {
+  PodMdAlign,
+  PodMdBlock,
+  PodMdHeadingLevel,
+  PodMdListItem,
+  PodMdSpan
+} from './pod-markdown-model'
 
 /** Replies over this length are shown as written. */
 export const POD_MARKDOWN_MAX_CHARS = 40_000
@@ -61,6 +67,7 @@ type Frame =
   | { kind: 'cell'; table: Extract<PodMdBlock, { type: 'table' }> }
 
 const TASK = /^\[([ xX])\](?:\s+|$)/
+const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const
 
 /** A task item's `[ ]` / `[x]`, read off its first paragraph. */
 function readTask(item: PodMdListItem): void {
@@ -73,9 +80,8 @@ function readTask(item: PodMdListItem): void {
   }
 }
 
-function headingLevel(tag: string): 1 | 2 | 3 | 4 {
-  const level = Number(tag.slice(1))
-  return level <= 1 ? 1 : level === 2 ? 2 : level === 3 ? 3 : 4
+function headingLevel(tag: string): PodMdHeadingLevel {
+  return HEADING_LEVELS[Number(tag.slice(1)) - 1] ?? 1
 }
 
 function toBlocks(tokens: readonly PodMdToken[]): PodMdBlock[] {
@@ -87,7 +93,7 @@ function toBlocks(tokens: readonly PodMdToken[]): PodMdBlock[] {
     const frame = top()
     return frame.kind === 'blocks' || frame.kind === 'list' ? frame : { blocks: root, depth: 0 }
   }
-  let pending: { type: 'paragraph' } | { type: 'heading'; level: 1 | 2 | 3 | 4 } | null = null
+  let pending: { type: 'paragraph' } | { type: 'heading'; level: PodMdHeadingLevel } | null = null
 
   for (const token of tokens) {
     const frame = top()

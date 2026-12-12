@@ -89,10 +89,10 @@ describe('podParseMarkdown: underscores stay literal where they are not emphasis
 })
 
 describe('podParseMarkdown: blocks', () => {
-  it('reads headings at four quiet levels', () => {
-    const blocks = podParseMarkdown('# 一\n## 二\n### 三\n#### 四\n##### 五')
+  it('preserves all six Markdown heading levels', () => {
+    const blocks = podParseMarkdown('# 一\n## 二\n### 三\n#### 四\n##### 五\n###### 六')
     expect(blocks.map((block) => (block.type === 'heading' ? block.level : block.type))).toEqual([
-      1, 2, 3, 4, 4
+      1, 2, 3, 4, 5, 6
     ])
   })
 
