@@ -7,7 +7,7 @@ import { podPromptAnsweredLocally } from '../core/pod-ask-answer'
 import type { PodAskMessage } from '../core/pod-chat-model'
 import { PodAskCard, type PodAskCardHandlers } from './PodPromptCards'
 
-vi.mock('react-native', () => vi.importActual<typeof import('react-native')>('react-native-web'))
+vi.mock('react-native', async () => vi.importActual('react-native-web'))
 vi.mock('react-native-svg', () => import('../web-preview/react-native-svg-preview-shim'))
 vi.mock('expo-clipboard', () => ({}))
 

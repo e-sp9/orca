@@ -153,6 +153,7 @@ export function PodAskQuestions({
               <OtherRow messageId={message.id} question={question} draft={draft} />
             ) : null}
             {typed ? (
+              // Your own words, exactly as typed.
               <View style={[styles.choice, styles.choicePicked]}>
                 <View style={[styles.choiceKey, styles.choiceKeyPicked]}>
                   <PencilIcon color={theme.pillButtonText} size={11} />

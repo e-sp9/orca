@@ -97,14 +97,12 @@ function promptState(state: 'pending' | 'resolved' | 'cancelled'): PodPromptStat
 
 function askMessage(item: AgentJournalRenderItem, body: AgentJournalQuestionItem): PodAskMessage {
   const questions = agentSessionPromptQuestions(body)
-  const answered: Record<string, readonly string[]> = {}
+  const { answers, selectedOptionId: selected } = body.resolution
+  const rows = (answers ?? (selected && legacyAgentSessionQuestionAnswers(body, selected))) || []
+  const answered = Object.fromEntries(rows.map((row) => [row.questionId, row.optionIds]))
   const answeredText: Record<string, string> = {}
   const answeredAttachments: Record<string, readonly string[]> = {}
-  const { answers, selectedOptionId } = body.resolution
-  const historyAnswers =
-    answers ?? (selectedOptionId ? legacyAgentSessionQuestionAnswers(body, selectedOptionId) : null)
-  for (const { questionId, optionIds, other, attachments } of historyAnswers ?? []) {
-    answered[questionId] = optionIds
+  for (const { questionId, other, attachments } of rows) {
     const input = questions.find((question) => question.id === questionId)?.freeTextInput
     if (other !== undefined && (input?.allowEmpty || other.trim())) {
       answeredText[questionId] = input?.allowEmpty ? other : other.trim()
@@ -288,6 +286,8 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
         break
       case 'approval':
         rows.push(approvalMessage(item, body))
+        break
+      default:
         break
     }
   }
