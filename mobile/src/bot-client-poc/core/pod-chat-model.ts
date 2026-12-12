@@ -209,6 +209,8 @@ export type PodAskQuestion = {
   multiSelect: boolean
   /** The agent also takes a typed answer (`freeTextQuestionId`). */
   allowsFreeText: boolean
+  /** The host accepts an empty typed answer. */
+  allowEmpty?: boolean
   skippable: boolean
 }
 

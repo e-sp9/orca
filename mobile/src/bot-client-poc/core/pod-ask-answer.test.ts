@@ -121,6 +121,61 @@ describe('podAnswerRequest for an ask card', () => {
     expect(podAnswerRequest(ask(), { optionIds: {}, freeText: { q1: '別案で' } }).ok).toBe(false)
   })
 
+  it.each([undefined, '', '  '])('sends an allowed blank answer (%j)', (text) => {
+    const prompt = ask({
+      questions: [question({ options: [], allowsFreeText: true, allowEmpty: true })]
+    })
+    const pick = { optionIds: {}, ...(text === undefined ? {} : { freeText: { q1: text } }) }
+    expect(podUnansweredRequired(prompt, pick)).toBe(0)
+    const built = podAnswerRequest(prompt, pick)
+    expect(built.ok && built.request.fields).toMatchObject({
+      answers: [{ questionId: 'q1', optionIds: [], other: text ?? '' }]
+    })
+    expect(podPromptAnsweredLocally(prompt, pick)).toMatchObject({
+      answeredText: { q1: text ?? '' }
+    })
+  })
+
+  it.each([{}, { allowEmpty: false }])('requires ordinary free text (%j)', (input) => {
+    const prompt = ask({ questions: [question({ options: [], allowsFreeText: true, ...input })] })
+    for (const text of ['', '  ']) {
+      const pick = { optionIds: {}, freeText: { q1: text } }
+      expect(podUnansweredRequired(prompt, pick)).toBe(1)
+      expect(podAnswerRequest(prompt, pick)).toEqual({ ok: false, reason: 'invalid-pick' })
+    }
+  })
+
+  it('leaves a skipped question empty without treating it as an answer', () => {
+    const optional = question({ allowsFreeText: true, options: [], skippable: true })
+    expect(podAnswerRequest(ask({ questions: [optional] }), { optionIds: {} }).ok).toBe(false)
+    const prompt = ask({ questions: [optional, question({ id: 'q2' })] })
+    const built = podAnswerRequest(prompt, { optionIds: { q2: ['a'] } })
+    expect(built.ok && built.request.fields).toMatchObject({
+      answers: [
+        { questionId: 'q1', optionIds: [] },
+        { questionId: 'q2', optionIds: ['a'] }
+      ]
+    })
+  })
+
+  it('keeps an empty Other field from taking the place of an offered choice', () => {
+    const withChoices = question({ allowsFreeText: true, allowEmpty: true })
+    const prompt = ask({ questions: [withChoices] })
+    expect(podAnswerRequest(prompt, { optionIds: {}, freeText: { q1: '' } }).ok).toBe(false)
+    const choice = podTapPick(prompt, 'a')
+    const built = podAnswerRequest(prompt, { ...choice, freeText: { q1: '' } })
+    expect(built.ok && built.request.fields).toMatchObject({
+      answers: [{ questionId: 'q1', optionIds: ['a'] }]
+    })
+    const typed = podAnswerRequest(
+      prompt,
+      podEditAskDraft(prompt, choice, withChoices, { text: '  ' })
+    )
+    expect(typed.ok && typed.request.fields).toMatchObject({
+      answers: [{ questionId: 'q1', optionIds: [], other: '  ' }]
+    })
+  })
+
   it('answers every question of a grouped card, one entry each', () => {
     const prompt = ask({ questions: [question(), question({ id: 'q2' })] })
     expect(podAnswerRequest(prompt, { optionIds: { q1: ['a'] } }).ok).toBe(false)

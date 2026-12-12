@@ -17,6 +17,7 @@ import type { PodLocalAnswers } from '../core/pod-answer-state'
 import {
   POD_APPROVAL_DECISION,
   podAnswerRequest,
+  podAskTypedAnswer,
   podAskAnswersOnTap,
   podEditAskDraft,
   podTapPick,
@@ -135,7 +136,7 @@ function askHint(
   const answered = message.questions.filter(
     (question) =>
       (picks[question.id]?.length ?? 0) > 0 ||
-      (question.allowsFreeText && (freeText[question.id] ?? '').trim().length > 0)
+      podAskTypedAnswer(question, freeText[question.id]) !== undefined
   ).length
   if (message.questions.length > 1) {
     return `${answered} / ${message.questions.length} 問に回答`
@@ -174,7 +175,7 @@ export function PodAskCard({
   }
 
   const typed = message.questions.some(
-    (question) => question.allowsFreeText && (freeText[question.id] ?? '').trim().length > 0
+    (question) => podAskTypedAnswer(question, freeText[question.id]) !== undefined
   )
   const picked = Object.values(picks).some((ids) => ids.length > 0)
   const missing = podUnansweredRequired(message, pick)

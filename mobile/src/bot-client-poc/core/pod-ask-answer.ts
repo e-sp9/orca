@@ -62,6 +62,17 @@ export function podTapPick(prompt: PodPromptMessage, optionId: string): PodPromp
   return { optionIds: only ? { [only.id]: [optionId] } : {} }
 }
 
+export function podAskTypedAnswer(question: PodAskQuestion, text = ''): string | undefined {
+  if (!question.allowsFreeText) {
+    return undefined
+  }
+  // An untouched Other field must leave offered choices available.
+  if (question.allowEmpty && (question.options.length === 0 || text.length > 0)) {
+    return text
+  }
+  return text.trim() ? text : undefined
+}
+
 export function podEditAskDraft(
   prompt: PodAskMessage | PodItemAskMessage,
   draft: PodPromptPick,
@@ -73,7 +84,9 @@ export function podEditAskDraft(
   if ('text' in edit) {
     return {
       optionIds:
-        exclusive && edit.text.trim() ? { ...draft.optionIds, [question.id]: [] } : draft.optionIds,
+        exclusive && podAskTypedAnswer(question, edit.text) !== undefined
+          ? { ...draft.optionIds, [question.id]: [] }
+          : draft.optionIds,
       freeText: { ...draft.freeText, [question.id]: edit.text }
     }
   }
@@ -110,17 +123,18 @@ function journalQuestion(question: PodAskQuestion): AgentJournalQuestion {
     multiSelect: question.multiSelect,
     options: question.options.map((option) => ({ id: option.id, label: option.label })),
     ...(question.allowsFreeText ? { freeTextQuestionId: question.id } : {}),
+    ...(question.allowEmpty ? { freeTextInput: { allowEmpty: true } } : {}),
     ...(question.skippable ? { skippable: true as const } : {})
   }
 }
 
 function askAnswers(prompt: PodAskMessage, pick: PodPromptPick): AgentSessionQuestionAnswer[] {
   return prompt.questions.map((question) => {
-    const other = question.allowsFreeText ? pick.freeText?.[question.id] : undefined
+    const other = podAskTypedAnswer(question, pick.freeText?.[question.id])
     return {
       questionId: question.id,
       optionIds: [...(pick.optionIds[question.id] ?? [])],
-      ...(other !== undefined && other.trim().length > 0 ? { other } : {})
+      ...(other !== undefined ? { other } : {})
     }
   })
 }
@@ -183,12 +197,22 @@ export function podPendingPrompts(messages: readonly PodMessage[]): PodPromptMes
   )
 }
 
-/** The words typed per question, trimmed, without the empty ones; undefined when none were. */
-function typedAnswers(pick: PodPromptPick): Record<string, string> | undefined {
+function typedAnswers(
+  prompt: PodAskMessage | PodItemAskMessage,
+  pick: PodPromptPick
+): Record<string, string> | undefined {
   const typed: Record<string, string> = {}
   for (const [questionId, words] of Object.entries(pick.freeText ?? {})) {
     if (words.trim()) {
       typed[questionId] = words.trim()
+    }
+  }
+  if (prompt.kind === 'ask') {
+    for (const question of prompt.questions) {
+      const other = podAskTypedAnswer(question, pick.freeText?.[question.id])
+      if (question.allowEmpty && other !== undefined) {
+        typed[question.id] = other
+      }
     }
   }
   return Object.keys(typed).length > 0 ? typed : undefined
@@ -207,7 +231,7 @@ export function podPromptAnsweredLocally(
       prompt.declineTakesFeedback && option?.intent === 'deny' ? pick.feedback?.trim() : undefined
     return { ...prompt, state: 'answered', selectedOptionId, ...(feedback ? { feedback } : {}) }
   }
-  const answeredText = typedAnswers(pick)
+  const answeredText = typedAnswers(prompt, pick)
   return {
     ...prompt,
     state: 'answered',
