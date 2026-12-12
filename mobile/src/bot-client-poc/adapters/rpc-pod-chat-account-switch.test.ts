@@ -202,19 +202,26 @@ describe('a switch', () => {
 })
 
 describe('the host’s answer and what the sheet shows', () => {
-  it('keeps the login the host confirmed while a frame repeating the old roster holds the list, and says done only once a read after it names that login (Astra M1)', async () => {
+  it('keeps the login the host confirmed while a usage update of the old roster holds the list, and says done only once a read after it names that login (Astra M1)', async () => {
     for (const after of ['acct-claude-b', 'acct-claude-a'] as const) {
       const setup = usageHarness()
-      setup.push({ type: 'ready', snapshot: claudeOn('acct-claude-a') })
+      setup.push({ type: 'ready', rosterRevision: 1, snapshot: claudeOn('acct-claude-a') })
       const outcome = setup.switchTo('claude', B)
       setup.pending[0].reply(selected('acct-claude-b'))
       await settle()
-      // The stream hasn't caught up yet: a frame repeating its old roster, which can't be placed.
+      // The stream hasn't caught up yet: a usage update of its old roster, which can't be placed.
+      const reading = claudeOn('acct-claude-a').rateLimits.claude
       setup.push({
-        type: 'snapshot',
-        snapshot: claudeOn('acct-claude-a', (value) => {
-          value.rateLimits.claude.updatedAt += MINUTE
-        })
+        type: 'usageDelta',
+        rosterRevision: 1,
+        updates: [
+          {
+            provider: 'claude',
+            accountId: null,
+            isFetching: false,
+            rateLimits: { ...reading, updatedAt: reading.updatedAt + MINUTE }
+          }
+        ]
       })
       expect(setup.inUse()).toBe(B)
       expect(setup.accounts('claude')?.held).toBe(true)

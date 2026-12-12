@@ -2,7 +2,8 @@
 // (the official decoder reads it), shared by every listener and closed with the last one, so the
 // desktop never keeps polling for a phone that went to the background. A snapshot the official
 // decoder refuses whole (one provider's value out of its range) is read once more through PodChat's
-// own typed `accounts.list`, whose per-provider reading keeps the providers that are fine.
+// own typed `accounts.list`, whose per-provider reading keeps the providers that are fine. A whole
+// snapshot is told from a usage update by what the decoder hands over (rpc-pod-chat-usage-stream).
 // 今すぐ更新 asks the host to fetch again, one request at a time and then not again for a while:
 // a forced fetch skips the providers' Retry-After, and Claude's usage endpoint limits callers hard.
 // Who is listed and in use follows the order things happened in (rpc-pod-chat-usage-roster), each
@@ -20,7 +21,6 @@
 // waits to be placed). A held list nothing reads again on its own (its read failed, or the
 // stand-ins ran out) says so, so 今すぐ更新 can be pressed. Each list carries a revision that moves
 // whenever what a question before a switch relies on changes.
-import { subscribeAccountsSnapshots } from '../../accounts/accounts-snapshot-stream'
 import type { AntigravityAccountState } from '../../accounts/provider-account-operations'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import {
@@ -44,12 +44,9 @@ import { createPodUsageRevisions } from './rpc-pod-chat-usage-revise'
 import { createPodUsageRosters, type PodUsageSentMark } from './rpc-pod-chat-usage-roster'
 import { createPodClaudeSystemSignIn } from './rpc-pod-chat-usage-signin'
 import { createPodUsageStandIns } from './rpc-pod-chat-usage-standin'
+import { subscribePodUsageFrames, type PodUsageFrameKind } from './rpc-pod-chat-usage-stream'
 import { createPodUsageSwitching } from './rpc-pod-chat-usage-switching'
-import {
-  PodUsageWireSchema,
-  type PodUsageRoster,
-  type PodUsageWire
-} from './rpc-pod-chat-usage-wire'
+import type { PodUsageRoster, PodUsageWire } from './rpc-pod-chat-usage-wire'
 
 export { podUsageFailureReason, podUsageRead } from './rpc-pod-chat-usage-read'
 export { POD_USAGE_STALE_READ_GAP_MS } from './rpc-pod-chat-usage-switching'
@@ -174,8 +171,8 @@ export function createRpcPodChatUsage(
     }
   })
 
-  const takeStream = (wire: PodUsageWire) => {
-    const taken = rosters.takeStream(wire)
+  const takeStream = (wire: PodUsageWire, kind: PodUsageFrameKind) => {
+    const taken = rosters.takeStream(wire, kind)
     gemini.noteRoster(rosters.gemini())
     lastWire = wire
     streamUp = true
@@ -220,11 +217,6 @@ export function createRpcPodChatUsage(
     }
   }
 
-  const readWire = (value: unknown): PodUsageWire | null => {
-    const parsed = PodUsageWireSchema.safeParse(value)
-    return parsed.success ? parsed.data : null
-  }
-
   /** With nothing read yet, a host that refuses or an answer PodChat can't read is said once; a
    *  timeout or a lost link leaves the sheet waiting, as the stream may still answer. */
   const failedWithNothing = (reason: PodUsageRefreshFailure) => {
@@ -265,24 +257,23 @@ export function createRpcPodChatUsage(
     rosters.streamOpened()
     const epoch = rosters.stream()
     streamUp = true
-    standIns.goodFrame()
+    standIns.opened()
     keys.restart()
     merge.streamOpened()
     distrust()
-    stopStream = subscribeAccountsSnapshots(client, {
-      onSnapshot: (snapshot) => {
-        if (epoch !== rosters.stream()) {
-          return
+    stopStream = subscribePodUsageFrames(client, {
+      onFrame: (wire, kind) => {
+        if (epoch === rosters.stream()) {
+          standIns.goodFrame()
+          takeStream(wire, kind)
         }
-        const wire = readWire(snapshot)
-        if (!wire) {
-          refused('unreadable')
-          return
-        }
-        standIns.goodFrame()
-        takeStream(wire)
       },
-      onInvalidSnapshot: () => {
+      onUnreadable: () => {
+        if (epoch === rosters.stream()) {
+          refused('unreadable')
+        }
+      },
+      onRefused: () => {
         if (epoch === rosters.stream()) {
           refused('refused')
         }

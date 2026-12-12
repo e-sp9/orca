@@ -13,9 +13,11 @@
 // told apart. 切り替えました is said only when the answer came on the connection and stream it was
 // sent on and names the login (for Gemini, selected for new launches too where they put it back),
 // the read back (where it came) didn't say otherwise (for Gemini, its own list and the usage list
-// agree), the list isn't held, and since the switch was sent the rosters only ever went from the
-// login before to the one switched to, with that login signed in as it was
-// (rpc-pod-chat-usage-watch): a frame naming it before the answer does is fine. A refusal is said
+// agree; where new launches put the selected login back, both came and both name it selected), the
+// list isn't held, and since the switch was sent the rosters only ever went from the login before
+// to the one switched to, with that login signed in as it was, and no answer asked since named it
+// signed in as someone else, taken or not (rpc-pod-chat-usage-watch): a frame naming it before the
+// answer does is fine. A refusal is said
 // as one only when the read back came, the list isn't held and nothing moved: the login before
 // still in use (for Gemini, the same one selected). Anything else (an answer naming another login,
 // a refusal after the host may have changed something, a lost answer, a read back that failed
@@ -66,9 +68,11 @@ type Failure = Extract<PodUsageSwitchOutcome, { status: 'failed' }>['reason']
 
 const failed = (reason: Failure): PodUsageSwitchOutcome => ({ status: 'failed', reason })
 
-/** What the read back after a switch found: whether every read it needs came, and whether they
- *  agree with each other (Gemini's own list and the usage list on who is in use and selected). */
-export type PodReadBack = { read: boolean; agree: boolean }
+/** What the read back after a switch found: whether every read it needs came, whether they agree
+ *  with each other (Gemini's own list and the usage list on who is in use and selected), and
+ *  whether they show the login switched to selected where Gemini's new launches put the selected
+ *  one back (both came, and both name it; true elsewhere). */
+export type PodReadBack = { read: boolean; agree: boolean; selects: boolean }
 
 export type PodAccountSwitchDeps = {
   client: RpcClient
@@ -86,8 +90,8 @@ export type PodAccountSwitchDeps = {
   /** Gemini's saved logins as the host listed them in its answer, on the connection it was sent
    *  on. */
   onGeminiSelected: (state: AntigravityAccountState, sent: PodUsageSentMark) => void
-  /** Reads the lists back once. Never throws. */
-  readBack: (provider: PodUsageProviderId) => Promise<PodReadBack>
+  /** Reads the lists back once, after a switch to `target`. Never throws. */
+  readBack: (provider: PodUsageProviderId, target: string | null) => Promise<PodReadBack>
   /** The provider's list is held: nothing is known of it until a read after what holds it. */
   held: () => boolean
   /** Where the switch stands by the rosters as shown, and what they said since it was sent. */
@@ -154,10 +158,10 @@ async function send(
  *  holds it). */
 async function readBackSettled(
   deps: PodAccountSwitchDeps,
-  provider: PodUsageProviderId
+  ref: PodAccountRef
 ): Promise<PodReadBack> {
-  const back = await deps.readBack(provider)
-  return deps.held() ? deps.readBack(provider) : back
+  const back = await deps.readBack(ref.provider, ref.accountId)
+  return deps.held() ? deps.readBack(ref.provider, ref.accountId) : back
 }
 
 /** One switch, start to end: sent once, its answer taken, the lists read back. */
@@ -170,8 +174,13 @@ export async function runPodAccountSwitch(
   const sameConnection = () => client.getGeneration?.() === generation
   try {
     const named = await send(deps, ref, sameConnection)
-    const back = await readBackSettled(deps, ref.provider)
-    return named && sameConnection() && back.agree && !deps.held() && deps.verdict() === 'target'
+    const back = await readBackSettled(deps, ref)
+    return named &&
+      sameConnection() &&
+      back.agree &&
+      back.selects &&
+      !deps.held() &&
+      deps.verdict() === 'target'
       ? { status: 'ok' }
       : failed('unknown-result')
   } catch (error) {
@@ -184,7 +193,7 @@ export async function runPodAccountSwitch(
       }
       // A host may refuse after it changed the login (Gemini's writes agy's login first): only a
       // read back that came, agrees and shows nothing moved says nothing changed.
-      const back = await readBackSettled(deps, ref.provider)
+      const back = await readBackSettled(deps, ref)
       return sameConnection() &&
         back.read &&
         back.agree &&
@@ -198,7 +207,7 @@ export async function runPodAccountSwitch(
       error instanceof RpcIncompatibleReplyError ||
       !sameConnection()
     ) {
-      await deps.readBack(ref.provider)
+      await deps.readBack(ref.provider, ref.accountId)
       return failed('unknown-result')
     }
     // Refused before it was sent: the link was down.

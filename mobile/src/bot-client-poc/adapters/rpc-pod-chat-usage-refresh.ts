@@ -1,7 +1,8 @@
 // 今すぐ更新: one forced read however often it is pressed, never beside a switch, and then not
 // again for a while: a forced fetch skips the providers' Retry-After, and Claude's usage endpoint
 // limits callers hard. A timeout or an answer PodChat couldn't read pauses it too, as the host may
-// still be fetching.
+// still be fetching. An answer asked on a stream since closed is thrown away: it is not said done,
+// and the stream there is now may be read at once.
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { PodUsageRefreshOutcome, PodUsageState } from '../core/pod-usage-model'
 import {
@@ -22,7 +23,8 @@ export function createPodUsageRefresh(deps: {
   reader: PodUsageListReader
   state: () => PodUsageState
   emit: (next: Partial<PodUsageState>) => void
-  takeList: (answer: PodUsageListAnswer) => void
+  /** Takes a list's answer: false when it was asked on a stream since closed. */
+  takeList: (answer: PodUsageListAnswer) => boolean
   /** A failure with nothing read yet, said once. */
   failedWithNothing: (reason: PodUsageRefreshFailure) => void
   /** A switch is on its way. */
@@ -59,10 +61,9 @@ export function createPodUsageRefresh(deps: {
         { refreshUsage: true, displayedAccounts: ['claude', 'codex'] },
         POD_USAGE_REFRESH_TIMEOUT_MS
       )
-      if (!answer) {
+      if (!answer || !deps.takeList(answer)) {
         return { status: 'failed', reason: 'connection-changed' }
       }
-      deps.takeList(answer)
       return { status: 'ok' }
     } catch (error) {
       const reason = podUsageFailureReason(error, client.getState() === 'connected')

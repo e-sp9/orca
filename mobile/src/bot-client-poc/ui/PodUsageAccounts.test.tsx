@@ -403,6 +403,44 @@ describe('the logins of a provider with two or more', () => {
     expect(onSwitch).not.toHaveBeenCalled()
   })
 
+  it('says why 切り替える waits inside the question asked, the read failing too, without withdrawing it (Astra m4)', async () => {
+    const onSwitch = vi.fn<Switch>()
+    const held =
+      (checkFailed: boolean) =>
+      (state: PodUsageState): PodUsageState => ({
+        ...state,
+        usage: state.usage && {
+          providers: state.usage.providers.map((provider) =>
+            provider.accounts
+              ? { ...provider, accounts: { ...provider.accounts, held: true, checkFailed } }
+              : provider
+          )
+        }
+      })
+    const note = () =>
+      tree?.root.findAllByType(Text).find((node) => node.props.testID === `${PERSONAL}-held`)
+    await render(multi(), onSwitch)
+    await press(PERSONAL)
+    await press(`${PERSONAL}-switch`)
+    expect(note()).toBeUndefined()
+    await rerender(held(false)(multi()), onSwitch)
+    expect(texts()).toContain(QUESTION)
+    expect(note()?.props.children).toBe('アカウントの一覧を確認しています')
+    await rerender(held(true)(multi()), onSwitch)
+    expect(texts()).toContain(QUESTION)
+    expect(note()?.props.children).toBe(
+      'アカウントの一覧を確認できませんでした。今すぐ更新で再試行できます'
+    )
+    expect(note()?.props.accessibilityLiveRegion).toBe('polite')
+    expect(pressable(`${PERSONAL}-confirm`)?.props.disabled).toBe(true)
+    expect(pressable(`${PERSONAL}-cancel`)?.props.disabled).toBe(false)
+    // 今すぐ更新 read it: the note goes and 切り替える can be pressed.
+    await rerender(multi(), onSwitch)
+    expect(note()).toBeUndefined()
+    expect(pressable(`${PERSONAL}-confirm`)?.props.disabled).toBe(false)
+    expect(onSwitch).not.toHaveBeenCalled()
+  })
+
   it('says 今すぐ更新 reads a held list again once its read failed, never that it is still being read (Astra m1)', async () => {
     const onSwitch = vi.fn<Switch>()
     await render(multi({ usage: demoPodUsage('held-fail', NOW) }), onSwitch)

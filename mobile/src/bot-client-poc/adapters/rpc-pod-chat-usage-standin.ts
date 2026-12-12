@@ -8,6 +8,9 @@
 //   disagreeing): one at a time, asked at once, never while a switch runs (its own read back comes
 //   after its answer). One that failed is tried again on its own only after a minute; the sheet
 //   opening again or 今すぐ更新 reads at once.
+// Each stream keeps its own pace and count: a read asked on a stream since closed (its answer is
+// thrown away) never keeps the stream there is now from its own read, and whenever one ends, the
+// stream there is now is read in turn where it still needs it.
 // Whether either is on its way or waiting its turn is told, so the sheet can say a list it can't
 // read again on its own couldn't be read, rather than that it is being read.
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -49,18 +52,27 @@ export function createPodUsageStandIns(deps: {
   readsMoved: () => void
 }) {
   const { client, reader } = deps
-  const fallback: { running: boolean; lastAt: number; inARow: number; timer: Timer | null } = {
-    running: false,
+  /** `running`: the stream the stand-in on its way was asked on; null when none is. */
+  const fallback: {
+    running: number | null
+    lastAt: number
+    inARow: number
+    timer: Timer | null
+  } = {
+    running: null,
     lastAt: -Infinity,
     inARow: 0,
     timer: null
   }
-  const placing = { running: false, failedAt: -Infinity }
+  const placing: { running: number | null; failedAt: number } = {
+    running: null,
+    failedAt: -Infinity
+  }
 
   const connected = () => deps.listening() && client.getState() === 'connected'
 
   const readInstead = () => {
-    if (fallback.running || fallback.timer !== null) {
+    if (fallback.running === deps.epoch() || fallback.timer !== null) {
       return
     }
     if (fallback.inARow >= POD_USAGE_FALLBACK_LIMIT) {
@@ -79,10 +91,10 @@ export function createPodUsageStandIns(deps: {
     if (!connected()) {
       return
     }
-    fallback.running = true
+    const epoch = deps.epoch()
+    fallback.running = epoch
     fallback.lastAt = Date.now()
     fallback.inARow += 1
-    const epoch = deps.epoch()
     void reader
       .request({ refreshUsage: false, refreshStaleUsage: true }, FALLBACK_TIMEOUT_MS)
       .then((answer) => {
@@ -96,8 +108,11 @@ export function createPodUsageStandIns(deps: {
         }
       })
       .finally(() => {
-        fallback.running = false
-        if (epoch === deps.epoch() && deps.unread()) {
+        if (fallback.running === epoch) {
+          fallback.running = null
+        }
+        // The stream there is now, this one or one opened since, still needs a read.
+        if (deps.unread()) {
           readInstead()
         }
         deps.readsMoved()
@@ -108,28 +123,35 @@ export function createPodUsageStandIns(deps: {
   /** One list asked now to place what waits: on its own (only while something waits, and not
    *  within a minute of one that failed), or `now` because the sheet asked (whatever holds it). */
   const place = (now = false) => {
-    if (placing.running || deps.switching() || !connected()) {
+    if (placing.running === deps.epoch() || deps.switching() || !connected()) {
       return
     }
     if (!now && (!deps.doubted() || Date.now() - placing.failedAt < POD_USAGE_PLACE_RETRY_MS)) {
       return
     }
-    placing.running = true
+    const epoch = deps.epoch()
+    placing.running = epoch
     void reader
       .request({ refreshUsage: false }, PLACE_TIMEOUT_MS)
       .then(
         (answer) => {
-          placing.failedAt = -Infinity
+          if (epoch === deps.epoch()) {
+            placing.failedAt = -Infinity
+          }
           if (answer) {
             deps.takeList(answer)
           }
         },
         () => {
-          placing.failedAt = Date.now()
+          if (epoch === deps.epoch()) {
+            placing.failedAt = Date.now()
+          }
         }
       )
       .finally(() => {
-        placing.running = false
+        if (placing.running === epoch) {
+          placing.running = null
+        }
         deps.readsMoved()
       })
     deps.readsMoved()
@@ -142,9 +164,18 @@ export function createPodUsageStandIns(deps: {
     goodFrame() {
       fallback.inARow = 0
     },
+    /** A stream opened: its reads keep their own pace and count, whatever the last one asked. */
+    opened() {
+      fallback.lastAt = -Infinity
+      fallback.inARow = 0
+      placing.failedAt = -Infinity
+    },
     place,
-    /** A read of the adapter's own is on its way or waiting its turn. */
-    due: () => fallback.running || fallback.timer !== null || placing.running,
+    /** A read of the adapter's own for the stream there is now is on its way or waiting its turn. */
+    due: () =>
+      fallback.running === deps.epoch() ||
+      fallback.timer !== null ||
+      placing.running === deps.epoch(),
     stop() {
       if (fallback.timer !== null) {
         clearTimeout(fallback.timer)

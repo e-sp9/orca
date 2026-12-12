@@ -90,8 +90,25 @@ describe('a switch the stream names before the host answers', () => {
   })
 })
 
+/** A usage update of Claude's card alone: the stream's roster as its last whole snapshot said. */
+function claudeUpdate(rosterRevision: number) {
+  const reading = snapshot(claudeOn('acct-claude-a')).rateLimits.claude
+  return {
+    type: 'usageDelta',
+    rosterRevision,
+    updates: [
+      {
+        provider: 'claude',
+        accountId: null,
+        isFetching: false,
+        rateLimits: { ...reading, updatedAt: NOW + MINUTE }
+      }
+    ]
+  }
+}
+
 describe('a frame going back to the login before while the list is read back', () => {
-  it('is never said done while it holds the list: one more read after it decides (Astra M1)', async () => {
+  it('is never said done while a usage update of the old roster holds the list: one more read after it decides (Astra M1)', async () => {
     for (const after of ['acct-claude-b', 'acct-claude-a'] as const) {
       const setup = usageHarness()
       setup.push({
@@ -103,12 +120,9 @@ describe('a frame going back to the login before while the list is read back', (
       setup.pending[0].reply(snapshot(claudeOn('acct-claude-b')).claude)
       await settle()
       expect(setup.inUse()).toBe(B)
-      // A snapshot naming A again arrives while the read back is out: it can't be placed.
-      setup.push({
-        type: 'snapshot',
-        rosterRevision: 1,
-        snapshot: snapshot(claudeOn('acct-claude-a'))
-      })
+      // A usage update repeating the stream's roster (A in use) while the read back is out: it
+      // can't be placed.
+      setup.push(claudeUpdate(1))
       expect(setup.accounts('claude')?.held).toBe(true)
       setup.pending[1].reply(snapshot(claudeOn('acct-claude-b')))
       await settle()
@@ -122,6 +136,27 @@ describe('a frame going back to the login before while the list is read back', (
       expect(setup.inUse()).toBe(after === 'acct-claude-b' ? B : 'Person')
       expect(setup.accounts('claude')?.held).toBe(false)
     }
+  })
+
+  it('is said unknown when a whole snapshot names the login before, even one repeating the stream’s last roster (Sol B1)', async () => {
+    const setup = usageHarness()
+    setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot(claudeOn('acct-claude-a')) })
+    const outcome = setup.switchTo('claude', B)
+    setup.pending[0].reply(snapshot(claudeOn('acct-claude-b')).claude)
+    await settle()
+    // The host's next whole snapshot still names A: it is taken as it is, not held.
+    setup.push({
+      type: 'snapshot',
+      rosterRevision: 2,
+      snapshot: snapshot(claudeOn('acct-claude-a'))
+    })
+    expect(setup.inUse()).toBe('Person')
+    expect(setup.accounts('claude')?.held).toBe(false)
+    setup.pending[1].reply(snapshot(claudeOn('acct-claude-b')))
+    await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
+    // The read back was asked before that snapshot: A stays.
+    expect(setup.inUse()).toBe('Person')
+    expect(setup.sentOf('accounts.list')).toHaveLength(1)
   })
 })
 

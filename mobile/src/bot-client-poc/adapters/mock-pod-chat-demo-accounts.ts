@@ -3,12 +3,14 @@
 // not read yet, and one that needs a sign-in on the PC. Made-up names on example domains only. A
 // switch takes a moment, moves 使用中 only then (the new login reads 読み込み中… until its numbers
 // come), and in `switch-fail` its result never arrives. Each change of the list moves its revision,
-// and a switch asked under an earlier one sends nothing, as on a real host.
+// and a switch asked under an earlier one sends nothing, as on a real host. A held list whose read
+// failed keeps its revision, so a question asked before it stays.
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type {
   PodUsageAccount,
   PodUsageProvider,
   PodUsageReadingView,
+  PodUsageSnapshot,
   PodUsageState,
   PodUsageWindow
 } from '../core/pod-usage-model'
@@ -121,6 +123,17 @@ export function demoProviderOf(
       revision,
       list: [active, ...logins.filter((each) => each !== active)]
     }
+  }
+}
+
+/** The usage with Claude's list held and its read failed, at the same revision. */
+export function demoHeldClaude(usage: PodUsageSnapshot): PodUsageSnapshot {
+  return {
+    providers: usage.providers.map((provider) =>
+      provider.id === 'claude' && provider.accounts
+        ? { ...provider, accounts: { ...provider.accounts, held: true, checkFailed: true } }
+        : provider
+    )
   }
 }
 

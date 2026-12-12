@@ -190,7 +190,7 @@ describe('a list asked on a stream since closed', () => {
 })
 
 describe('the same disagreement repeating', () => {
-  it('never holds the provider on and on, nor asks a list for each frame (Sol M3)', async () => {
+  it('never holds the provider on and on, nor asks a list for each frame; once reads found it often enough, stays held without asking more (Sol M3, Astra B1)', async () => {
     const setup = usageHarness()
     setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot(codexDefault(false)) })
     void setup.usage.refreshUsage()
@@ -212,22 +212,32 @@ describe('the same disagreement repeating', () => {
       expect(setup.accounts('chatgpt')?.held).toBe(false)
     }
     expect(setup.sentOf('accounts.list')).toHaveLength(2)
-    // After the pause it is checked again, a few times at most, each answered alike.
+    // After the pause it is checked again, a few times at most, each answered alike: the last
+    // read that finds it leaves the provider held, and none is asked on its own any more.
     for (let round = 1; round < POD_USAGE_RECHECK_LIMIT; round += 1) {
       await vi.advanceTimersByTimeAsync(POD_USAGE_RECHECK_GAP_MS)
       setup.push(claudeUpdate(20 + round))
       expect(setup.accounts('chatgpt')?.held).toBe(true)
       setup.pending.at(-1)?.reply(snapshot(codexDefault(true)))
       await settle()
-      expect(setup.accounts('chatgpt')?.held).toBe(false)
+      expect(setup.accounts('chatgpt')?.held).toBe(round === POD_USAGE_RECHECK_LIMIT - 1)
     }
-    await vi.advanceTimersByTimeAsync(POD_USAGE_RECHECK_GAP_MS)
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: true, checkFailed: true })
+    await vi.advanceTimersByTimeAsync(60 * MINUTE)
     for (const used of [30, 31, 32]) {
       setup.push(claudeUpdate(used))
       await settle()
     }
-    expect(setup.accounts('chatgpt')?.held).toBe(false)
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: true, checkFailed: true })
     expect(setup.sentOf('accounts.list')).toHaveLength(1 + POD_USAGE_RECHECK_LIMIT)
+    await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toEqual({
+      status: 'failed',
+      reason: 'gone'
+    })
+    expect(setup.sentOf('accounts.selectCodex')).toEqual([])
+    // A whole snapshot saying what the reads said ends the disagreement.
+    setup.push({ type: 'snapshot', rosterRevision: 2, snapshot: snapshot(codexDefault(true)) })
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: false, checkFailed: false })
   })
 
   it('holds again at once when the stream says another roster, whatever was settled', async () => {

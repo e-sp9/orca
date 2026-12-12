@@ -44,6 +44,18 @@ function unread(read: Exclude<PodGeminiRead, 'ok'>): Failure {
   return read === 'connection-changed' ? 'gone' : 'offline'
 }
 
+/** The login the usage list says new launches use; undefined where it says nobody is (an older
+ *  host leaves `selected` out of every row). */
+function selectedIn(wire: PodUsageWire): string | null | undefined {
+  const roster =
+    wire.rateLimits.antigravityAccounts.kind === 'ok'
+      ? wire.rateLimits.antigravityAccounts.value
+      : []
+  return roster.some((entry) => entry.selected !== undefined)
+    ? (roster.find((entry) => entry.selected)?.accountId ?? null)
+    : undefined
+}
+
 /** Gemini's own list and the usage list say the same login in use (and selected, where the usage
  *  list says who is). */
 function geminiAgrees(listed: AntigravityAccountState, wire: PodUsageWire): boolean {
@@ -104,20 +116,35 @@ export function createPodUsageSwitching(deps: {
   let staleReading = false
 
   /** After a switch (or one whose answer never came), what the host really uses, read once: for
-   *  Gemini, its own list and then the usage list. */
-  const readBack = async (provider: PodUsageProviderId): Promise<PodReadBack> => {
+   *  Gemini, its own list and then the usage list. Where Gemini's new launches put the selected
+   *  login back, both must come and both name `target` selected for the switch to be known. */
+  const readBack = async (
+    provider: PodUsageProviderId,
+    target: string | null
+  ): Promise<PodReadBack> => {
     const listed =
       provider === 'gemini' && (await gemini.readNow()) === 'ok' ? gemini.current().listed : null
     const googleRead = provider !== 'gemini' || listed !== null
+    // Where the host's list (read now, else the switch's own answer) says new launches put it back.
+    const restores = () =>
+      provider === 'gemini' && gemini.current().listed?.restoresSelectionAtLaunch === true
     try {
       const answer = await reader.request({ refreshUsage: false }, READ_TIMEOUT_MS)
       if (!answer || !deps.takeList(answer)) {
-        return { read: false, agree: true }
+        return { read: false, agree: true, selects: !restores() }
       }
-      return { read: googleRead, agree: listed === null || geminiAgrees(listed, answer.wire) }
+      return {
+        read: googleRead,
+        agree: listed === null || geminiAgrees(listed, answer.wire),
+        selects:
+          !restores() ||
+          (listed !== null &&
+            listed.selectedAccountId === target &&
+            selectedIn(answer.wire) === target)
+      }
     } catch {
       // The stream still brings the change.
-      return { read: false, agree: true }
+      return { read: false, agree: true, selects: !restores() }
     }
   }
 

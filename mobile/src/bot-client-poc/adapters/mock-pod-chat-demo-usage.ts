@@ -1,10 +1,16 @@
 // The demo host's AI usage: made-up numbers in a few situations (calm, little left, a limit hit,
 // a failed provider, nothing set up, an old reading, several Claude logins to compare and switch,
-// one whose switch never answers, one whose list couldn't be read again until 今すぐ更新), all
+// one whose switch never answers, one whose list couldn't be read again until 今すぐ更新, and one
+// whose list goes that way a while after the sheet opens, so a question can be asked first), all
 // relative to the moment it is asked, so a screenshot reads the same whenever it is taken. No real
 // account or plan is in here.
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import { demoAccountSwitch, demoClaudeLogins, demoProviderOf } from './mock-pod-chat-demo-accounts'
+import {
+  demoAccountSwitch,
+  demoClaudeLogins,
+  demoHeldClaude,
+  demoProviderOf
+} from './mock-pod-chat-demo-accounts'
 import {
   POD_USAGE_EMPTY_STATE,
   type PodUsageGroup,
@@ -27,6 +33,7 @@ export const POD_DEMO_USAGE_SCENARIOS = [
   'multi',
   'switch-fail',
   'held-fail',
+  'held-later',
   'none'
 ] as const
 
@@ -46,6 +53,8 @@ const DAY = 24 * HOUR
 /** The demo's 今すぐ更新 takes this long, then pauses as the host's does. */
 const DEMO_REFRESH_MS = 800
 const DEMO_COOLDOWN_MS = 30_000
+/** `held-later`: this long after the sheet opens, Claude's list is held and its read failed. */
+const DEMO_HOLD_LATER_MS = 30_000
 
 function window(
   group: PodUsageGroup['id'],
@@ -203,16 +212,11 @@ export function demoPodUsage(scenario: PodDemoUsageScenario, now: number): PodUs
       return { providers: snapshotOf(NUMBERS.normal, now, now - MINUTE) }
     case 'multi':
     case 'switch-fail':
-    case 'held-fail': {
+    case 'held-fail':
+    case 'held-later': {
       const [claude, ...rest] = snapshotOf(NUMBERS.normal, now, now - MINUTE)
-      const listed = demoProviderOf(claude, demoClaudeLogins(now))
-      const held = scenario === 'held-fail' && listed.accounts
-      return {
-        providers: [
-          held ? { ...listed, accounts: { ...held, held: true, checkFailed: true } } : listed,
-          ...rest
-        ]
-      }
+      const usage = { providers: [demoProviderOf(claude, demoClaudeLogins(now)), ...rest] }
+      return scenario === 'held-fail' ? demoHeldClaude(usage) : usage
     }
   }
 }
@@ -241,7 +245,8 @@ export function demoUsageFacade(
     state = { ...state, ...next }
     listeners.forEach((listener) => listener(state))
   }
-  const logins = scenario === 'multi' || scenario === 'switch-fail' || scenario === 'held-fail'
+  const logins = ['multi', 'switch-fail', 'held-fail', 'held-later'].includes(scenario)
+  let holdLater = scenario === 'held-later'
   return {
     ...(logins
       ? {
@@ -252,7 +257,15 @@ export function demoUsageFacade(
             emit,
             fail: scenario === 'switch-fail'
           }),
-          readStaleUsage: () => {}
+          readStaleUsage: () => {
+            if (holdLater) {
+              holdLater = false
+              schedule(
+                () => state.usage && emit({ usage: demoHeldClaude(state.usage) }),
+                DEMO_HOLD_LATER_MS
+              )
+            }
+          }
         }
       : {}),
     subscribeUsage(listener) {

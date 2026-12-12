@@ -1,7 +1,9 @@
 // Gemini's card and its saved Google logins from one snapshot: Antigravity's reading of the login
 // in use, checked to be that login's, and the logins the host lists and the snapshot still names,
-// each with its last reading where nothing says it is someone else's. The logins are compared only
-// where exactly one is in use and the host's list and the snapshot name each one by the same email:
+// each with its last reading where nothing says it is someone else's. A login's email is whatever
+// the snapshot or the host's own list names it by (the snapshot may leave it out where the list
+// doesn't): a reading stamped with another is someone else's. The logins are compared only where
+// exactly one is in use and the host's list and the snapshot name each one by the same email:
 // otherwise the phone can't tell who is in use or whose reading is whose, and switches nothing.
 import type { PodUsageProvider, PodUsageReadingView } from '../core/pod-usage-model'
 import {
@@ -58,7 +60,7 @@ export function geminiProvider(
     candidates.length >= 2 &&
     candidates.some((account) => account.id === active.accountId) &&
     candidates.every((account) => podGeminiEmailsAgree(account, roster))
-  const shown = geminiReading(wire, !comparing)
+  const shown = geminiReading(wire, !comparing, listed)
   const listedRows =
     comparing && shown.slot !== null
       ? geminiAccountList({
@@ -89,14 +91,32 @@ function onlyActive(roster: PodUsageAntigravityRoster) {
   return actives.length === 1 ? actives[0] : null
 }
 
-/** A reading's owner stamp and the roster name the login by the same email (or one names none). */
-function sameEmail(
-  stamp: { email?: string | null },
-  entry: { email?: string | null } | null | undefined
-): boolean {
-  const stamped = stamp.email?.trim().toLowerCase()
-  const listed = entry?.email?.trim().toLowerCase()
-  return !stamped || !listed || stamped === listed
+type GoogleList = PodUsageProjectionContext['gemini']['listed']
+
+const emailKey = (email: string | null | undefined) => email?.trim().toLowerCase() || null
+
+/** Every email a login is named by: the snapshot's and the host's own list's, where they name one
+ *  (lower case, each once, in order). */
+function emailsOf(
+  entry: { email?: string | null } | null | undefined,
+  own: { email: string | null } | null | undefined
+): string[] {
+  const named = [emailKey(entry?.email), emailKey(own?.email)].flatMap((email) =>
+    email === null ? [] : [email]
+  )
+  return [...new Set(named)].sort()
+}
+
+/** The host's own list's entry for a login, where it has one. */
+function ownEntry(listed: GoogleList, id: string | null) {
+  return id === null ? undefined : listed?.accounts.find((account) => account.id === id)
+}
+
+/** A reading's owner stamp names the login by every email it is named by (or the stamp names
+ *  none). */
+function sameEmail(stamp: { email?: string | null }, emails: readonly string[]): boolean {
+  const stamped = emailKey(stamp.email)
+  return stamped === null || emails.every((email) => email === stamped)
 }
 
 /** The host's list and the snapshot name a login by the same email (or one of them names none). */
@@ -115,7 +135,9 @@ export function podGeminiEmailsAgree(
 function geminiReading(
   wire: PodUsageWire,
   /** The Gemini CLI's reading may stand in (the plain card, not a saved login's). */
-  cli: boolean
+  cli: boolean,
+  /** The host's own list of its Google logins, where it was read. */
+  listed: GoogleList
 ): { provider: PodUsageProvider; slot: string | null; unowned: boolean } {
   const limits = wire.rateLimits
   if (limits.antigravity.kind === 'invalid' || limits.antigravityTarget.kind === 'invalid') {
@@ -125,20 +147,18 @@ function geminiReading(
   const roster = limits.antigravityAccounts.kind === 'ok' ? limits.antigravityAccounts.value : []
   const activeAccount = onlyActive(roster)
   const activeId = activeAccount?.accountId ?? null
+  const emails = emailsOf(activeAccount, ownEntry(listed, activeId))
   const stamp = antigravity?.usageMetadata?.account
   const owned =
     antigravity !== null &&
     antigravity.usageMetadata?.unverifiableOwner !== true &&
     (roster.length === 0 ||
       stamp === undefined ||
-      (stamp.id !== null && stamp.id === activeId && sameEmail(stamp, activeAccount)))
+      (stamp.id !== null && stamp.id === activeId && sameEmail(stamp, emails)))
   const target = limits.antigravityTarget.kind === 'ok' ? limits.antigravityTarget.value : null
-  const slot = slotOf([
-    'antigravity',
-    target,
-    activeId,
-    activeAccount?.email?.toLowerCase() ?? null
-  ])
+  // Whose card it is, by every email the login is named by: once the host's list names it where the
+  // snapshot didn't, a card shown before is never kept as this one's.
+  const slot = slotOf(['antigravity', target, activeId, emails])
   // A reading without the owner's stamp is taken as the login in use's, but never follows it to
   // another login (rpc-pod-chat-usage-merge).
   const unowned = antigravity !== null && stamp === undefined
@@ -201,12 +221,14 @@ type GeminiListInput = {
 }
 
 /** A saved login's last reading, only when it is that login's: an Antigravity reading whose stamp
- *  names no one else (by id, nor by another email) and whose owner the host could vouch for (a
- *  reading without a stamp, as the host keeps its cache, counts for the login it is cached under). */
+ *  names no one else (by id, nor by another email than the snapshot or the host's list names it
+ *  by) and whose owner the host could vouch for (a reading without a stamp, as the host keeps its
+ *  cache, counts for the login it is cached under). */
 function cachedGeminiView(
-  id: string,
+  account: { id: string; email: string | null },
   entry: PodUsageAntigravityRoster[number] | undefined
 ): PodUsageReadingView {
+  const id = account.id
   const last = entry?.rateLimits ?? null
   const metadata = last?.usageMetadata
   if (
@@ -216,7 +238,7 @@ function cachedGeminiView(
     metadata?.invalidAttribution ||
     metadata?.unverifiableOwner === true ||
     (metadata?.account !== undefined &&
-      (metadata.account.id !== id || !sameEmail(metadata.account, entry)))
+      (metadata.account.id !== id || !sameEmail(metadata.account, emailsOf(entry, account))))
   ) {
     return POD_USAGE_UNREAD
   }
@@ -271,7 +293,7 @@ export function geminiAccountList(input: GeminiListInput): PodUsageListed | null
       active,
       blocked: null,
       hold: null,
-      reading: active ? podViewOf(input.activeView) : cachedGeminiView(account.id, entry),
+      reading: active ? podViewOf(input.activeView) : cachedGeminiView(account, entry),
       order: active ? 0 : 1 + index
     }
   })

@@ -12,7 +12,7 @@
 // &collapsed=<section id,…> (folded sections)
 // &host=offline (the host is away) &bots=<count> (limit the number of demo bots) &slowStart=1 (a new chat takes a
 // moment, to show the ＋ sheet's waiting face)
-// &usage=normal|tight|limit|partial|empty|stale|loading|unreadable|refresh-fail|multi|switch-fail|held-fail|none
+// &usage=normal|tight|limit|partial|empty|stale|loading|unreadable|refresh-fail|multi|switch-fail|held-fail|held-later|none
 // (the AI usage the demo host reports: calm, little left, a limit hit, a failed provider, nothing
 // set up, an old reading, never read, unreadable, a failing 今すぐ更新, several Claude logins to
 // compare and switch, the same with a switch whose answer never comes, or whose list couldn't be

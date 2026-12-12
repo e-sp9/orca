@@ -5,20 +5,20 @@
 // frame as it arrives, each switch as it is sent, each frame PodChat couldn't take, each stream
 // opened. Every list and switch is asked on one stream (it moves each time the stream opens or
 // closes): an answer asked on another changes nothing.
-// - A stream frame whose roster differs from the stream's last frame for any provider is a whole
-//   snapshot (a usage update never changes a roster): every provider's roster is taken from it.
-//   A frame repeating the stream's last roster may be a usage update or a whole snapshot going back
-//   to it: where it differs from the roster in force, the provider is held from that frame on.
+// - A whole snapshot (the host's `ready` or `snapshot`, its roster revision moved; the usage adapter
+//   tells one from a usage update by what the official decoder hands over) says every provider's
+//   roster anew, even the very roster of the frame before: every provider's roster is taken from it.
+//   So is a frame whose roster differs from the stream's last frame for any provider.
+//   A usage update repeats the stream's last roster: where that differs from the roster in force,
+//   the provider is held from that frame on.
 // - A list's answer (or a switch's) moves a provider's roster where it was asked after the roster
 //   in force (each request has its own number, so two lists asked together never shut each other
 //   out). Where a frame arrived after it was asked and says another roster, the two can't be put
-//   in order: the provider is held from that frame on.
+//   in order: the provider is held from that frame on, whatever was settled before.
 // - A provider is held until a roster asked or arrived after what holds it is in force: a frame
 //   PodChat couldn't take or the stream opening (every provider), or a frame or answer that couldn't
-//   be placed (that provider). A list asked before never lifts it, whatever it says. A hold that is
-//   already there keeps its start while the same frame repeats; once a read lifted it with a roster
-//   the stream still contradicts, that same disagreement holds again only after a pause, and only a
-//   few times in a row.
+//   be placed (that provider; rpc-pod-chat-usage-doubt, which also notes what a read settled and
+//   how often). A list asked before never lifts it, whatever it says.
 // - Gemini's own list (and a switch's answer) say who agy is signed in to and who is selected; that
 //   is shown over the roster in force while newer than it, never moves its order, never lifts a
 //   hold, and never stands in for a roster naming more than one login in use.
@@ -33,16 +33,14 @@ import {
   type PodUsageGeminiParts,
   type PodUsageRosterParts
 } from './rpc-pod-chat-usage-compose'
+import { createPodUsageDoubts } from './rpc-pod-chat-usage-doubt'
 import { createPodUsageSwitchWatch } from './rpc-pod-chat-usage-watch'
 import type { PodUsageRoster, PodUsageWire } from './rpc-pod-chat-usage-wire'
 
 /** A switch as it was sent: when, and on which stream. */
 export type PodUsageSentMark = { at: number; stream: number }
 
-/** After a read lifted a hold with a roster the stream still contradicts, the same disagreement
- *  holds the provider again only this long after, and only this many times in a row. */
-export const POD_USAGE_RECHECK_GAP_MS = 60_000
-export const POD_USAGE_RECHECK_LIMIT = 3
+export { POD_USAGE_RECHECK_GAP_MS, POD_USAGE_RECHECK_LIMIT } from './rpc-pod-chat-usage-doubt'
 
 /** Why a provider can't be switched now: the stream just opened and hasn't said its roster yet, a
  *  frame PodChat couldn't take, or a frame or answer that couldn't be placed in order. */
@@ -70,7 +68,6 @@ export type PodUsageRosterTake = {
 }
 
 type PerProvider<T> = Record<PodUsageProviderId, T>
-type Settled = { stream: string; roster: string; at: number; count: number }
 
 const perProvider = <T>(value: T): PerProvider<T> => ({
   claude: value,
@@ -88,10 +85,6 @@ export function createPodUsageRosters() {
    *  stream opening, whichever came last. */
   let barrier = 0
   let barrierKind: 'opening' | 'invalid' = 'opening'
-  /** When a frame or answer that couldn't be placed arrived; null when none holds the provider. */
-  const doubt = perProvider<number | null>(null)
-  /** The disagreement a read last lifted: the stream's roster, the one in force, when, how often. */
-  const settled = perProvider<Settled | null>(null)
   /** Moves each time the stream opens or closes. */
   let stream = 0
   /** The stream's own last frame: when it arrived and its roster per provider. Null until its
@@ -115,11 +108,13 @@ export function createPodUsageRosters() {
       return base
     }
     const { activeAccountId, selectedAccountId } = google.state
-    // Selected only where the snapshot says who is (an older host leaves it out).
+    // Selected only where the snapshot says who is: the host marks the selected login alone and
+    // leaves the others out, an older host leaves out every one.
+    const saysSelected = accounts.value.some((entry) => entry.selected !== undefined)
     const value = accounts.value.map((entry) => ({
       ...entry,
       active: entry.accountId === activeAccountId,
-      selected: entry.selected === undefined ? undefined : entry.accountId === selectedAccountId
+      selected: saysSelected ? entry.accountId === selectedAccountId : undefined
     }))
     return { ...base, gemini: { ...base.gemini, accounts: { kind: 'ok', value } } }
   }
@@ -163,57 +158,49 @@ export function createPodUsageRosters() {
     }
   })
 
-  /** The roster in force for a provider and the stream's own last one differ, from `since`: hold
-   *  it, unless a hold already waits on this disagreement or a read just lifted the same one. */
-  const disagree = (id: PodUsageProviderId, since: number, streamKey: string) => {
-    if (doubt[id] !== null || !base) {
-      return
-    }
-    const lifted = settled[id]
-    if (
-      lifted &&
-      lifted.stream === streamKey &&
-      lifted.roster === keyOf(base, id) &&
-      (Date.now() - lifted.at < POD_USAGE_RECHECK_GAP_MS || lifted.count >= POD_USAGE_RECHECK_LIMIT)
-    ) {
-      return
-    }
-    doubt[id] = since
+  /** An answer asked at `asked` (a list, a switch's, Gemini's own list), taken or not: what it says
+   *  of who is signed in to the login switched to, for the switch being watched. */
+  const vouch = (
+    asked: number,
+    parts: PodUsageRosterParts,
+    listed: AntigravityAccountState | null
+  ) => {
+    watch.answered(asked, (id, accountId) => podLoginIdentity(parts, id, accountId, listed))
   }
 
-  /** Puts `roster` in force for a provider, as asked or arrived at `at`. */
+  /** Frames and answers that couldn't be placed, and what reads settled of them. */
+  const doubts = createPodUsageDoubts({
+    stream: (id) => last?.keys[id],
+    inForce: (id) => (base ? keyOf(base, id) : null)
+  })
+
+  /** Puts `roster` in force for a provider, as asked or arrived at `at`: true where that settled
+   *  a hold (rpc-pod-chat-usage-doubt). */
   const adopt = (
     id: PodUsageProviderId,
     roster: PodUsageRosterParts[PodUsageProviderId],
     at: number
-  ) => {
+  ): boolean => {
     base = base ? { ...base, [id]: roster } : null
     accepted[id] = at
-    const held = doubt[id]
-    if (held !== null && at > held && base) {
-      doubt[id] = null
-      const streamKey = last?.keys[id]
-      const rosterKey = keyOf(base, id)
-      const before = settled[id]
-      settled[id] =
-        streamKey != null && streamKey !== rosterKey
-          ? {
-              stream: streamKey,
-              roster: rosterKey,
-              at: Date.now(),
-              count:
-                before?.stream === streamKey && before.roster === rosterKey ? before.count + 1 : 1
-            }
-          : null
-    }
+    return doubts.settle(id, at)
   }
 
-  /** A roster known as of `at` (a list's or a switch's answer): where a frame arrived since and
-   *  says another, the provider is held from that frame on. */
-  const placeAgainstStream = (id: PodUsageProviderId, at: number) => {
+  /** A roster known as of `at` (a list's or a switch's answer) put in force: where a frame arrived
+   *  since and says another, the provider is held from that frame on, whatever an earlier read
+   *  settled. Only a read that settled a hold with this answer (asked after the hold's frame, and
+   *  counted) stands for the same frame repeated meanwhile. */
+  const placeAgainstStream = (id: PodUsageProviderId, at: number, settledHold: boolean) => {
     const streamKey = last?.keys[id]
-    if (last && base && last.at > at && streamKey != null && streamKey !== keyOf(base, id)) {
-      disagree(id, last.at, streamKey)
+    if (
+      !settledHold &&
+      last &&
+      base &&
+      last.at > at &&
+      streamKey != null &&
+      streamKey !== keyOf(base, id)
+    ) {
+      doubts.disagree(id, last.at, streamKey, true)
     }
   }
 
@@ -228,7 +215,7 @@ export function createPodUsageRosters() {
   }
 
   const holdOf = (id: PodUsageProviderId): PodUsageRosterHold =>
-    doubt[id] !== null ? 'doubt' : accepted[id] <= barrier ? barrierKind : null
+    doubts.held(id) ? 'doubt' : accepted[id] <= barrier ? barrierKind : null
 
   return {
     /** A list or Gemini list being asked: its own number. */
@@ -240,14 +227,15 @@ export function createPodUsageRosters() {
       target: string | null,
       before: string | null | undefined
     ): PodUsageSentMark {
-      watch.start(id, target, before)
-      return { at: (clock += 1), stream }
+      const at = (clock += 1)
+      watch.start(id, target, before, at)
+      return { at, stream }
     },
     /** What the rosters said of the switch since it was sent (rpc-pod-chat-usage-watch). */
     verdict: watch.verdict,
     unwatch: watch.stop,
-    /** A stream frame. */
-    takeStream(wire: PodUsageWire): PodUsageRosterTake {
+    /** A stream frame: a whole snapshot, or a usage update of the stream's last one. */
+    takeStream(wire: PodUsageWire, kind: 'whole' | 'usage'): PodUsageRosterTake {
       const at = (clock += 1)
       const incoming = podRosterPartsOf(wire)
       const keys: PerProvider<string> = {
@@ -256,7 +244,9 @@ export function createPodUsageRosters() {
         gemini: keyOf(incoming, 'gemini')
       }
       const previous = last
+      last = { at, keys }
       const whole =
+        kind === 'whole' ||
         previous === null ||
         POD_USAGE_PROVIDERS.some(
           (id) => previous.keys[id] != null && previous.keys[id] !== keys[id]
@@ -269,10 +259,10 @@ export function createPodUsageRosters() {
         if (whole || (previous?.keys[id] == null && accepted[id] < unreadAt)) {
           adopt(id, incoming[id], at)
         } else if (keys[id] !== keyOf(base, id)) {
-          disagree(id, at, keys[id])
+          doubts.disagree(id, at, keys[id])
         }
       }
-      last = { at, keys }
+      doubts.review()
       return taken(wire)
     },
     /** A list's answer, asked at `asked`. */
@@ -281,30 +271,51 @@ export function createPodUsageRosters() {
       if (!base) {
         base = incoming
       }
+      vouch(asked, incoming, google?.state ?? null)
       for (const id of POD_USAGE_PROVIDERS) {
         if (asked > accepted[id]) {
-          adopt(id, incoming[id], asked)
-          placeAgainstStream(id, asked)
+          placeAgainstStream(id, asked, adopt(id, incoming[id], asked))
         }
       }
+      doubts.review()
       return taken(wire)
     },
     /** A Claude or ChatGPT switch's answer: the host's roster right after it, taken where nothing
-     *  moved that provider since it was sent on this stream. */
+     *  moved that provider since it was sent on this stream (who it says is signed in to the login
+     *  switched to counts either way). */
     takeSelected(id: 'claude' | 'chatgpt', roster: PodUsageRoster, sent: PodUsageSentMark) {
-      if (!base || sent.stream !== stream || sent.at <= accepted[id]) {
+      if (!base || sent.stream !== stream) {
         return false
       }
-      adopt(id, { ...base[id], roster: { kind: 'ok', value: roster } }, sent.at)
-      placeAgainstStream(id, sent.at)
+      vouch(
+        sent.at,
+        { ...base, [id]: { ...base[id], roster: { kind: 'ok', value: roster } } },
+        null
+      )
+      if (sent.at <= accepted[id]) {
+        return false
+      }
+      placeAgainstStream(
+        id,
+        sent.at,
+        adopt(id, { ...base[id], roster: { kind: 'ok', value: roster } }, sent.at)
+      )
+      doubts.review()
       watch.observe()
       return true
     },
     /** Who agy is signed in to now and who is selected, by Gemini's own list (asked at `at`) or a
      *  switch's answer (sent at `at` on the stream `sentOn`): shown while newer than the roster in
-     *  force, never lifting a hold. */
+     *  force, never lifting a hold (who it says is signed in to the login switched to counts
+     *  either way). */
     takeGemini(state: AntigravityAccountState, at: number, sentOn: number): boolean {
-      if (sentOn !== stream || (google !== null && at <= google.at)) {
+      if (sentOn !== stream) {
+        return false
+      }
+      if (base) {
+        vouch(at, base, state)
+      }
+      if (google !== null && at <= google.at) {
         return false
       }
       google = { state, at }
@@ -322,14 +333,15 @@ export function createPodUsageRosters() {
         last = { at: barrier, keys: perProvider<string | null>(null) }
         unreadAt = barrier
       }
+      doubts.review()
     },
     /** Why this provider can't be switched now; null when nothing holds it. */
     holdOf,
     /** This provider's roster can be switched: read since the stream opened and since the last
      *  frame PodChat couldn't take, and nothing waits to be placed. */
     trusted: (id: PodUsageProviderId): boolean => holdOf(id) === null,
-    /** A frame or answer waits for a list to be placed. */
-    doubted: (): boolean => POD_USAGE_PROVIDERS.some((id) => doubt[id] !== null),
+    /** A frame or answer waits for a list to be placed, one a read is still asked for on its own. */
+    doubted: doubts.wanted,
     /** A provider needs a roster read after the last frame PodChat couldn't take. */
     unread: (): boolean =>
       barrierKind === 'invalid' && POD_USAGE_PROVIDERS.some((id) => accepted[id] <= barrier),
@@ -357,10 +369,14 @@ export function createPodUsageRosters() {
       google = null
       barrier = clock += 1
       barrierKind = 'opening'
+      doubts.review()
     },
-    /** The stream closed: what was asked on it changes nothing any more. */
+    /** The stream closed: what was asked on it changes nothing any more, and nothing settled on it
+     *  counts. */
     streamClosed() {
       stream += 1
+      last = null
+      doubts.review()
     },
     /** The stream there is now. */
     stream: () => stream

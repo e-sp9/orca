@@ -145,25 +145,49 @@ const latest = (setup: ReturnType<typeof usageHarness>, method: string) => {
   throw new Error(`no ${method} asked`)
 }
 
+/** A usage update of Claude's card alone: every other part as the stream's last whole snapshot. */
+function claudeUpdate(rosterRevision: number) {
+  const reading = hostUsageSnapshot(NOW).rateLimits.claude
+  return {
+    type: 'usageDelta',
+    rosterRevision,
+    updates: [
+      {
+        provider: 'claude',
+        accountId: null,
+        isFetching: false,
+        rateLimits: { ...reading, updatedAt: NOW + MINUTE }
+      }
+    ]
+  }
+}
+
 describe('a card without its owner’s stamp', () => {
-  it('never lands under the login switched to from a frame still naming the one before (Sol M1)', async () => {
+  it('never lands under the login switched to from a whole snapshot still naming the one before, which is taken as it is (Sol M1, Sol B1)', async () => {
     const { setup, outcome } = await asked(unstamped)
     nth(setup, 2, SELECT).reply(listed('ag-account-66'))
     await settle()
     expect(setup.inUse('gemini')).toBe(SECOND)
-    // A whole snapshot still naming the first login in use, its card a moment newer at 92%.
-    setup.push({ type: 'snapshot', rosterRevision: 1, snapshot: snapshot(unstamped, card(92, 1)) })
-    expect(setup.inUse('gemini')).toBe(SECOND)
-    expect(shows(setup, 92)).toBe(false)
+    // A whole snapshot still naming the first login in use, its card a moment newer at 92%: the
+    // first login is in use by it, and the card is that login's.
+    setup.push({ type: 'snapshot', rosterRevision: 2, snapshot: snapshot(unstamped, card(92, 1)) })
+    expect(setup.inUse('gemini')).toBe(FIRST)
+    expect(setup.accounts('gemini')?.held).toBe(false)
     nth(setup, 3, GOOGLE).reply(listed('ag-account-66'))
     await settle()
     nth(setup, 4, LIST).reply(snapshot(secondInUse(), unstamped))
-    await expect(outcome).resolves.toEqual({ status: 'ok' })
+    await expect(outcome).resolves.toEqual({ status: 'failed', reason: 'unknown-result' })
+    // The read back, asked after that snapshot, names the second login: the 92% never follows it.
+    expect(setup.inUse('gemini')).toBe(SECOND)
     expect(shows(setup, 92)).toBe(false)
   })
 
   it('never lands there once switched, nor after the read that lifts the hold; nor one stamped with another email (Astra M3)', async () => {
-    const { setup, outcome } = await asked(unstamped)
+    const { setup, outcome } = await asked((value) => {
+      unstamped(value)
+      card(83, 0)(value)
+    })
+    expect(shows(setup, 83)).toBe(true)
     nth(setup, 2, SELECT).reply(listed('ag-account-66'))
     await settle()
     nth(setup, 3, GOOGLE).reply(listed('ag-account-66'))
@@ -171,12 +195,10 @@ describe('a card without its owner’s stamp', () => {
     nth(setup, 4, LIST).reply(snapshot(secondInUse(), unstamped))
     await expect(outcome).resolves.toEqual({ status: 'ok' })
     expect(setup.provider('gemini')?.groups).toEqual([])
-    // The stream still names the first login, its card a minute newer at 83%: held, never shown.
-    setup.push({
-      type: 'snapshot',
-      rosterRevision: 1,
-      snapshot: snapshot(unstamped, card(83, MINUTE))
-    })
+    expect(shows(setup, 83)).toBe(false)
+    // A usage update of the stream's old roster (the first login in use, its 83% card): held,
+    // never shown.
+    setup.push(claudeUpdate(1))
     expect(setup.accounts('gemini')?.held).toBe(true)
     expect(shows(setup, 83)).toBe(false)
     expect(setup.sent().at(-1)).toEqual(['accounts.list', { refreshUsage: false }])

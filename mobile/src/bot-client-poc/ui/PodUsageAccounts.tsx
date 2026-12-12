@@ -7,6 +7,9 @@
 // shows whom they switch to; two logins of one name are named with their second line wherever one
 // must be told from the other (a screen reader's row, the question, the buttons). Once asked, the
 // question takes the keyboard's and the screen reader's focus, so it is read before the buttons.
+// Where the host's list is read again while it is asked, the question stays with 切り替える waiting,
+// and says why under the buttons (the list is being read, or its read failed and 今すぐ更新 reads
+// it again), so nothing has to be withdrawn to find out.
 import { useRef, type ComponentRef } from 'react'
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import {
@@ -195,6 +198,17 @@ function SwitchArea(props: {
             </Text>
           </Pressable>
         </View>
+        {/* Held while asked: why 切り替える waits, right under it, and said when it changes. */}
+        {view.held && !switching ? (
+          <Text
+            testID={`${testID}-held`}
+            accessibilityLiveRegion="polite"
+            aria-live="polite"
+            style={[styles.heldNote, { color: theme.ink2 }]}
+          >
+            {view.checkFailed ? POD_USAGE_HELD_FAILED_SWITCH : POD_USAGE_HELD_SWITCH}
+          </Text>
+        ) : null}
       </View>
     )
   }
@@ -378,6 +392,7 @@ const styles = StyleSheet.create({
   summaryStrong: { fontWeight: '700' },
   opened: { paddingBottom: 12 },
   note: { fontSize: 12.5, lineHeight: 18, paddingHorizontal: 16, paddingTop: 8 },
+  heldNote: { fontSize: 12.5, lineHeight: 18 },
   switchButton: {
     minHeight: POD_MIN_TAP_TARGET,
     marginHorizontal: 16,

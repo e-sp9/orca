@@ -26,25 +26,25 @@ function hidden(code: number): boolean {
 const ID_LIKE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f-]{20,})$/i
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
 /**
- * A folder, at the start or after a space, a mark or a bracket (`作業先=/Users/…`, `個人用：/…`):
- * any absolute path (`/example`, `/Users/…`, `//server/…`), a home folder (`~/…`, `~someone/…`),
- * a Windows drive (`C:\…`) or share (`\\server\…`).
+ * A folder, at the start or after a space, a mark or a bracket (`作業先=/Users/…`, `個人用：/…`,
+ * `仕事・/…`, `保存先→/…`): any absolute path (`/example`, `/Users/…`, `//server/…`), a home folder
+ * (`~/…`, `~someone/…`), a Windows drive (`C:\…`) or share (`\\server\…`).
  */
 const PATH =
-  /(?:^|[\s=:;,|(){}[\]<>"'`“”‘’：；，、。（）［］｛｝〈〉《》「」『』【】＝])(?:\/(?=\S)|~[^\s\\/]*[\\/]|[A-Za-z]:[\\/]|\\\\)/
+  /(?:^|[\s=:;,|(){}[\]<>"'`“”‘’：；，、。（）［］｛｝〈〉《》「」『』【】＝・･→⇒➡])(?:\/(?=\S)|~[^\s\\/]*[\\/]|[A-Za-z]:[\\/]|\\\\)/
 /**
- * A folder anywhere, whatever comes before it (`仕事・/Users/…`, `保存先→/…`, `組織#C:\…`): two or
- * more levels with no space around a slash (`/Users/demo/key`; `A / B` is a name), a hidden folder
- * (`/.config`), a home folder (`~/`, `~someone/`), a Windows drive (`C:\`, `C:/`) or share
- * (`\\server\`).
+ * A folder anywhere, whatever comes before it (`仕事・/Users/…`, `領収書→/home/太郎/…`, `組織#C:\…`),
+ * its folders named in any script (`/利用者/例/鍵`): two or more levels with no space around a slash
+ * (`/Users/demo/key`; `A / B` and `R&D/営業` are names), a hidden folder (`/.config`), a home folder
+ * (`~/`, `~someone/`), a Windows drive (`C:\`, `C:/`) or share (`\\server\`).
  */
 const PATH_ANYWHERE = [
-  /\/(?:[\w.-]+\/)+[\w.-]+/,
-  /\/\.[\w-]/,
-  /~[\w.-]*[\\/]/,
+  /\/(?:[^\s/\\]+\/)+[^\s/\\]+/u,
+  /\/\.[^\s/\\.]/u,
+  /~[^\s/\\~]*[\\/]/u,
   /[A-Za-z]:\\/,
   /(?:^|[^A-Za-z0-9])[A-Za-z]:\//,
-  /\\\\[\w.-]+\\/
+  /\\\\[^\s/\\]+\\/u
 ]
 
 /** The text names a folder somewhere in it. */
@@ -92,8 +92,10 @@ export function podShownName(
  * A login's email as the sheet shows it. The email is the owner's own sign-in name and is shown as
  * it is, even in the rare case that a real address contains one of the host's internal names (an
  * address at a domain of that name): it is the person's address, never an internal id, and the sheet
- * alone shows it. Anything that isn't an address is not shown: no @, a space or a control or
- * direction mark anywhere in it, a slash or backslash (`local@/Users/me/.config`), an id, a folder.
+ * alone shows it. Anything that isn't an address is not shown (and, for Claude's System default,
+ * never says a login is there): not exactly one @ with something on each side of it (`@`, `user@`,
+ * `@example.com`, `a@@b`), a space or a control or direction mark anywhere in it, a slash or
+ * backslash (`local@/Users/me/.config`), an id, a folder.
  */
 export function podShownEmail(
   value: string | null | undefined,
@@ -107,7 +109,7 @@ export function podShownEmail(
   if (
     !label ||
     label !== trimmed ||
-    !label.includes('@') ||
+    !addressShaped(label) ||
     /[\s/\\]/.test(label) ||
     ids.has(label.toLowerCase()) ||
     UUID.test(label) ||
@@ -116,6 +118,12 @@ export function podShownEmail(
     return null
   }
   return label
+}
+
+/** Exactly one @, with something before it and after it. */
+function addressShaped(label: string): boolean {
+  const at = label.indexOf('@')
+  return at > 0 && at === label.lastIndexOf('@') && at < label.length - 1
 }
 
 /** The label is one of the host's ids, or holds one long enough to be one (`prov-acct-9 (work)`). */

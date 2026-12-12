@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PodUsageAccount, PodUsageProvider } from '../core/pod-usage-model'
-import { podLoginLabel } from './rpc-pod-chat-usage-labels'
+import { podLoginLabel, podShownEmail, podShownName } from './rpc-pod-chat-usage-labels'
 import { createPodUsageAccountKeys } from './rpc-pod-chat-usage-keys'
 import { projectPodUsage } from './rpc-pod-chat-usage-projection'
 import { createPodClaudeSystemSignIn } from './rpc-pod-chat-usage-signin'
@@ -587,6 +587,56 @@ describe('names the sheet shows', () => {
       })
       expect(rows(claude)[0], displayName).toMatchObject({ name: displayName })
       expect(rows(claude)[0].detail, displayName).toContain('person@example.test')
+    }
+  })
+})
+
+describe('names and emails in any script (Round 4)', () => {
+  it('never shows a name holding a folder of two or more levels in any script, after any mark (Sol M4, Astra M3)', () => {
+    for (const displayName of [
+      '仕事・/利用者/例/鍵',
+      '仕事・/Users/山田/資料',
+      '領収書→/home/太郎/docs',
+      'メモ:/山田/資料',
+      '控え（/ユーザー/花子/書類）',
+      '保存先⇒/データ/年度',
+      '仕事・/鍵',
+      '設定/.設定',
+      '~山田/書類',
+      '経理#C:\\ユーザー\\山田',
+      '経理→D:/山田/書類',
+      '共有#\\\\サーバー\\共有'
+    ]) {
+      expect(podShownName(displayName, new Set()), displayName).toBeNull()
+      const [claude] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName })
+      })
+      expect(rows(claude)[0], displayName).toMatchObject({ name: 'person@example.test' })
+      // As the second line telling two logins of one email apart, too.
+      const [twins] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName: undefined })
+        Object.assign(snapshot.claude.accounts[1], { organizationName: displayName })
+      })
+      expect(JSON.stringify(rows(twins)), displayName).not.toContain(displayName)
+    }
+  })
+
+  it('keeps a name with spaces around its slash, or one slash between two words', () => {
+    for (const displayName of ['A / B', 'R&D/営業', '開発/営業', '仕事 / 個人']) {
+      expect(podShownName(displayName, new Set()), displayName).toBe(displayName)
+      const [claude] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName })
+      })
+      expect(rows(claude)[0], displayName).toMatchObject({ name: displayName })
+    }
+  })
+
+  it('shows an email only with exactly one @ and something on each side (Sol B2, Astra m3)', () => {
+    for (const email of ['@', 'user@', '@example.com', 'a@@b', 'a@b@c', ' @ ', 'a@ b']) {
+      expect(podShownEmail(email, new Set()), email).toBeNull()
+    }
+    for (const email of ['person@example.test', 'a@b', '山田@例え.jp']) {
+      expect(podShownEmail(email, new Set()), email).toBe(email)
     }
   })
 })
