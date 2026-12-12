@@ -5,9 +5,13 @@
 // order of the list's answer and the frame; nor may one that signs a login out (Sol R4 B1) be passed
 // over because a read just settled the same. Nor may a whole snapshot moving another provider's
 // roster alone, nor the first frame after one the official decoder refused (Astra R5b B1, Fable
-// R5b M1). Every payload goes through JSON and the official decoder, as the host's does.
+// R5b M1). Nor a whole snapshot moving ChatGPT's own roster, nor the first frame after one PodChat
+// couldn't take that matches the roster in force while the list first finding System default
+// signed out is still out (Astra R5c B1, Fable R5c m1, m2). Every payload goes through JSON and the
+// official decoder, as the host's does.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { POD_USAGE_RECHECK_GAP_MS, POD_USAGE_RECHECK_LIMIT } from './rpc-pod-chat-usage'
+import { PodUsageWireSchema } from './rpc-pod-chat-usage-wire'
 import {
   HOUR,
   MINUTE,
@@ -474,4 +478,243 @@ describe('the first frame after one the official decoder refused (Astra R5b B1, 
       ['accounts.selectCodex', { accountId: 'acct-codex-b' }]
     ])
   })
+})
+
+const THIRD = 'third@example.test'
+
+/** ChatGPT's own roster moved on the PC, and the names the sheet then shows, System default aside. */
+const CHATGPT_MOVES = {
+  'its unused saved account renamed': {
+    bend: (value: HostUsageSnapshot) => {
+      Object.assign(value.codex.accounts[1], { displayName: RENAMED })
+    },
+    names: [B, RENAMED]
+  },
+  'one more account saved': {
+    bend: (value: HostUsageSnapshot) => {
+      value.codex.accounts.push({ ...value.codex.accounts[0], id: 'acct-codex-c', email: THIRD })
+    },
+    names: [B, SECOND, THIRD]
+  },
+  'its other saved account put in use': {
+    bend: (value: HostUsageSnapshot) => {
+      Object.assign(value.codex, {
+        activeAccountId: 'acct-codex-b',
+        activeAccountIdsByRuntime: { host: 'acct-codex-b', wsl: {} }
+      })
+    },
+    names: [SECOND, B]
+  }
+}
+
+describe('a whole snapshot moving ChatGPT’s own roster, read before System default signed out (Astra R5c B1, Fable R5c m2)', () => {
+  for (const [moved, { bend, names }] of Object.entries(CHATGPT_MOVES)) {
+    for (const [name, link] of Object.entries(LINKS)) {
+      for (const order of ['list first', 'list after the snapshot'] as const) {
+        it(`never sends a switch to System default, ${moved}, ${name}, ${order}`, async () => {
+          const setup = harness()
+          setup.send(link.ready(snapshot(codexDefault(true))))
+          expect(setup.names('chatgpt')).toEqual([B, SECOND, SYSTEM])
+          const before = { key: setup.keyOf('chatgpt', SYSTEM), revision: 0 }
+          // The PC moves ChatGPT's roster and reads it for that news, then waits on the readings;
+          // meanwhile System default signs out, and the sheet's read says so.
+          const listed = snapshot(codexDefault(false), bend)
+          const news = snapshot(codexDefault(true), bend)
+          setup.usage.readStaleUsage()
+          const read = setup.lastAsked()
+          if (order === 'list first') {
+            read.reply(listed)
+            await settle()
+            expect(setup.names('chatgpt')).toEqual(names)
+          }
+          setup.send(link.whole(news, 2))
+          if (order === 'list after the snapshot') {
+            read.reply(listed)
+            await settle()
+          }
+          // Held either way, one read asked after the snapshot: the list in force stays where it
+          // came first, the snapshot (its System default held) where it came first.
+          expect(setup.names('chatgpt')).toEqual(
+            order === 'list first' ? names : [...names, SYSTEM]
+          )
+          expect(setup.accounts('chatgpt')?.held).toBe(true)
+          expect(setup.sentOf('accounts.list')).toHaveLength(2)
+          expect(setup.sent().at(-1)).toEqual(['accounts.list', { refreshUsage: false }])
+          before.revision = setup.revisionOf('chatgpt')
+          await expect(
+            setup.usage.switchUsageAccount('chatgpt', before.key, before.revision)
+          ).resolves.toMatchObject({ status: 'failed' })
+          await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toMatchObject({
+            status: 'failed'
+          })
+          // The read asked after it says signed out too: System default is gone.
+          setup.lastAsked().reply(listed)
+          await settle()
+          expect(setup.accounts('chatgpt')).toMatchObject({ held: false })
+          expect(setup.names('chatgpt')).toEqual(names)
+          for (const used of [20, 21]) {
+            setup.send(link.update(used, news, 2))
+            await settle()
+            expect(setup.names('chatgpt')).toEqual(names)
+          }
+          await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toMatchObject({
+            status: 'failed'
+          })
+          expect(setup.sentOf('accounts.selectCodex')).toEqual([])
+        })
+      }
+    }
+  }
+
+  for (const [name, link] of Object.entries(LINKS)) {
+    it(`lets System default be switched to once a read after the snapshot finds it signed in again, ${name}`, async () => {
+      const setup = harness()
+      setup.send(link.ready(snapshot(codexDefault(true))))
+      setup.usage.readStaleUsage()
+      setup.lastAsked().reply(snapshot(codexDefault(false)))
+      await settle()
+      expect(setup.names('chatgpt')).toEqual([B, SECOND])
+      // Signed in again on the PC, the other saved account renamed: held until a read after it.
+      const back = snapshot(
+        codexDefault(true),
+        CHATGPT_MOVES['its unused saved account renamed'].bend
+      )
+      setup.send(link.whole(back, 2))
+      expect(setup.accounts('chatgpt')?.held).toBe(true)
+      expect(setup.sent().at(-1)).toEqual(['accounts.list', { refreshUsage: false }])
+      setup.lastAsked().reply(back)
+      await settle()
+      expect(setup.accounts('chatgpt')).toMatchObject({ held: false })
+      expect(setup.names('chatgpt')).toEqual([B, RENAMED, SYSTEM])
+      void setup.switchTo('chatgpt', SYSTEM)
+      expect(setup.sentOf('accounts.selectCodex')).toEqual([
+        ['accounts.selectCodex', { accountId: null }]
+      ])
+    })
+  }
+})
+
+/** A frame PodChat couldn't take, over the stream's roster from before System default signed out:
+ *  Claude's card at 104%, which the official decoder refuses, or one it hands over that PodChat's
+ *  own schema can't read. */
+const MISSES = {
+  'refused by the official decoder': { used: 104, unreadable: false },
+  'unreadable by PodChat’s own schema': { used: 50, unreadable: true }
+}
+
+function miss(
+  setup: ReturnType<typeof harness>,
+  link: Link,
+  { used, unreadable }: (typeof MISSES)[keyof typeof MISSES]
+) {
+  const spy = unreadable
+    ? vi
+        .spyOn(PodUsageWireSchema, 'safeParse')
+        .mockReturnValueOnce(PodUsageWireSchema.safeParse(null))
+    : null
+  setup.send(link.update(used, snapshot(codexDefault(true))))
+  spy?.mockRestore()
+}
+
+/** The next frame, ChatGPT's roster as before the sign-out: on a link that doesn't take usage
+ *  updates, Claude's card at 19%; on one that does, Claude's B renamed, read before the sign-out (a
+ *  whole snapshot, all the decoder takes after one it refused). */
+function next(link: Link) {
+  return link === plain
+    ? plain.update(19, snapshot(codexDefault(true)))
+    : delta.whole(snapshot(codexDefault(true), claudeAt(19), renamed), 2)
+}
+
+/** What a list read after the sign-out says: Claude's B renamed too where the next frame says so. */
+const signedOutOn = (link: Link) =>
+  snapshot(codexDefault(false), ...(link === delta ? [renamed] : []))
+
+describe('the first frame after one PodChat couldn’t take, matching the roster in force, before the list first finding System default signed out (Astra R5c B1, Fable R5c m1)', () => {
+  for (const [kind, way] of Object.entries(MISSES)) {
+    for (const [name, link] of Object.entries(LINKS)) {
+      for (const order of ['stand-in first', 'stand-in after the frame'] as const) {
+        it(`never sends a switch to System default, ${kind}, ${name}, ${order}`, async () => {
+          const setup = harness()
+          setup.send(link.ready(snapshot(codexDefault(true))))
+          // The sheet's read as it opens finds System default signed in still.
+          setup.usage.readStaleUsage()
+          setup.lastAsked().reply(snapshot(codexDefault(true)))
+          await settle()
+          expect(setup.names('chatgpt')).toEqual([B, SECOND, SYSTEM])
+          // System default signs out; a frame PodChat can't take: held, a stand-in asked.
+          miss(setup, link, way)
+          expect(setup.accounts('chatgpt')?.held).toBe(true)
+          expect(setup.sentOf('accounts.list')).toHaveLength(2)
+          const standIn = setup.lastAsked()
+          const signedOut = signedOutOn(link)
+          if (order === 'stand-in first') {
+            standIn.reply(signedOut)
+            await settle()
+            expect(setup.names('chatgpt')).toEqual([B, SECOND])
+            expect(setup.accounts('chatgpt')?.held).toBe(false)
+          }
+          const asked = setup.pending.length
+          setup.send(next(link))
+          if (order === 'stand-in after the frame') {
+            // The frame matched the roster in force: the stand-in, asked before it, still counts.
+            standIn.reply(signedOut)
+            await settle()
+          }
+          expect(setup.names('chatgpt')).toEqual([B, SECOND])
+          expect(setup.accounts('chatgpt')?.held).toBe(true)
+          const after = setup.pending.slice(asked)
+          expect(after.map((request) => request.method)).toContain('accounts.list')
+          await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toMatchObject({
+            status: 'failed'
+          })
+          // Every read asked after the frame says signed out too.
+          for (const request of after) {
+            request.reply(signedOut)
+          }
+          await settle()
+          expect(setup.accounts('chatgpt')).toMatchObject({ held: false })
+          expect(setup.names('chatgpt')).toEqual([B, SECOND])
+          await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toMatchObject({
+            status: 'failed'
+          })
+          expect(setup.sentOf('accounts.selectCodex')).toEqual([])
+        })
+      }
+    }
+  }
+
+  for (const [name, link] of Object.entries(LINKS)) {
+    it(`never sends one where 今すぐ更新, out across both frames, first finds it signed out, ${name}`, async () => {
+      const setup = harness()
+      setup.send(link.ready(snapshot(codexDefault(true))))
+      void setup.usage.refreshUsage()
+      const refreshed = setup.lastAsked()
+      miss(setup, link, MISSES['refused by the official decoder'])
+      expect(setup.accounts('chatgpt')?.held).toBe(true)
+      const standIn = setup.lastAsked()
+      expect(standIn).not.toBe(refreshed)
+      const asked = setup.pending.length
+      setup.send(next(link))
+      const signedOut = signedOutOn(link)
+      refreshed.reply(signedOut)
+      await settle()
+      expect(setup.names('chatgpt')).toEqual([B, SECOND])
+      expect(setup.accounts('chatgpt')?.held).toBe(true)
+      const after = setup.pending.slice(asked)
+      expect(after.map((request) => request.method)).toContain('accounts.list')
+      await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toMatchObject({
+        status: 'failed'
+      })
+      for (const request of [standIn, ...after]) {
+        request.reply(signedOut)
+      }
+      await settle()
+      expect(setup.accounts('chatgpt')).toMatchObject({ held: false })
+      expect(setup.names('chatgpt')).toEqual([B, SECOND])
+      await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toMatchObject({
+        status: 'failed'
+      })
+      expect(setup.sentOf('accounts.selectCodex')).toEqual([])
+    })
+  }
 })

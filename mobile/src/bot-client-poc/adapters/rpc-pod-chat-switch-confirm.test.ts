@@ -74,13 +74,17 @@ describe('a Claude switch whose answer the rosters didn’t take', () => {
     const outcome = setup.switchTo('claude', B)
     setup.pending[0].reply(snapshot(claudeOn('acct-claude-b')).claude)
     await settle()
-    // While the read back is out, the stream names B: the read back, asked before, moves nothing.
+    // While the read back is out, the stream names B: the read back, asked before, moves nothing,
+    // but holds Claude, so it is read back once more after the frame.
     setup.push({
       type: 'snapshot',
       rosterRevision: 2,
       snapshot: snapshot(claudeOn('acct-claude-b'))
     })
     setup.pending[1].reply(snapshot(claudeOn('acct-claude-b'), otherB))
+    await settle()
+    expect(setup.sentOf('accounts.list')).toHaveLength(2)
+    setup.pending[2].reply(snapshot(claudeOn('acct-claude-b')))
     await expect(outcome).resolves.toEqual(UNKNOWN)
     expect(setup.inUse()).toBe(B)
   })
@@ -131,13 +135,17 @@ describe('a Claude switch to a login the host says needs signing in again', () =
     const outcome = setup.switchTo('claude', B)
     setup.pending[0].reply(snapshot(claudeOn('acct-claude-b')).claude)
     await settle()
-    // The stream names B, signed in, while the read back is out: the read back moves nothing.
+    // The stream names B, signed in, while the read back is out: the read back moves nothing,
+    // but holds Claude, so it is read back once more after the frame.
     setup.push({
       type: 'snapshot',
       rosterRevision: 2,
       snapshot: snapshot(claudeOn('acct-claude-b'))
     })
     setup.pending[1].reply(snapshot(claudeOn('acct-claude-b'), needsB))
+    await settle()
+    expect(setup.sentOf('accounts.list')).toHaveLength(2)
+    setup.pending[2].reply(snapshot(claudeOn('acct-claude-b')))
     await expect(outcome).resolves.toEqual(UNKNOWN)
     expect(setup.inUse()).toBe(B)
   })

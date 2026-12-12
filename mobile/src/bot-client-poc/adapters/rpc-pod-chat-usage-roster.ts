@@ -7,6 +7,10 @@
 // closes): an answer asked on another changes nothing.
 // - Each provider is told apart: a frame says a provider's roster anew only where it differs from
 //   what the stream last said of that provider, and only that provider's roster is taken from it.
+//   Where the roster in force is an answer (a list's or a switch's) taking back a login the stream
+//   last let one switch to, and one the frame lets one switch to, the two can't be put in order (the
+//   host may have read the frame before that answer, waiting on the readings before sending it):
+//   the answer stays in force, and the provider is held from that frame on.
 //   A frame repeating the stream's last roster of a provider may be a usage update, or a snapshot
 //   the host sends for one on a link that doesn't take usage updates (its last roster, however old),
 //   or a whole snapshot that changed another provider alone (the host may have read this one before
@@ -18,14 +22,17 @@
 //   settled before (rpc-pod-chat-usage-doubt).
 // - A frame PodChat couldn't take (refused by the official decoder, or unreadable) leaves what the
 //   stream last said of each provider as it was. The first frame after it may repeat the stream's
-//   last roster however old, or one older than a list read meanwhile: it is put in force only for a
-//   provider whose roster in force it matches, and holds each other one at once until a list asked
-//   after it is in force. On a stream whose first frame was such a one, it is shown where nothing is
-//   in force, held all the same.
+//   last roster however old, or one older than a list read meanwhile: where it matches a provider's
+//   roster in force, it lifts that provider's hold without moving the roster's order (a list asked
+//   before it, such as the one read in its place, still counts), and it holds each other one at once
+//   until a list asked after it is in force. On a stream whose first frame was such a one, it is
+//   shown where nothing is in force, held all the same.
 // - A list's answer (or a switch's) moves a provider's roster where it was asked after the roster
 //   in force (each request has its own number, so two lists asked together never shut each other
 //   out). Where a frame arrived after it was asked and says another roster, the two can't be put
-//   in order: the provider is held from that frame on, whatever was settled before.
+//   in order: the provider is held from that frame on, whatever was settled before. So too where
+//   it was asked before the frame that put the roster in force, and takes back a login that frame
+//   lets one switch to, though it isn't put in force.
 // - A provider is held until a roster asked or arrived after what holds it is in force: a frame
 //   PodChat couldn't take or the stream opening (every provider), or a frame or answer that couldn't
 //   be placed (that provider; rpc-pod-chat-usage-doubt, which also notes what a read settled and
@@ -95,6 +102,11 @@ export function createPodUsageRosters() {
   let base: PodUsageRosterParts | null = null
   /** When each provider's roster in force was asked (a list, a switch) or arrived (a frame). */
   const accepted = perProvider(0)
+  /** Each provider's roster in force is an answer's (a list's or a switch's), not a frame's. */
+  const answered = perProvider(false)
+  /** When the first frame after one PodChat couldn't take matched each provider's roster in force:
+   *  that lifts the hold as a roster read since would, the roster's order left as it was. */
+  const matched = perProvider(0)
   /** A roster asked or arrived after this is needed: the last frame PodChat couldn't take, or the
    *  stream opening, whichever came last. */
   let barrier = 0
@@ -190,21 +202,28 @@ export function createPodUsageRosters() {
     inForce: (id) => (base ? keyOf(base, id) : null)
   })
 
-  /** A frame's rosters take back a login the roster in force lets one switch to. */
+  /** A frame's (or a list's) rosters take back a login the roster in force lets one switch to. */
   const withdrawn = (id: PodUsageProviderId, frame: PodUsageRosterParts | null | undefined) =>
     base !== null && frame != null && podRosterWithdraws(base, frame, id)
 
-  /** Puts `roster` in force for a provider, as asked or arrived at `at`: true where that settled
-   *  a hold (rpc-pod-chat-usage-doubt). An answer to 今すぐ更新 (`forced`) settles one that reads
-   *  found often enough too, unless the stream's roster takes back a login it lets one switch to. */
+  /** The roster in force takes back a login a frame's rosters let one switch to. */
+  const restored = (id: PodUsageProviderId, frame: PodUsageRosterParts | null | undefined) =>
+    base !== null && frame != null && podRosterWithdraws(frame, base, id)
+
+  /** Puts `roster` in force for a provider, as asked (an `answer`) or arrived at `at`: true where
+   *  that settled a hold (rpc-pod-chat-usage-doubt). An answer to 今すぐ更新 (`forced`) settles one
+   *  that reads found often enough too, unless the stream's roster takes back a login it lets one
+   *  switch to. */
   const adopt = (
     id: PodUsageProviderId,
     roster: PodUsageRosterParts[PodUsageProviderId],
     at: number,
+    answer: boolean,
     forced = false
   ): boolean => {
     base = base ? { ...base, [id]: roster } : null
     accepted[id] = at
+    answered[id] = answer
     return doubts.settle(id, at, forced && !withdrawn(id, last?.parts))
   }
 
@@ -237,8 +256,12 @@ export function createPodUsageRosters() {
     }
   }
 
+  /** A roster was put in force, or matched, since the stream opened or the last frame PodChat
+   *  couldn't take. */
+  const readSince = (id: PodUsageProviderId) => Math.max(accepted[id], matched[id]) > barrier
+
   const holdOf = (id: PodUsageProviderId): PodUsageRosterHold =>
-    doubts.held(id) ? 'doubt' : accepted[id] <= barrier ? barrierKind : null
+    doubts.held(id) ? 'doubt' : readSince(id) ? null : barrierKind
 
   return {
     /** A list or Gemini list being asked: its own number. */
@@ -276,14 +299,22 @@ export function createPodUsageRosters() {
       }
       for (const id of POD_USAGE_PROVIDERS) {
         if (afterMissed) {
-          // After a frame PodChat couldn't take: in force only where it matches what is.
+          // After a frame PodChat couldn't take: lifts the hold only where it matches what is,
+          // leaving a list asked before it (the one read in its place) to count.
           if (inForce && keys[id] === keyOf(inForce, id)) {
-            adopt(id, incoming[id], at)
+            matched[id] = at
+            doubts.settle(id, at)
           } else if (inForce) {
             doubts.disagree(id, at, keys[id], true)
           }
         } else if (previous === null || previous.keys[id] !== keys[id]) {
-          adopt(id, incoming[id], at)
+          // An answer in force that took back a login the stream offered, and takes back one this
+          // frame offers, may be the newer word.
+          if (answered[id] && restored(id, previous?.parts) && restored(id, incoming)) {
+            doubts.disagree(id, at, keys[id], true)
+          } else {
+            adopt(id, incoming[id], at, false)
+          }
         } else if (keys[id] !== keyOf(base, id)) {
           doubts.disagree(id, at, keys[id], withdrawn(id, incoming))
         }
@@ -300,7 +331,10 @@ export function createPodUsageRosters() {
       vouch(asked, incoming, google?.state ?? null)
       for (const id of POD_USAGE_PROVIDERS) {
         if (asked > accepted[id]) {
-          placeAgainstStream(id, asked, adopt(id, incoming[id], asked, forced))
+          placeAgainstStream(id, asked, adopt(id, incoming[id], asked, true, forced))
+        } else if (!answered[id] && withdrawn(id, incoming)) {
+          // Asked before the frame in force, and takes back a login it offers: held from it on.
+          doubts.disagree(id, accepted[id], keyOf(incoming, id), true)
         }
       }
       doubts.review()
@@ -324,7 +358,7 @@ export function createPodUsageRosters() {
       placeAgainstStream(
         id,
         sent.at,
-        adopt(id, { ...base[id], roster: { kind: 'ok', value: roster } }, sent.at)
+        adopt(id, { ...base[id], roster: { kind: 'ok', value: roster } }, sent.at, true)
       )
       doubts.review()
       watch.observe()
@@ -365,7 +399,7 @@ export function createPodUsageRosters() {
     doubted: doubts.wanted,
     /** A provider needs a roster read after the last frame PodChat couldn't take. */
     unread: (): boolean =>
-      barrierKind === 'invalid' && POD_USAGE_PROVIDERS.some((id) => accepted[id] <= barrier),
+      barrierKind === 'invalid' && POD_USAGE_PROVIDERS.some((id) => !readSince(id)),
     /** The login the host's own slot uses by the rosters as shown (null: System default);
      *  undefined where they can't tell. */
     inUse,
