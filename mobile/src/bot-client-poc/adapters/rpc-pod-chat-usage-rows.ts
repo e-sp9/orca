@@ -1,6 +1,6 @@
 // The rows PodChat's usage sheet draws, from the host's readings once read: each window in its
 // place (5時間, 週次, Fable; Gemini's own models apart from the Claude and GPT ones it serves), the
-// host's state in PodChat's words, and the failure kinds in five safe words.
+// host's state in PodChat's words, and the failure kinds in six safe words.
 import type {
   PodUsageGroup,
   PodUsageGroupId,
@@ -18,20 +18,33 @@ import type {
 
 const SIGN_IN_FAILURES = new Set([
   'missing-credentials',
-  'stale-token',
   'refreshable-credentials-without-token',
-  'delegated-refresh-required',
   'keychain-unavailable',
   'missing-scope'
 ])
 
-/** The host's failure kind in PodChat's five words; anything else (or a newer kind) is `unknown`. */
-export function podUsageIssueOf(failureKind: string | undefined): PodUsageIssue {
+/**
+ * The host's failure kind in PodChat's six words; anything else (or a newer kind) is `unknown`.
+ * Only an idle login's lapsed token waits (as the host's own status words it): Claude's
+ * `stale-token`, which Claude renews on its next run, and Codex's `delegated-refresh-required`,
+ * which Codex renews on its next run there. Codex's `stale-token` is a login only signing in again
+ * fixes, so it needs a sign-in.
+ */
+export function podUsageIssueOf(failureKind: string | undefined, provider: string): PodUsageIssue {
   if (failureKind === undefined) {
     return 'unknown'
   }
-  if (SIGN_IN_FAILURES.has(failureKind)) {
+  if (
+    SIGN_IN_FAILURES.has(failureKind) ||
+    (provider === 'codex' && failureKind === 'stale-token')
+  ) {
     return 'sign-in'
+  }
+  if (
+    (provider === 'claude' && failureKind === 'stale-token') ||
+    (provider === 'codex' && failureKind === 'delegated-refresh-required')
+  ) {
+    return 'waiting'
   }
   if (failureKind === 'no-subscription') {
     return 'no-plan'
@@ -45,14 +58,10 @@ export function podUsageIssueOf(failureKind: string | undefined): PodUsageIssue 
   return 'unknown'
 }
 
-/** A short one-way mark, so even the adapter's own memory never holds an account id as it was. */
-export function slotMark(parts: readonly unknown[]): string {
-  let hash = 0x811c9dc5
-  for (const char of JSON.stringify(parts)) {
-    hash ^= char.charCodeAt(0)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return (hash >>> 0).toString(16)
+/** Whose login a reading is, as the whole tuple (never a short hash two logins could share); it
+ *  stays in the adapter's memory and only an opaque mark issued for it reaches the screens. */
+export function slotOf(parts: readonly unknown[]): string {
+  return JSON.stringify(parts)
 }
 
 export function windowOf(
@@ -74,6 +83,20 @@ export function mainGroup(
 ): PodUsageGroup[] {
   const rows = windows.flatMap(([kind, window]) => (window ? [windowOf('main', kind, window)] : []))
   return rows.length > 0 ? [{ id: 'main', windows: rows }] : []
+}
+
+/** Claude's 5時間, 週次 and Fable windows; ChatGPT's 5時間 and 週次. */
+export function hostGroups(id: 'claude' | 'chatgpt', reading: PodUsageReading): PodUsageGroup[] {
+  return id === 'claude'
+    ? mainGroup([
+        ['five-hour', reading.session],
+        ['weekly', reading.weekly],
+        ['fable-weekly', reading.fableWeekly]
+      ])
+    : mainGroup([
+        ['five-hour', reading.session],
+        ['weekly', reading.weekly]
+      ])
 }
 
 const KIND_ORDER: Record<PodUsageWindowKind, number> = {
@@ -157,7 +180,9 @@ export function providerOf(
 ): PodUsageProvider {
   const updatedAt = reading.updatedAt > 0 ? reading.updatedAt : null
   const issue =
-    reading.status === 'error' ? podUsageIssueOf(reading.usageMetadata?.failureKind) : null
+    reading.status === 'error'
+      ? podUsageIssueOf(reading.usageMetadata?.failureKind, reading.provider)
+      : null
   const credits = reading.rateLimitResetCredits
   const resetCredits =
     id === 'chatgpt' && credits && credits.availableCount >= 1
@@ -168,6 +193,17 @@ export function providerOf(
   }
   const state = NO_WINDOW_STATE[reading.status]
   return { id, state, groups: [], issue, updatedAt, resetCredits: null }
+}
+
+/** A reading without any owner's stamp (an older host's), else null. */
+export function unstamped(reading: PodUsageReading | null | undefined): PodUsageReading | null {
+  const metadata = reading?.usageMetadata
+  return metadata?.invalidAttribution ||
+    metadata?.readingAccount ||
+    metadata?.attemptedAccount ||
+    metadata?.authFailureAccount
+    ? null
+    : (reading ?? null)
 }
 
 export function hasWindows(reading: PodUsageReading): boolean {

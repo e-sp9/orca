@@ -18,7 +18,12 @@ import type {
   PodMessage,
   PodWriteOutcome
 } from './pod-chat-model'
-import type { PodUsageRefreshOutcome, PodUsageState } from './pod-usage-model'
+import type {
+  PodUsageProviderId,
+  PodUsageRefreshOutcome,
+  PodUsageState,
+  PodUsageSwitchOutcome
+} from './pod-usage-model'
 
 export type PodTranscriptListener = (transcript: PodTranscript, snapshot: boolean) => void
 
@@ -118,4 +123,17 @@ export interface PodChatFacade {
   subscribeUsage?(listener: (state: PodUsageState) => void): () => void
   /** Asks the host to read every provider's usage again now; one at a time, then a short pause. */
   refreshUsage?(): Promise<PodUsageRefreshOutcome>
+  /** The usage sheet opened: other logins' usage is read again, without forcing the providers,
+   *  when one is unread or old (and nothing was read in the last minute). */
+  readStaleUsage?(): void
+  /** Makes the host use another of a provider's logins (`accountKey` from the usage's account
+   *  list, `revision` the list's revision the question was asked under: a list that changed since
+   *  sends nothing). One switch at a time and never with 今すぐ更新; the account list shows the
+   *  change only once the host's own answer does, and an answer that never comes is not sent
+   *  again. */
+  switchUsageAccount?(
+    provider: PodUsageProviderId,
+    accountKey: string,
+    revision: number
+  ): Promise<PodUsageSwitchOutcome>
 }

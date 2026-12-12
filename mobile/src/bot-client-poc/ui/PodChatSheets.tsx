@@ -33,6 +33,7 @@ import type { PodThemeMode } from './pod-theme'
 
 import type { PodThreadChanges } from './use-pod-thread-list'
 import type { PodUsageState } from '../core/pod-usage-model'
+import type { PodUsageSheetSwitch } from './use-pod-usage-accounts'
 
 export type PodChatSheet =
   | { kind: 'threads'; botId: string }
@@ -57,6 +58,8 @@ export type PodUsageSheetData = {
   connected: boolean
   onRefresh: () => void
   onClose: () => void
+  /** Absent where the host takes no switch of logins from this phone. */
+  onSwitch?: PodUsageSheetSwitch
 }
 
 export function PodChatSheets(props: {
@@ -162,6 +165,7 @@ export function PodChatSheets(props: {
           origin={props.origin}
           onClose={props.usage.onClose}
           onRefresh={props.usage.onRefresh}
+          onSwitch={props.usage.onSwitch}
         />
       ) : null}
 

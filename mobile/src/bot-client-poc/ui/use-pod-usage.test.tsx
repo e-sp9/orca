@@ -150,6 +150,24 @@ it('drops the orange dot once seen and brings it back for another window running
   expect(handle?.dot).toBe('warning')
 })
 
+it('marks the same window again once a switch puts another login in use', () => {
+  const usage = usageHost()
+  render(usage.facade)
+  const inUse = (mark: string): PodUsageSnapshot => {
+    const low = usageWith({ 'claude:main:weekly': 86 })
+    return {
+      providers: low.providers.map((provider) =>
+        provider.id === 'claude' ? { ...provider, activeMark: mark } : provider
+      )
+    }
+  }
+  usage.send(inUse('work'))
+  act(() => handle?.markSeen())
+  expect(handle?.dot).toBe('none')
+  usage.send(inUse('personal'))
+  expect(handle?.dot).toBe('warning')
+})
+
 it('keeps the red dot after the sheet was seen', () => {
   const usage = usageHost()
   render(usage.facade)

@@ -13,7 +13,8 @@ export function podWebElement(target: unknown): HTMLElement | null {
   return typeof HTMLElement !== 'undefined' && target instanceof HTMLElement ? target : null
 }
 
-function focus(origin: PodFocusTarget): void {
+/** Moves the keyboard's and the screen reader's focus to `origin`, where it is still on screen. */
+export function podFocus(origin: PodFocusTarget): void {
   const target = typeof origin === 'function' ? origin() : origin
   if (!target) {
     return
@@ -54,7 +55,7 @@ export function usePodOverlayFocus(
     const request = ++focusRequest
     const frame = requestAnimationFrame(() => {
       if (request === focusRequest) {
-        focus(first.current())
+        podFocus(first.current())
       }
     })
     return () => {
@@ -65,7 +66,7 @@ export function usePodOverlayFocus(
           restore === focusRequest &&
           (Platform.OS !== 'web' || document.activeElement === document.body)
         ) {
-          focus(origin)
+          podFocus(origin)
         }
       })
     }

@@ -97,7 +97,7 @@ export function createRpcPodChat(deps: {
   const seenPreviews = new Map<string, SeenPodPreview>()
   const lists = createRpcPodChatLists(client, delaysMs, seenPreviews)
   const sessions = createRpcPodChatSessions(client)
-  const usage = createRpcPodChatUsage(client)
+  const usage = createRpcPodChatUsage(client, capabilities)
 
   return {
     source: 'rpc',
@@ -126,6 +126,8 @@ export function createRpcPodChat(deps: {
     subscribeBotChanges: (listener) => subscribeRpcPodBotChanges(client, listener),
     subscribeUsage: usage.subscribeUsage,
     refreshUsage: usage.refreshUsage,
+    readStaleUsage: usage.readStaleUsage,
+    switchUsageAccount: usage.switchUsageAccount,
     async startThread(botId) {
       // Offline it fails at once instead of waiting for a reconnect: the sheet stays to pick again.
       const started = botSessionStart.interpret(
