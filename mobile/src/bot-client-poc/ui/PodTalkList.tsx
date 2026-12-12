@@ -116,6 +116,14 @@ export function PodTalkList(props: PodTalkListProps) {
   const originOf = (botId: string) => () =>
     botTargets.current.get(botId) ?? groupTarget.current ?? dockTarget.current
   const staged = podListStaged(props)
+  const membership = useMemo(
+    () =>
+      props.bots
+        .map((bot) => bot.id)
+        .sort()
+        .map((id) => [id, props.groups.memberOf.get(id)]),
+    [props.bots, props.groups.memberOf]
+  )
   const context = JSON.stringify([
     props.host.hostId,
     props.host.epoch,
@@ -128,14 +136,12 @@ export function PodTalkList(props: PodTalkListProps) {
     props.selectedBotId,
     props.pinned.map((bot) => bot.id),
     pills.map((pill) => [pill.id, pill.name]),
-    view.sections.map((section) => [
-      section.id,
-      section.collapsed,
-      section.bots.map((bot) => bot.id)
-    ])
+    view.sections.map((section) => [section.id, section.collapsed]),
+    staged ? membership : null
   ])
   const dnd = usePodTalkDnd({
     context,
+    sections: view.sections,
     enabled: staged && !props.covered,
     wide: props.wide,
     pinTotal: props.pinned.length,
@@ -148,7 +154,7 @@ export function PodTalkList(props: PodTalkListProps) {
   const sortable = usePodSortable({
     ids: pillIds,
     axis: 'x',
-    context,
+    context: dnd.context,
     enabled: !props.covered && !props.searchOpen && pills.length >= 2 && !dnd.locked,
     onPlace: props.onPlaceGroup,
     scroller: dnd.strip
@@ -161,7 +167,7 @@ export function PodTalkList(props: PodTalkListProps) {
     return {
       canDrag: staged,
       disabled: botPressDisabled || sortable.locked,
-      context,
+      context: dnd.context,
       onTap: () => props.onSelectBot(bot.id),
       onMenu: () => props.onBotMenu(bot.id, originOf(bot.id)),
       ...dnd.sensorFor({ kind, botId: bot.id, groupId, sectionId }, () =>
@@ -238,7 +244,7 @@ export function PodTalkList(props: PodTalkListProps) {
           rowRef={dnd.refs.pillsRow}
           pillRef={dnd.refs.pills.ref}
           sortable={sortable}
-          context={context}
+          context={dnd.context}
           disabled={props.covered}
           dragLocked={dnd.locked}
           onGroup={props.onGroup}
@@ -319,7 +325,7 @@ export function PodTalkList(props: PodTalkListProps) {
           ) : null}
 
           <PodTalkListSections
-            sections={view.sections}
+            sections={dnd.sections}
             wide={props.wide}
             canvas={canvas}
             selectedBotId={props.selectedBotId}
