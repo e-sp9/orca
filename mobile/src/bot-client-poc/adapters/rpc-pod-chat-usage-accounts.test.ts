@@ -646,6 +646,38 @@ describe('names and emails in any script (Round 4)', () => {
     }
   })
 
+  it('keeps a date standing as a word, and leaves out a name of two slashes with no space either side, as a folder (Fable R5b m2)', () => {
+    for (const displayName of [
+      '2026/12/13 作成',
+      '作成 2026/1/5',
+      '2026/12/13',
+      'R&D/営業 2026/12/13'
+    ]) {
+      expect(podShownName(displayName, new Set()), displayName).toBe(displayName)
+      const [claude] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName })
+      })
+      expect(rows(claude)[0], displayName).toMatchObject({ name: displayName })
+    }
+    // A date inside a folder, or run into a word, and two slashes with no space either side, are
+    // left out as folders: the next name in line is shown.
+    for (const displayName of [
+      '営業/開発/企画',
+      '2026/12/13作成',
+      '/backup/2026/12/13',
+      'メモ 2026/12/13/鍵',
+      '共有/2026/12/13',
+      '仕事▶/共有 資料/山田 太郎/鍵',
+      '原本｜/共有 会計/領収書'
+    ]) {
+      expect(podShownName(displayName, new Set()), displayName).toBeNull()
+      const [claude] = project((snapshot) => {
+        Object.assign(snapshot.claude.accounts[0], { displayName })
+      })
+      expect(rows(claude)[0], displayName).toMatchObject({ name: 'person@example.test' })
+    }
+  })
+
   it('keeps a name with spaces around its slash, or one slash between two words', () => {
     for (const displayName of ['A / B', 'R&D/営業', '開発/営業', '仕事 / 個人']) {
       expect(podShownName(displayName, new Set()), displayName).toBe(displayName)

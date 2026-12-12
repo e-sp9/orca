@@ -178,12 +178,13 @@ export function createRpcPodChatUsage(
     show(merge.takeStream(project(taken.wire), taken.current))
   }
 
-  /** A list's answer, unless it was asked on a stream since closed: whether it was taken. */
-  const takeList = (answer: PodUsageListAnswer): boolean => {
+  /** A list's answer, unless it was asked on a stream since closed: whether it was taken.
+   *  `forced` where it answers 今すぐ更新, which the person asked for. */
+  const takeList = (answer: PodUsageListAnswer, forced = false): boolean => {
     if (answer.ticket.stream !== rosters.stream()) {
       return false
     }
-    const taken = rosters.takeList(answer.wire, answer.ticket.rosters)
+    const taken = rosters.takeList(answer.wire, answer.ticket.rosters, forced)
     gemini.noteRoster(rosters.gemini())
     lastWire = answer.wire
     show(merge.takeList(project(taken.wire), answer.ticket, taken.current))
@@ -244,8 +245,8 @@ export function createRpcPodChatUsage(
 
   /** A frame PodChat couldn't take: held until a roster read since is in force, and one read in
    *  its place. */
-  const refused = (kind: 'refused' | 'unreadable') => {
-    rosters.invalidated(kind)
+  const refused = () => {
+    rosters.invalidated()
     standIns.readInstead()
     distrust()
   }
@@ -269,12 +270,12 @@ export function createRpcPodChatUsage(
       },
       onUnreadable: () => {
         if (epoch === rosters.stream()) {
-          refused('unreadable')
+          refused()
         }
       },
       onRefused: () => {
         if (epoch === rosters.stream()) {
-          refused('refused')
+          refused()
         }
       },
       onStreamError: () => {
@@ -303,7 +304,7 @@ export function createRpcPodChatUsage(
     reader,
     state: () => state,
     emit,
-    takeList,
+    takeList: (answer) => takeList(answer, true),
     stream: rosters.stream,
     failedWithNothing,
     switching: () => switching.busy(),

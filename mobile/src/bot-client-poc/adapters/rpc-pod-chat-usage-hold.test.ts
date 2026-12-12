@@ -1,8 +1,8 @@
 // When a provider is held and what lifts it, from the Round 3 reviews' own sequences: a list asked
-// before the hold never lifts it whatever it says, a whole snapshot settles every roster, a list
-// asked on a stream since closed changes nothing, the same disagreement repeating never holds on
-// and on, a frame PodChat couldn't take while its stand-in runs is read again, and a held list
-// whose read failed says 今すぐ更新 reads it.
+// before the hold never lifts it whatever it says, a whole snapshot settles only the rosters it
+// moves, a list asked on a stream since closed changes nothing, the same disagreement repeating
+// never holds on and on, a frame PodChat couldn't take while its stand-in runs is read again, and a
+// held list whose read failed says 今すぐ更新 reads it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   POD_USAGE_FALLBACK_GAP_MS,
@@ -111,7 +111,7 @@ describe('a list asked before a provider was held', () => {
 })
 
 describe('a whole snapshot that arrives while a list is out', () => {
-  it('settles every roster, the ones it didn’t change too: the list asked before can’t undo a sign-out (Astra B1)', async () => {
+  it('settles the rosters it moved alone: the list asked before holds the one it repeated until a read after it (Astra B1, Astra R5b B1)', async () => {
     const setup = usageHarness()
     setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot(codexDefault(false)) })
     expect(setup.accounts('chatgpt')).toBeNull()
@@ -125,12 +125,19 @@ describe('a whole snapshot that arrives while a list is out', () => {
       rosterRevision: 2,
       snapshot: snapshot(codexDefault(false), renamed)
     })
-    // The list asked before it says System default is signed in.
+    // The list asked before it says System default is signed in: Claude stays as the snapshot
+    // says, ChatGPT is held and read again.
     setup.pending[0].reply(snapshot(codexDefault(true)))
     await settle()
     expect(setup.names('claude')).toEqual(['Person', '仕事', SYSTEM])
+    expect(setup.accounts('claude')?.held).toBe(false)
+    expect(setup.accounts('chatgpt')?.held).toBe(true)
+    expect(setup.sentOf('accounts.list')).toHaveLength(2)
+    await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toMatchObject({ status: 'failed' })
+    // The read asked after the snapshot says signed out: System default goes.
+    setup.pending[1].reply(snapshot(codexDefault(false)))
+    await settle()
     expect(setup.accounts('chatgpt')).toBeNull()
-    expect(setup.sentOf('accounts.list')).toHaveLength(1)
     expect(setup.sentOf('accounts.selectCodex')).toEqual([])
   })
 
@@ -261,6 +268,81 @@ describe('the same disagreement repeating', () => {
     expect(setup.names('chatgpt')).toEqual([B, SECOND])
   })
 
+  it('is lifted by 今すぐ更新 once reads found it often enough, where the stream takes back nothing, so the saved logins can be switched (Fable R5b m1)', async () => {
+    const setup = usageHarness()
+    // The stream's old roster says System default is signed in; the reads say it signed out.
+    setup.push({
+      type: 'ready',
+      rosterRevision: 1,
+      snapshot: snapshot(codexDefault(true), secondCodex)
+    })
+    setup.usage.readStaleUsage()
+    setup.pending[0].reply(snapshot(codexDefault(false), secondCodex))
+    await settle()
+    for (let round = 1; round <= POD_USAGE_RECHECK_LIMIT; round += 1) {
+      setup.push(claudeUpdate(10 + round))
+      expect(setup.accounts('chatgpt')?.held, `round ${round}`).toBe(true)
+      setup.pending.at(-1)?.reply(snapshot(codexDefault(false), secondCodex))
+      await settle()
+      await vi.advanceTimersByTimeAsync(POD_USAGE_RECHECK_GAP_MS)
+    }
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: true, checkFailed: true })
+    await expect(setup.switchTo('chatgpt', SECOND)).resolves.toMatchObject({ status: 'failed' })
+    // 今すぐ更新, asked by the person, answers alike: lifted, System default still gone.
+    const refreshed = setup.usage.refreshUsage()
+    setup.pending.at(-1)?.reply(snapshot(codexDefault(false), secondCodex))
+    await expect(refreshed).resolves.toEqual({ status: 'ok' })
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: false, checkFailed: false })
+    expect(setup.names('chatgpt')).toEqual([B, SECOND])
+    expect(setup.sentOf('accounts.list')).toHaveLength(2 + POD_USAGE_RECHECK_LIMIT)
+    // The same frame within the minute holds nothing; after it, held again without a read of its
+    // own, until 今すぐ更新 once more.
+    setup.push(claudeUpdate(20))
+    expect(setup.accounts('chatgpt')?.held).toBe(false)
+    await vi.advanceTimersByTimeAsync(POD_USAGE_RECHECK_GAP_MS)
+    setup.push(claudeUpdate(21))
+    await settle()
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: true, checkFailed: true })
+    expect(setup.sentOf('accounts.list')).toHaveLength(2 + POD_USAGE_RECHECK_LIMIT)
+    const again = setup.usage.refreshUsage()
+    setup.pending.at(-1)?.reply(snapshot(codexDefault(false), secondCodex))
+    await expect(again).resolves.toEqual({ status: 'ok' })
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: false, checkFailed: false })
+    // The other saved login can be switched to.
+    void setup.switchTo('chatgpt', SECOND)
+    expect(setup.sentOf('accounts.selectCodex')).toEqual([
+      ['accounts.selectCodex', { accountId: 'acct-codex-b' }]
+    ])
+  })
+
+  it('stays held through 今すぐ更新 once reads found it often enough, where the stream takes back a login (Fable R5b m1)', async () => {
+    const setup = usageHarness()
+    // The stream says System default signed out; the reads say it is signed in.
+    setup.push({
+      type: 'ready',
+      rosterRevision: 1,
+      snapshot: snapshot(codexDefault(false), secondCodex)
+    })
+    setup.usage.readStaleUsage()
+    setup.pending[0].reply(snapshot(codexDefault(true), secondCodex))
+    await settle()
+    for (let round = 1; round <= POD_USAGE_RECHECK_LIMIT; round += 1) {
+      setup.push(claudeUpdate(10 + round))
+      expect(setup.accounts('chatgpt')?.held, `round ${round}`).toBe(true)
+      setup.pending.at(-1)?.reply(snapshot(codexDefault(true), secondCodex))
+      await settle()
+    }
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: true, checkFailed: true })
+    await vi.advanceTimersByTimeAsync(POD_USAGE_RECHECK_GAP_MS)
+    const refreshed = setup.usage.refreshUsage()
+    setup.pending.at(-1)?.reply(snapshot(codexDefault(true), secondCodex))
+    await expect(refreshed).resolves.toEqual({ status: 'ok' })
+    expect(setup.accounts('chatgpt')).toMatchObject({ held: true, checkFailed: true })
+    await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toMatchObject({ status: 'failed' })
+    await expect(setup.switchTo('chatgpt', SECOND)).resolves.toMatchObject({ status: 'failed' })
+    expect(setup.sentOf('accounts.selectCodex')).toEqual([])
+  })
+
   it('holds at once on each frame taking back a login the reads let one switch to, a few reads at most, then stays held (Sol M3, Sol B1)', async () => {
     const setup = usageHarness()
     setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot(codexDefault(false)) })
@@ -308,26 +390,45 @@ describe('the same disagreement repeating', () => {
     expect(setup.accounts('chatgpt')).toMatchObject({ held: false, checkFailed: false })
   })
 
-  it('holds again at once when the stream says another roster, whatever was settled', async () => {
-    const setup = usageHarness()
-    setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot(codexDefault(false)) })
-    void setup.usage.refreshUsage()
-    setup.pending[0].reply(snapshot(codexDefault(true)))
-    await settle()
-    setup.push(claudeUpdate(5))
-    setup.pending[1].reply(snapshot(codexDefault(true)))
-    await settle()
-    expect(setup.accounts('chatgpt')?.held).toBe(false)
-    // A whole snapshot signs System default out: it is taken as it is.
-    setup.push({
-      type: 'snapshot',
-      rosterRevision: 2,
-      snapshot: snapshot(codexDefault(false), (value) => {
-        value.claude.accounts.splice(1, 1)
+  for (const moves of ['ChatGPT’s own roster', 'Claude’s roster alone'] as const) {
+    it(`after a read settled it, a whole snapshot moving ${moves} (Astra R5b B1)`, async () => {
+      const setup = usageHarness()
+      setup.push({ type: 'ready', rosterRevision: 1, snapshot: snapshot(codexDefault(false)) })
+      void setup.usage.refreshUsage()
+      setup.pending[0].reply(snapshot(codexDefault(true)))
+      await settle()
+      setup.push(claudeUpdate(5))
+      setup.pending[1].reply(snapshot(codexDefault(true)))
+      await settle()
+      expect(setup.accounts('chatgpt')?.held).toBe(false)
+      // A whole snapshot with Claude's B gone, System default signed out.
+      setup.push({
+        type: 'snapshot',
+        rosterRevision: 2,
+        snapshot: snapshot(codexDefault(false), (value) => {
+          value.claude.accounts.splice(1, 1)
+          if (moves === 'ChatGPT’s own roster') {
+            secondCodex(value)
+          }
+        })
       })
+      if (moves === 'ChatGPT’s own roster') {
+        // ChatGPT's roster moved too: taken as it is.
+        expect(setup.accounts('chatgpt')).toMatchObject({ held: false })
+        expect(setup.names('chatgpt')).toEqual([B, SECOND])
+        return
+      }
+      // ChatGPT's repeats the stream's signed-out roster: held at once and read again, whatever
+      // was settled, until a read after it says the same.
+      expect(setup.accounts('chatgpt')?.held).toBe(true)
+      await expect(setup.switchTo('chatgpt', SYSTEM)).resolves.toMatchObject({ status: 'failed' })
+      expect(setup.sentOf('accounts.list')).toHaveLength(3)
+      setup.pending[2].reply(snapshot(codexDefault(false)))
+      await settle()
+      expect(setup.accounts('chatgpt')).toBeNull()
+      expect(setup.sentOf('accounts.selectCodex')).toEqual([])
     })
-    expect(setup.accounts('chatgpt')).toBeNull()
-  })
+  }
 })
 
 describe('a frame PodChat couldn’t take while its stand-in runs', () => {

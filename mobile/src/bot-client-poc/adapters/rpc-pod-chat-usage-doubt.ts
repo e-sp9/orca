@@ -11,7 +11,10 @@
 //   hold (it was asked after the hold's frame, and is counted) and the stream takes back nothing.
 // - Once reads found the same disagreement a few times in a row, the last one leaves the provider
 //   held, and none is asked on its own any more: it stays held until the two agree or either moves
-//   (今すぐ更新 and the sheet opening still read it).
+//   (今すぐ更新 and the sheet opening still read it). 今すぐ更新, asked by the person, lifts it where
+//   the stream's roster takes back no login the one in force lets one switch to (the stream is the
+//   older of the two there, and every login the list offers is one the stream offers too); the same
+//   frame holds it again only after a pause, and no read is asked on its own for it.
 // - What was noted is forgotten as soon as the two agree, either one moves, or the stream opens or
 //   closes: it counts only while that same disagreement lasts on that stream.
 import { POD_USAGE_PROVIDERS, type PodUsageProviderId } from '../core/pod-usage-model'
@@ -34,7 +37,7 @@ const perProvider = <T>(value: T): PerProvider<T> => ({
 
 export function createPodUsageDoubts(rosters: {
   /** The stream's own last roster of a provider as text; null or undefined where it isn't known
-   *  (none yet on this stream, or a frame PodChat couldn't read). */
+   *  (none yet on this stream). */
   stream: (id: PodUsageProviderId) => string | null | undefined
   /** The roster in force of a provider as text; null before any. */
   inForce: (id: PodUsageProviderId) => string | null
@@ -67,8 +70,10 @@ export function createPodUsageDoubts(rosters: {
     },
     /** A roster asked or arrived at `at` was just put in force: a hold from before is lifted where
      *  the stream agrees; where it still disagrees, lifted and noted, unless reads found the same
-     *  one often enough already. True where it settled a hold so. */
-    settle(id: PodUsageProviderId, at: number): boolean {
+     *  one often enough already and the person didn't ask for this read (`forced`, 今すぐ更新, where
+     *  the stream's roster takes back no login this one lets one switch to). True where it settled
+     *  a hold so. */
+    settle(id: PodUsageProviderId, at: number, forced = false): boolean {
       const held = doubt[id]
       const roster = rosters.inForce(id)
       if (held === null || at <= held || roster === null) {
@@ -83,7 +88,7 @@ export function createPodUsageDoubts(rosters: {
       const before = noted[id]
       const count = before?.stream === stream && before.roster === roster ? before.count + 1 : 1
       noted[id] = { stream, roster, at: Date.now(), count }
-      if (count < POD_USAGE_RECHECK_LIMIT) {
+      if (count < POD_USAGE_RECHECK_LIMIT || forced) {
         doubt[id] = null
       }
       return true

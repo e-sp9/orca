@@ -37,7 +37,8 @@ const PATH =
  * its folders named in any script and with spaces inside them (`/共有 資料/山田 太郎/鍵`): two
  * slashes or more, each with no space either side (`x/Users/demo`; `A / B` and `R&D/営業` are
  * names), a hidden folder (`/.config`), a home folder (`~/`, `~someone/`), a Windows drive (`C:\`,
- * `C:/`) or share (`\\server\`).
+ * `C:/`) or share (`\\server\`). A name of two slashes with no space either side can't be told
+ * from a folder, so it isn't shown either (`営業/開発/企画`, `2026/12/13作成`): the folder wins.
  */
 const PATH_ANYWHERE = [
   /\S\/\S(?:[^/\\]*\S)?\/\S/u,
@@ -48,9 +49,14 @@ const PATH_ANYWHERE = [
   /\\\\[^\s/\\]+\\/u
 ]
 
+/** A date standing as a word of its own (`2026/12/13 作成`, `作成 2026/1/5`): no folder. One
+ *  inside a folder (`/backup/2026/12/13`, `メモ 2026/12/13/鍵`) or run into a word isn't one. */
+const DATE_WORD = /(^|\s)\d{4}\/\d{1,2}\/\d{1,2}(?=\s|$)/gu
+
 /** The text names a folder somewhere in it. */
 function namesFolder(label: string): boolean {
-  return PATH.test(label) || PATH_ANYWHERE.some((pattern) => pattern.test(label))
+  const undated = label.replace(DATE_WORD, '$1')
+  return PATH.test(undated) || PATH_ANYWHERE.some((pattern) => pattern.test(undated))
 }
 
 /** The host's own names for its parts, which the phone's screens never show. */
