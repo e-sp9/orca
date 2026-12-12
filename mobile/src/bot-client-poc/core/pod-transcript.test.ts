@@ -320,6 +320,37 @@ describe('reducePodTranscript', () => {
     expect('answeredText' in view.messages[2]!).toBe(false)
   })
 
+  it.each(['', '  '])('keeps an allowed blank answer (%j) in the receipt', (other) => {
+    const question: AgentJournalItemBody = {
+      kind: 'question',
+      question: 'Enter a value',
+      options: [],
+      freeTextQuestionId: 'q1',
+      freeTextInput: { allowEmpty: true },
+      resolution: pending
+    }
+    const opened = podTranscriptView(run(snapshot([item('q', 1, question)]))).messages[0]
+    expect(opened).toMatchObject({ questions: [{ allowsFreeText: true, allowEmpty: true }] })
+    const answered = podTranscriptView(
+      run(
+        snapshot([
+          item('q', 1, {
+            ...question,
+            resolution: {
+              ...pending,
+              state: 'resolved',
+              answers: [{ questionId: 'q1', optionIds: [], other }]
+            }
+          })
+        ])
+      )
+    ).messages[0]
+    expect(answered).toMatchObject({ state: 'answered', answeredText: { q1: other } })
+    if (answered?.kind === 'ask') {
+      expect(podSettledSummary(answered).lines).toEqual([[{ text: '空の回答', markdown: false }]])
+    }
+  })
+
   it('preserves raw Codex command and MCP details, and keeps descriptions and plans as prose', () => {
     const command = 'printf "%s" "**literal** `value`"'
     const json = '{"query":"**literal** `value`"}'

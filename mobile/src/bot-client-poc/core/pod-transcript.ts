@@ -97,19 +97,18 @@ function promptState(state: 'pending' | 'resolved' | 'cancelled'): PodPromptStat
 
 function askMessage(item: AgentJournalRenderItem, body: AgentJournalQuestionItem): PodAskMessage {
   const questions = agentSessionPromptQuestions(body)
-  const answered: Record<string, readonly string[]> = {}
+  const { answers, selectedOptionId: selected } = body.resolution
+  const rows = (answers ?? (selected && legacyAgentSessionQuestionAnswers(body, selected))) || []
+  const answered = Object.fromEntries(rows.map((row) => [row.questionId, row.optionIds]))
   const answeredText: Record<string, string> = {}
   const answeredAttachments: Record<string, readonly string[]> = {}
-  const { answers, selectedOptionId } = body.resolution
-  const historyAnswers =
-    answers ?? (selectedOptionId ? legacyAgentSessionQuestionAnswers(body, selectedOptionId) : null)
-  for (const answer of historyAnswers ?? []) {
-    answered[answer.questionId] = answer.optionIds
-    if (answer.other?.trim()) {
-      answeredText[answer.questionId] = answer.other.trim()
+  for (const { questionId, other, attachments } of rows) {
+    const input = questions.find((question) => question.id === questionId)?.freeTextInput
+    if (other !== undefined && (input?.allowEmpty || other.trim())) {
+      answeredText[questionId] = input?.allowEmpty ? other : other.trim()
     }
-    if (answer.attachments?.length) {
-      answeredAttachments[answer.questionId] = answer.attachments
+    if (attachments?.length) {
+      answeredAttachments[questionId] = attachments
     }
   }
   return {
@@ -124,6 +123,7 @@ function askMessage(item: AgentJournalRenderItem, body: AgentJournalQuestionItem
       options: question.options.map(askOption),
       multiSelect: question.multiSelect,
       allowsFreeText: question.freeTextQuestionId !== undefined,
+      ...(question.freeTextInput?.allowEmpty ? { allowEmpty: true } : {}),
       skippable: question.skippable === true
     })),
     state: promptState(body.resolution.state),
