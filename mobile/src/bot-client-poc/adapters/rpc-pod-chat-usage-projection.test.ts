@@ -8,6 +8,7 @@ import {
   HOUR,
   MINUTE,
   POD_USAGE_SECRETS,
+  POD_USAGE_SHEET_NAMES,
   hostUsageSnapshot,
   type HostUsageSnapshot
 } from './rpc-pod-chat-usage.test-fixture'
@@ -74,20 +75,24 @@ describe('a real-shaped snapshot', () => {
     ])
   })
 
-  it('keeps no personal detail, plan, host wording or host-side provider name', () => {
-    const shown = JSON.stringify(
-      project((snapshot) => {
-        snapshot.rateLimits.codex.status = 'error'
-        Object.assign(snapshot.rateLimits.codex, {
-          error: 'Codex usage endpoint returned 500',
-          usageMetadata: { failureKind: 'server' }
-        })
+  it('keeps no id, home folder, plan, host wording or host-side provider name', () => {
+    const providers = project((snapshot) => {
+      snapshot.rateLimits.codex.status = 'error'
+      Object.assign(snapshot.rateLimits.codex, {
+        error: 'Codex usage endpoint returned 500',
+        usageMetadata: { failureKind: 'server' }
       })
-    )
+    })
+    const shown = JSON.stringify(providers)
     for (const secret of POD_USAGE_SECRETS) {
       expect(shown).not.toContain(secret)
     }
-    expect(shown).not.toMatch(/orca|codex|antigravity|resetDescription|planType|email/i)
+    expect(shown).not.toMatch(/orca|codex|antigravity|resetDescription|planType|email|home/i)
+    // Names and emails live in the account lists only, never beside the card's own reading.
+    const outside = JSON.stringify(providers.map(({ accounts: _accounts, ...rest }) => rest))
+    for (const name of POD_USAGE_SHEET_NAMES) {
+      expect(outside).not.toContain(name)
+    }
   })
 })
 
@@ -298,7 +303,8 @@ describe('the host’s state without a window', () => {
       })
     })
     expect(claude.state).toBe(state)
-    expect(claude.issue).toBe(status === 'error' ? 'sign-in' : null)
+    // A lapsed token on an idle login waits for its CLI's next run; no sign-in is asked for.
+    expect(claude.issue).toBe(status === 'error' ? 'waiting' : null)
   })
 
   it('keeps the last windows under a failed refresh, with the reason', () => {
@@ -315,7 +321,10 @@ describe('the host’s state without a window', () => {
 
   it.each([
     ['missing-credentials', 'sign-in'],
-    ['delegated-refresh-required', 'sign-in'],
+    ['keychain-unavailable', 'sign-in'],
+    ['missing-scope', 'sign-in'],
+    ['stale-token', 'waiting'],
+    ['delegated-refresh-required', 'waiting'],
     ['no-subscription', 'no-plan'],
     ['deferred-by-live-session', 'busy'],
     ['network', 'network'],

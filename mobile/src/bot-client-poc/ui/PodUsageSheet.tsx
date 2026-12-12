@@ -1,29 +1,36 @@
 // 使用量とリミット: Claude, ChatGPT and Gemini, each window's share used beside what is left, a bar
 // filling from the left as it is used, and when it resets on the phone's own clock. Calm in ink,
 // 残りわずか in the status orange from 80%, 上限到達 in red at 100%. 今すぐ更新 and how old the
-// reading is stay under the rows. Everything said here is PodChat's own words.
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+// reading is stay under the rows. A provider with two or more logins names the one in use on its
+// card and lists the others under it (PodUsageAccounts); one row is open at a time, and a pending
+// question is withdrawn when the row closes, another opens, the sheet closes, Esc or back is
+// pressed, or the PC changes who is in use. Everything said here is PodChat's own words.
+import { useRef, type ComponentRef } from 'react'
+import { Pressable, StyleSheet, Text, View, type ScrollView } from 'react-native'
 import {
-  POD_USAGE_GROUP_NAMES,
   POD_USAGE_ISSUE_TEXT,
   POD_USAGE_PROVIDER_NAMES,
-  podUsageOldestUpdate,
-  podUsageRowView,
-  type PodUsageTone
+  podUsageOldestUpdate
 } from '../core/pod-usage'
-import type {
-  PodUsageGroup,
-  PodUsageProvider,
-  PodUsageProviderId,
-  PodUsageState,
-  PodUsageWindow
-} from '../core/pod-usage-model'
+import {
+  POD_USAGE_UNREAD_DETAIL,
+  POD_USAGE_UNREAD_SUMMARY,
+  podUsageRosterMark
+} from '../core/pod-usage-accounts'
+import type { PodUsageProvider, PodUsageProviderId, PodUsageState } from '../core/pod-usage-model'
 import { podUsageClock, podUsageDate, podUsageUpdatedText } from '../core/pod-usage-time'
 import type { PodFocusTarget } from './PodOverlay'
 import { RefreshIcon } from './PodMenuIcons'
 import { PodGroup, usePodStackedControl } from './PodSettingsGroup'
 import { PodSheet } from './PodSheet'
-import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
+import { PodUsageActiveHead, PodUsageOtherAccounts } from './PodUsageAccounts'
+import { PodUsageGroups } from './PodUsageRows'
+import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
+import {
+  usePodUsageAccounts,
+  type PodUsageAccountsControl,
+  type PodUsageSheetSwitch
+} from './use-pod-usage-accounts'
 
 const PAUSE_NOTE = '少し待つと再度更新できます'
 
@@ -34,87 +41,34 @@ const STATE_WORDS: Partial<Record<PodUsageProvider['state'], string>> = {
   failed: '取得できません'
 }
 
-function toneColor(theme: PodTheme, tone: PodUsageTone): string {
-  return tone === 'limit' ? theme.danger : tone === 'warning' ? theme.statusAccent : theme.ink
-}
-
-function UsageRow({
-  provider,
-  group,
-  window,
-  now,
-  first,
-  stacked
-}: {
-  provider: PodUsageProviderId
-  group: PodUsageGroup['id']
-  window: PodUsageWindow
-  now: number
-  first: boolean
-  stacked: boolean
-}) {
-  const theme = usePodTheme()
-  const view = podUsageRowView(provider, group, window, now)
-  const color = toneColor(theme, view.tone)
-  return (
-    <View
-      testID={`pod-usage-row-${provider}-${window.id}`}
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel={view.speech}
-      accessibilityValue={{ min: 0, max: 100, now: view.shown }}
-      style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: theme.groupLine }]}
-    >
-      <View style={[styles.rowHead, stacked && styles.rowHeadStacked]}>
-        <Text style={[styles.rowLabel, { color: theme.ink }]}>{view.label}</Text>
-        <View style={[styles.rowValues, stacked && styles.rowValuesStacked]}>
-          <Text style={[styles.used, { color: theme.ink }]}>{`${view.shown}% 使用`}</Text>
-          {view.tone === 'limit' ? null : (
-            <Text style={[styles.left, { color: theme.ink3 }]}>{`・ 残り ${view.remaining}%`}</Text>
-          )}
-          {view.tone === 'normal' ? null : (
-            <Text style={[styles.badge, { color }]}>
-              {view.tone === 'limit' ? '上限到達' : '残りわずか'}
-            </Text>
-          )}
-        </View>
-      </View>
-      <View style={[styles.track, { backgroundColor: theme.surfaceHover }]}>
-        {view.shown > 0 ? (
-          <View style={[styles.fill, { width: `${view.shown}%`, backgroundColor: color }]} />
-        ) : null}
-        <View
-          pointerEvents="none"
-          style={[styles.trackOutline, { borderColor: theme.borderStrong }]}
-        />
-      </View>
-      <Text
-        style={[
-          styles.reset,
-          { color: view.tone === 'limit' ? theme.ink : theme.ink3 },
-          view.tone === 'limit' && styles.resetStrong
-        ]}
-      >
-        {view.reset}
-      </Text>
-    </View>
-  )
-}
-
 function ProviderSection({
   provider,
   now,
-  stacked
+  stacked,
+  accounts,
+  onTop
 }: {
   provider: PodUsageProvider
   now: number
   stacked: boolean
+  accounts: PodUsageAccountsControl
+  onTop: (provider: PodUsageProviderId, y: number) => void
 }) {
   const theme = usePodTheme()
   const name = POD_USAGE_PROVIDER_NAMES[provider.id]
-  const stateWord = provider.groups.length === 0 ? (STATE_WORDS[provider.state] ?? null) : null
+  const list = provider.accounts ?? null
+  const active = list?.list.find((account) => account.active) ?? null
+  const waitingEmpty = provider.issue === 'waiting' && provider.groups.length === 0
+  const stateWord =
+    provider.groups.length === 0
+      ? waitingEmpty
+        ? POD_USAGE_UNREAD_SUMMARY
+        : (STATE_WORDS[provider.state] ?? null)
+      : null
   const notes: string[] = []
-  if (provider.issue) {
+  if (waitingEmpty) {
+    notes.push(POD_USAGE_UNREAD_DETAIL)
+  } else if (provider.issue) {
     const at = provider.groups.length > 0 && provider.updatedAt !== null ? provider.updatedAt : null
     notes.push(
       `${at === null ? '' : `${podUsageClock(at, now)} 時点の値です。`}${POD_USAGE_ISSUE_TEXT[provider.issue]}`
@@ -131,46 +85,37 @@ function ProviderSection({
     )
   }
   return (
-    <View testID={`pod-usage-provider-${provider.id}`}>
+    <View
+      testID={`pod-usage-provider-${provider.id}`}
+      onLayout={(event) => onTop(provider.id, event.nativeEvent.layout.y)}
+    >
       <View style={styles.heading}>
         <Text accessibilityRole="header" style={[styles.headingText, { color: theme.ink2 }]}>
           {name}
         </Text>
-        {stateWord ? (
+        {stateWord && !active ? (
           <Text style={[styles.headingState, { color: theme.ink3 }]}>{stateWord}</Text>
         ) : null}
       </View>
-      {provider.groups.length > 0 ? (
+      {active || provider.groups.length > 0 ? (
         <PodGroup>
-          {provider.groups.map((group, groupIndex) => {
-            const groupName = POD_USAGE_GROUP_NAMES[group.id]
-            return (
-              <View
-                key={group.id}
-                style={groupIndex > 0 && { borderTopWidth: 1, borderTopColor: theme.groupBorder }}
-              >
-                {groupName ? (
-                  <Text
-                    accessibilityRole="header"
-                    style={[styles.groupName, { color: theme.ink2 }]}
-                  >
-                    {groupName}
-                  </Text>
-                ) : null}
-                {group.windows.map((window, index) => (
-                  <UsageRow
-                    key={window.id}
-                    provider={provider.id}
-                    group={group.id}
-                    window={window}
-                    now={now}
-                    first={index === 0}
-                    stacked={stacked}
-                  />
-                ))}
-              </View>
-            )
-          })}
+          {active ? (
+            <PodUsageActiveHead provider={provider.id} account={active} stacked={stacked} />
+          ) : null}
+          {active && stateWord ? (
+            <Text
+              style={[styles.cardState, { color: theme.ink3, borderTopColor: theme.groupLine }]}
+            >
+              {stateWord}
+            </Text>
+          ) : null}
+          <PodUsageGroups
+            provider={provider.id}
+            groups={provider.groups}
+            now={now}
+            stacked={stacked}
+            lined={active !== null}
+          />
         </PodGroup>
       ) : null}
       {notes.map((note) => (
@@ -178,6 +123,26 @@ function ProviderSection({
           {note}
         </Text>
       ))}
+      {list && active ? (
+        <PodUsageOtherAccounts
+          provider={provider.id}
+          accounts={list}
+          now={now}
+          stacked={stacked}
+          view={accounts.view(provider.id)}
+          openKey={accounts.ui.open?.provider === provider.id ? accounts.ui.open.key : null}
+          confirmKey={
+            accounts.ui.confirm?.provider === provider.id &&
+            accounts.ui.confirm.mark === podUsageRosterMark(list)
+              ? accounts.ui.confirm.key
+              : null
+          }
+          onToggle={(key) => accounts.toggle(provider.id, key)}
+          onAsk={(account) => accounts.ask(provider, account)}
+          onCancel={accounts.cancel}
+          onConfirm={(account) => accounts.confirm(provider.id, account)}
+        />
+      ) : null}
     </View>
   )
 }
@@ -198,7 +163,8 @@ function UsageFooter({
   // would keep a screen reader's view of the sheet changing for nothing.
   const pausing = state.refresh.availableAt !== null
   const running = state.refresh.running
-  const disabled = running || pausing || !connected
+  // A switch on its way holds 今すぐ更新 back: the two never run together.
+  const disabled = running || pausing || !connected || state.switching !== null
   const updated = podUsageUpdatedText(podUsageOldestUpdate(state.usage), now)
   const completed = pausing && state.refresh.lastResult === 'ok'
   const label = running ? '更新中…' : completed ? '更新済み' : '今すぐ更新'
@@ -270,9 +236,26 @@ export function PodUsageSheet(props: {
   origin: PodFocusTarget
   onClose: () => void
   onRefresh: () => void
+  /** Absent where the host takes no switch from this phone. */
+  onSwitch?: PodUsageSheetSwitch
 }) {
   const stacked = usePodStackedControl()
   const { state, connected } = props
+  const scroller = useRef<ComponentRef<typeof ScrollView> | null>(null)
+  const tops = useRef<{ body: number; sections: Partial<Record<PodUsageProviderId, number>> }>({
+    body: 0,
+    sections: {}
+  })
+  // The opened row closes on a switch and the rows under it move up: show the card now in use.
+  const accounts = usePodUsageAccounts({
+    ...props,
+    onSwitched: (provider) => {
+      const section = tops.current.sections[provider]
+      if (section !== undefined) {
+        scroller.current?.scrollTo({ y: tops.current.body + section, animated: true })
+      }
+    }
+  })
   const providers = state.usage?.providers ?? []
   const nothingSetUp =
     providers.length > 0 && providers.every((provider) => provider.state === 'not-set-up')
@@ -284,6 +267,11 @@ export function PodUsageSheet(props: {
       topInset={props.topInset}
       origin={props.origin}
       testID="pod-sheet-usage"
+      scroll={{
+        ref: (node) => {
+          scroller.current = node
+        }
+      }}
       footer={
         <UsageFooter
           state={state}
@@ -293,7 +281,12 @@ export function PodUsageSheet(props: {
         />
       }
     >
-      <View style={styles.body}>
+      <View
+        style={styles.body}
+        onLayout={(event) => {
+          tops.current.body = event.nativeEvent.layout.y
+        }}
+      >
         {state.usage === null ? (
           <SheetNotice>
             {!connected
@@ -315,6 +308,10 @@ export function PodUsageSheet(props: {
                 provider={provider}
                 now={props.now}
                 stacked={stacked}
+                accounts={accounts}
+                onTop={(id, y) => {
+                  tops.current.sections[id] = y
+                }}
               />
             ))}
           </>
@@ -339,35 +336,13 @@ const styles = StyleSheet.create({
   },
   headingText: { fontSize: 13.5, fontWeight: '600', letterSpacing: 0.1 },
   headingState: { fontSize: 13 },
-  groupName: { fontSize: 12.5, fontWeight: '600', paddingHorizontal: 16, paddingTop: 12 },
-  row: { paddingHorizontal: 16, paddingTop: 11, paddingBottom: 12, gap: 7 },
-  rowHead: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    columnGap: 10,
-    rowGap: 2
+  cardState: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: 1
   },
-  rowHeadStacked: { flexDirection: 'column', alignItems: 'stretch' },
-  rowLabel: { fontSize: 15, fontWeight: '500' },
-  rowValues: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'baseline',
-    justifyContent: 'flex-end',
-    columnGap: 6,
-    flexShrink: 1
-  },
-  rowValuesStacked: { justifyContent: 'flex-start' },
-  used: { fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  left: { fontSize: 13.5, fontVariant: ['tabular-nums'] },
-  badge: { fontSize: 13.5, fontWeight: '700' },
-  track: { height: 6, borderRadius: 3, overflow: 'hidden' },
-  trackOutline: { ...StyleSheet.absoluteFill, borderRadius: 3, borderWidth: 1 },
-  fill: { height: 6, borderRadius: 3, minWidth: 4 },
-  reset: { fontSize: 12.5, lineHeight: 17 },
-  resetStrong: { fontWeight: '600' },
   note: { fontSize: 12, lineHeight: 17, paddingHorizontal: 16, paddingTop: 8 },
   footer: {
     flexDirection: 'row',

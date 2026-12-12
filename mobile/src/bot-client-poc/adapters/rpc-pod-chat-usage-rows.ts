@@ -1,6 +1,6 @@
 // The rows PodChat's usage sheet draws, from the host's readings once read: each window in its
 // place (5時間, 週次, Fable; Gemini's own models apart from the Claude and GPT ones it serves), the
-// host's state in PodChat's words, and the failure kinds in five safe words.
+// host's state in PodChat's words, and the failure kinds in six safe words.
 import type {
   PodUsageGroup,
   PodUsageGroupId,
@@ -18,20 +18,26 @@ import type {
 
 const SIGN_IN_FAILURES = new Set([
   'missing-credentials',
-  'stale-token',
   'refreshable-credentials-without-token',
-  'delegated-refresh-required',
   'keychain-unavailable',
   'missing-scope'
 ])
 
-/** The host's failure kind in PodChat's five words; anything else (or a newer kind) is `unknown`. */
+/** An idle login's token lapsed (Claude's `stale-token`, Codex's `delegated-refresh-required`):
+ *  the CLI renews it the next time it runs there, so the login waits rather than needs a sign-in
+ *  (the host's own status words it the same way). */
+const WAITING_FAILURES = new Set(['stale-token', 'delegated-refresh-required'])
+
+/** The host's failure kind in PodChat's six words; anything else (or a newer kind) is `unknown`. */
 export function podUsageIssueOf(failureKind: string | undefined): PodUsageIssue {
   if (failureKind === undefined) {
     return 'unknown'
   }
   if (SIGN_IN_FAILURES.has(failureKind)) {
     return 'sign-in'
+  }
+  if (WAITING_FAILURES.has(failureKind)) {
+    return 'waiting'
   }
   if (failureKind === 'no-subscription') {
     return 'no-plan'
@@ -74,6 +80,20 @@ export function mainGroup(
 ): PodUsageGroup[] {
   const rows = windows.flatMap(([kind, window]) => (window ? [windowOf('main', kind, window)] : []))
   return rows.length > 0 ? [{ id: 'main', windows: rows }] : []
+}
+
+/** Claude's 5時間, 週次 and Fable windows; ChatGPT's 5時間 and 週次. */
+export function hostGroups(id: 'claude' | 'chatgpt', reading: PodUsageReading): PodUsageGroup[] {
+  return id === 'claude'
+    ? mainGroup([
+        ['five-hour', reading.session],
+        ['weekly', reading.weekly],
+        ['fable-weekly', reading.fableWeekly]
+      ])
+    : mainGroup([
+        ['five-hour', reading.session],
+        ['weekly', reading.weekly]
+      ])
 }
 
 const KIND_ORDER: Record<PodUsageWindowKind, number> = {
@@ -168,6 +188,17 @@ export function providerOf(
   }
   const state = NO_WINDOW_STATE[reading.status]
   return { id, state, groups: [], issue, updatedAt, resetCredits: null }
+}
+
+/** A reading without any owner's stamp (an older host's), else null. */
+export function unstamped(reading: PodUsageReading | null | undefined): PodUsageReading | null {
+  const metadata = reading?.usageMetadata
+  return metadata?.invalidAttribution ||
+    metadata?.readingAccount ||
+    metadata?.attemptedAccount ||
+    metadata?.authFailureAccount
+    ? null
+    : (reading ?? null)
 }
 
 export function hasWindows(reading: PodUsageReading): boolean {

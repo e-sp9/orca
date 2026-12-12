@@ -1,7 +1,9 @@
 // What PodChat shows of the host's AI usage: Claude, ChatGPT and Gemini, each window's share used
 // and when it resets. Built by the adapter from the host's accounts snapshot after it checked whose
-// login each reading belongs to; nothing here names an account, a plan, a host-side provider or
-// a host's own words, so a screen can't show them by mistake.
+// login each reading belongs to. Where a provider has more than one login to pick, the usage sheet
+// also gets each login's name as the host shows it (its given name, else its email) and an opaque
+// key for a switch; never a host id, a plan, a host-side provider or a host's own words. Names stay
+// in memory for the sheet only: the list's header, logs and the phone's storage never get them.
 
 export type PodUsageProviderId = 'claude' | 'chatgpt' | 'gemini'
 
@@ -28,11 +30,15 @@ export type PodUsageWindow = {
 
 export type PodUsageGroup = { id: PodUsageGroupId; windows: readonly PodUsageWindow[] }
 
-/** Why a reading failed, in safe words only: the host's own text never reaches the phone's screens. */
-export type PodUsageIssue = 'sign-in' | 'no-plan' | 'busy' | 'network' | 'unknown'
+/**
+ * Why a reading failed, in safe words only: the host's own text never reaches the phone's screens.
+ * `waiting`: an idle login's token lapsed; the login itself is fine and its CLI renews it on its
+ * next run, so it is no sign-in to do (and can still be switched to).
+ */
+export type PodUsageIssue = 'sign-in' | 'waiting' | 'no-plan' | 'busy' | 'network' | 'unknown'
 
-export type PodUsageProvider = {
-  id: PodUsageProviderId
+/** One login's reading. */
+export type PodUsageReadingView = {
   /**
    * `ready` may still carry an issue: the last reading stays while the newest one failed.
    * `unread`: the host hasn't read it (not yet, or it is hidden on the desktop).
@@ -44,6 +50,41 @@ export type PodUsageProvider = {
   updatedAt: number | null
   /** ChatGPT's reset credits, only when at least one is there to use. */
   resetCredits: { available: number; nextExpiresAt: number | null } | null
+}
+
+/** A login the usage sheet compares and may switch to. */
+export type PodUsageAccount = {
+  /** Opaque, issued by the adapter for this connection; never the host's id. */
+  key: string
+  kind: 'saved' | 'system-default'
+  /** The first line: the host's name for it, else its email (システム既定 for System default). */
+  name: string
+  /** The second line: the email under a name, System default's email, or what tells two logins
+   *  of one email apart. Null when there is none. */
+  detail: string | null
+  /** The host uses this login now. */
+  active: boolean
+  /** Why it can't be picked: it needs a sign-in on the PC first, or it is the same login as
+   *  another row (a saved Claude account that runs on System default's login). */
+  blocked: 'needs-sign-in' | 'shared' | null
+  reading: PodUsageReadingView
+}
+
+export type PodUsageAccountList = {
+  /** This phone may switch here (the host's own logins, on a host that takes a phone's switch). */
+  switchable: boolean
+  /** The one in use first. */
+  list: readonly PodUsageAccount[]
+}
+
+/** A provider's reading is the one of its login in use. */
+export type PodUsageProvider = PodUsageReadingView & {
+  id: PodUsageProviderId
+  /** Changes whenever the login in use changes, so what was seen of one login never hides another
+   *  login's warning. Opaque; absent where unknown. */
+  activeMark?: string | null
+  /** Each login to compare and pick, only where there are two or more. */
+  accounts?: PodUsageAccountList | null
 }
 
 /** Always Claude, ChatGPT, Gemini, in that order. */
@@ -64,6 +105,8 @@ export type PodUsageState = {
     availableAt: number | null
     lastResult: 'ok' | 'failed' | null
   }
+  /** The one switch on its way (one at a time across providers); null when none. */
+  switching: { provider: PodUsageProviderId; accountKey: string } | null
 }
 
 export type PodUsageRefreshOutcome =
@@ -78,6 +121,21 @@ export type PodUsageRefreshOutcome =
         | 'unsupported'
         | 'unreadable'
         | 'cooldown'
+        | 'busy'
+    }
+
+export type PodUsageSwitchOutcome =
+  | { status: 'ok' }
+  | {
+      status: 'failed'
+      reason:
+        | 'offline'
+        | 'busy'
+        | 'gone'
+        | 'needs-sign-in'
+        | 'refused'
+        | 'unsupported'
+        | 'unknown-result'
     }
 
 export const POD_USAGE_PROVIDERS: readonly PodUsageProviderId[] = ['claude', 'chatgpt', 'gemini']
@@ -86,5 +144,6 @@ export const POD_USAGE_EMPTY_STATE: PodUsageState = {
   status: 'loading',
   usage: null,
   live: false,
-  refresh: { running: false, availableAt: null, lastResult: null }
+  refresh: { running: false, availableAt: null, lastResult: null },
+  switching: null
 }

@@ -6,22 +6,34 @@
 // 今すぐ更新 asks the host to fetch again, one request at a time and then not again for a while:
 // a forced fetch skips the providers' Retry-After, and Claude's usage endpoint limits callers hard.
 // A late `accounts.list` answer never rolls back what the stream delivered meanwhile (Antigravity
-// is read on its own lane and arrives on the stream after the list answered).
+// is read on its own lane and arrives on the stream after the list answered), nor what a later list
+// selected. Where a provider has two or more logins, the sheet compares them and may switch: one
+// switch at a time across providers and never beside 今すぐ更新, the login in use moved only once
+// the host's own snapshot shows it (rpc-pod-chat-account-switch).
 import { subscribeAccountsSnapshots } from '../../accounts/accounts-snapshot-stream'
-import { isRpcDeliveryUnknown } from '../../transport/rpc/rpc-delivery-ambiguity'
-import { RpcIncompatibleReplyError } from '../../transport/rpc/rpc-incompatible-reply-error'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
-import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
-import { rpcResultVariant } from '../../transport/rpc/rpc-operation-result-reader'
-import { RpcRefusedError } from '../../transport/rpc/rpc-refused-error'
 import {
   POD_USAGE_EMPTY_STATE,
+  POD_USAGE_PROVIDERS,
+  type PodUsageProvider,
   type PodUsageRefreshOutcome,
   type PodUsageState
 } from '../core/pod-usage-model'
+import { createPodGeminiLogins } from './rpc-pod-chat-usage-gemini'
+import { createPodUsageAccountKeys } from './rpc-pod-chat-usage-keys'
 import { createPodUsageMerge } from './rpc-pod-chat-usage-merge'
 import { projectPodUsage } from './rpc-pod-chat-usage-projection'
+import {
+  createPodUsageListReader,
+  podUsageFailureReason,
+  type PodUsageListAnswer,
+  type PodUsageRefreshFailure
+} from './rpc-pod-chat-usage-read'
+import { createPodUsageSwitching } from './rpc-pod-chat-usage-switching'
 import { PodUsageWireSchema, type PodUsageWire } from './rpc-pod-chat-usage-wire'
+
+export { podUsageFailureReason, podUsageRead } from './rpc-pod-chat-usage-read'
+export { POD_USAGE_STALE_READ_GAP_MS } from './rpc-pod-chat-usage-switching'
 
 /** After a 今すぐ更新, the next one waits this long. */
 export const POD_USAGE_REFRESH_COOLDOWN_MS = 30_000
@@ -32,44 +44,19 @@ export const POD_USAGE_FALLBACK_GAP_MS = 60_000
 export const POD_USAGE_FALLBACK_LIMIT = 3
 const FALLBACK_TIMEOUT_MS = 20_000
 
-export const podUsageRead = bindDeferredRpcOperation(
-  defineRpcOperation({
-    name: 'pod-chat.usage-read',
-    method: 'accounts.list',
-    acceptance: 'require-result-or-throw-message',
-    barrier: 'after-caller-barrier',
-    read: rpcResultVariant('pod-chat-usage', PodUsageWireSchema)
-  })
-)
-
-type RefreshFailure = Extract<PodUsageRefreshOutcome, { status: 'failed' }>['reason']
-
-/** A failed request in PodChat's own words: its message (the host's, in English) never leaves. */
-export function podUsageFailureReason(error: unknown, connected: boolean): RefreshFailure {
-  if (error instanceof RpcRefusedError) {
-    return error.code === 'method_not_found' ? 'unsupported' : 'refused'
-  }
-  if (error instanceof RpcIncompatibleReplyError) {
-    return 'unreadable'
-  }
-  if (isRpcDeliveryUnknown(error)) {
-    return 'timeout'
-  }
-  return connected ? 'timeout' : 'offline'
-}
-
 type Timer = ReturnType<typeof setTimeout>
 
-type ListParams = {
-  refreshUsage: boolean
-  refreshStaleUsage?: boolean
-  displayedAccounts?: ['claude', 'codex']
-}
-
-export function createRpcPodChatUsage(client: RpcClient) {
+export function createRpcPodChatUsage(
+  client: RpcClient,
+  /** The host's runtime capabilities, read at each use (Gemini's logins need two). */
+  capabilities: () => readonly string[] = () => []
+) {
   const listeners = new Set<(state: PodUsageState) => void>()
   let state: PodUsageState = POD_USAGE_EMPTY_STATE
   const merge = createPodUsageMerge()
+  const keys = createPodUsageAccountKeys()
+  const reader = createPodUsageListReader(client, merge.ticket)
+  let lastWire: PodUsageWire | null = null
   let stopStream: (() => void) | null = null
   /** Moves each time the stream opens or closes, so a closed stream's late frames are dropped. */
   let streamEpoch = 0
@@ -89,9 +76,36 @@ export function createRpcPodChatUsage(client: RpcClient) {
     }
   }
 
-  const takeList = (wire: PodUsageWire, startedAt: number) => {
-    const providers = merge.takeList(projectPodUsage(wire), startedAt)
-    emit({ status: 'ready', usage: { providers } })
+  const context = () => ({
+    keyFor: keys.issuer(client.getGeneration?.()),
+    gemini: gemini.current()
+  })
+
+  const project = (wire: PodUsageWire) => {
+    lastWire = wire
+    gemini.noteSnapshot(wire)
+    return projectPodUsage(wire, context())
+  }
+
+  /** Shows the merged usage; a login no longer listed takes its key with it. */
+  const show = (providers: readonly PodUsageProvider[], extra: Partial<PodUsageState> = {}) => {
+    for (const id of POD_USAGE_PROVIDERS) {
+      const shown = providers.find((provider) => provider.id === id)
+      keys.retain(id, new Set(shown?.accounts?.list.map((account) => account.key)))
+    }
+    emit({ status: 'ready', usage: { providers }, ...extra })
+  }
+
+  // Gemini's saved logins arrive apart from the snapshots: they change the lists only.
+  const gemini = createPodGeminiLogins(client, capabilities, () => {
+    const providers = lastWire ? merge.takeAccounts(projectPodUsage(lastWire, context())) : null
+    if (providers) {
+      show(providers)
+    }
+  })
+
+  const takeList = (answer: PodUsageListAnswer) => {
+    show(merge.takeList(project(answer.wire), answer.ticket))
   }
 
   const readWire = (value: unknown): PodUsageWire | null => {
@@ -99,33 +113,9 @@ export function createRpcPodChatUsage(client: RpcClient) {
     return parsed.success ? parsed.data : null
   }
 
-  /** An `accounts.list` answer, unless the connection it was asked on is gone. */
-  const request = async (
-    params: ListParams,
-    timeoutMs: number
-  ): Promise<{ wire: PodUsageWire; startedAt: number } | null> => {
-    const generation = client.getGeneration?.()
-    const startedAt = merge.currentStreamRevision()
-    try {
-      const reply = await podUsageRead.request(client, params, {
-        timeoutMs,
-        budgetSpansConnect: true,
-        failWhenDisconnected: true
-      })
-      return client.getGeneration?.() === generation
-        ? { wire: podUsageRead.interpret(reply), startedAt }
-        : null
-    } catch (error) {
-      if (client.getGeneration?.() !== generation) {
-        return null
-      }
-      throw error
-    }
-  }
-
   /** With nothing read yet, a host that refuses or an answer PodChat can't read is said once; a
    *  timeout or a lost link leaves the sheet waiting, as the stream may still answer. */
-  const failedWithNothing = (reason: RefreshFailure) => {
+  const failedWithNothing = (reason: PodUsageRefreshFailure) => {
     if (state.usage !== null) {
       return
     }
@@ -160,10 +150,11 @@ export function createRpcPodChatUsage(client: RpcClient) {
     fallback.lastAt = Date.now()
     fallback.inARow += 1
     const epoch = streamEpoch
-    void request({ refreshUsage: false, refreshStaleUsage: true }, FALLBACK_TIMEOUT_MS)
+    void reader
+      .request({ refreshUsage: false, refreshStaleUsage: true }, FALLBACK_TIMEOUT_MS)
       .then((answer) => {
         if (answer && epoch === streamEpoch) {
-          takeList(answer.wire, answer.startedAt)
+          takeList(answer)
         }
       })
       .catch((error: unknown) => {
@@ -191,8 +182,7 @@ export function createRpcPodChatUsage(client: RpcClient) {
           return
         }
         fallback.inARow = 0
-        const providers = merge.takeStream(projectPodUsage(wire))
-        emit({ status: 'ready', usage: { providers }, live: true })
+        show(merge.takeStream(project(wire)), { live: true })
       },
       onInvalidSnapshot: () => {
         if (epoch === streamEpoch) {
@@ -213,6 +203,7 @@ export function createRpcPodChatUsage(client: RpcClient) {
     streamEpoch += 1
     stopStream?.()
     stopStream = null
+    gemini.stop()
     if (fallback.timer !== null) {
       clearTimeout(fallback.timer)
       fallback.timer = null
@@ -241,14 +232,14 @@ export function createRpcPodChatUsage(client: RpcClient) {
   const runRefresh = async (): Promise<PodUsageRefreshOutcome> => {
     emit({ refresh: { ...state.refresh, running: true, availableAt: null } })
     try {
-      const answer = await request(
+      const answer = await reader.request(
         { refreshUsage: true, displayedAccounts: ['claude', 'codex'] },
         POD_USAGE_REFRESH_TIMEOUT_MS
       )
       if (!answer) {
         return { status: 'failed', reason: 'connection-changed' }
       }
-      takeList(answer.wire, answer.startedAt)
+      takeList(answer)
       return { status: 'ok' }
     } catch (error) {
       const reason = podUsageFailureReason(error, client.getState() === 'connected')
@@ -256,6 +247,18 @@ export function createRpcPodChatUsage(client: RpcClient) {
       return { status: 'failed', reason }
     }
   }
+
+  const switching = createPodUsageSwitching({
+    client,
+    keys,
+    gemini,
+    reader,
+    state: () => state,
+    emit,
+    refreshing: () => refreshing !== null,
+    listening: () => listeners.size > 0,
+    takeList
+  })
 
   return {
     /** The usage as it stands now, then each change; the first listener opens the stream. */
@@ -276,6 +279,9 @@ export function createRpcPodChatUsage(client: RpcClient) {
       if (refreshing) {
         return refreshing
       }
+      if (switching.busy()) {
+        return Promise.resolve({ status: 'failed', reason: 'busy' })
+      }
       if (state.refresh.availableAt !== null && Date.now() < state.refresh.availableAt) {
         return Promise.resolve({ status: 'failed', reason: 'cooldown' })
       }
@@ -292,6 +298,8 @@ export function createRpcPodChatUsage(client: RpcClient) {
         return outcome
       })
       return refreshing
-    }
+    },
+    readStaleUsage: switching.readStaleUsage,
+    switchUsageAccount: switching.switchUsageAccount
   }
 }

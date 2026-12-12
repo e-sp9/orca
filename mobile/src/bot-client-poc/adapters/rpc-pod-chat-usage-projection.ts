@@ -1,6 +1,7 @@
 // Whose login each of the host's readings is, checked the way the official Accounts and Home
 // screens check it, before anything that could tell it is dropped: what reaches the screens names
-// no account, plan or host-side provider.
+// no plan or host-side provider, and an account only in the usage sheet's list of the logins to
+// compare (rpc-pod-chat-usage-accounts), by its name and an opaque key.
 import { getActiveCodexAccountIdForRateLimitTarget } from '../../../../src/shared/agent-accounts/codex/codex-reset-credit-scope'
 import {
   getObservedAccountUsage,
@@ -10,12 +11,21 @@ import { claudeAccountDistroKey } from '../../../../src/shared/claude-account-id
 import { resolveClaudeRuntimeSelection } from '../../../../src/shared/claude-runtime-selection'
 import type { PodUsageProvider, PodUsageProviderId } from '../core/pod-usage-model'
 import {
+  POD_USAGE_NO_CONTEXT,
+  geminiAccountList,
+  hostAccountList,
+  type PodUsageProjectionContext
+} from './rpc-pod-chat-usage-accounts'
+import type { PodAccountKeyIssuer } from './rpc-pod-chat-usage-keys'
+import {
   blank,
   bucketGroups,
   hasWindows,
+  hostGroups,
   mainGroup,
   providerOf,
-  slotMark
+  slotMark,
+  unstamped
 } from './rpc-pod-chat-usage-rows'
 import type {
   PodUsageInactive,
@@ -32,16 +42,6 @@ import type {
 export type PodUsageProjection = {
   providers: readonly PodUsageProvider[]
   slots: Readonly<Record<PodUsageProviderId, string | null>>
-}
-
-function unstamped(reading: PodUsageReading | null): PodUsageReading | null {
-  const metadata = reading?.usageMetadata
-  return metadata?.invalidAttribution ||
-    metadata?.readingAccount ||
-    metadata?.attemptedAccount ||
-    metadata?.authFailureAccount
-    ? null
-    : reading
 }
 
 type Roster = PodUsageRoster
@@ -79,7 +79,7 @@ function selectedReading(
   target: Target,
   active: PodUsageReading | null,
   inactive: Inactive
-): { reading: PodUsageReading | null; slot: string; managed?: boolean } {
+): { reading: PodUsageReading | null; slot: string; managed?: boolean; activeId?: string | null } {
   const attributedActive = active?.usageMetadata?.invalidAttribution ? null : active
   const observations = indexAccountUsageObservations(
     attributedActive,
@@ -120,7 +120,8 @@ function selectedReading(
     return {
       reading: getObservedAccountUsage(observations, slot),
       slot: mark,
-      managed: true
+      managed: true,
+      activeId
     }
   }
   const stamp =
@@ -135,7 +136,7 @@ function selectedReading(
     roster.accounts.length === 0 &&
     (provider === 'codex' || (target.runtime === 'host' && provenance === undefined))
   const legacy = legacySystem || legacyDefault ? unstamped(active) : null
-  return { reading: observed ?? legacy, slot: slotMark([provider, systemSlot]) }
+  return { reading: observed ?? legacy, slot: slotMark([provider, systemSlot]), activeId: null }
 }
 
 function accountProvider(
@@ -144,7 +145,8 @@ function accountProvider(
   rosterPart: PodWirePart<Roster>,
   slotPart: PodWirePart<PodUsageReading>,
   targetPart: PodWirePart<Target>,
-  inactivePart: PodWirePart<Inactive>
+  inactivePart: PodWirePart<Inactive>,
+  keyFor: PodAccountKeyIssuer
 ): { provider: PodUsageProvider; slot: string | null } {
   if (
     slotPart.kind === 'invalid' ||
@@ -160,32 +162,39 @@ function accountProvider(
     return { provider: blank(id, active ? 'failed' : 'not-set-up'), slot: null }
   }
   const target = targetPart.kind === 'ok' ? targetPart.value : HOST_TARGET
-  const { reading, slot, managed } = selectedReading(
+  const inactive = inactivePart.kind === 'ok' ? inactivePart.value : []
+  const { reading, slot, managed, activeId } = selectedReading(
     provider,
     roster,
     target,
     active,
-    inactivePart.kind === 'ok' ? inactivePart.value : []
+    inactive
   )
-  if (!reading) {
+  let shown: PodUsageProvider
+  if (reading) {
+    shown = providerOf(id, reading, hostGroups(id, reading))
+  } else {
     // The selected login has no reading yet (a switch, a first fetch): wait for its own.
     const waiting =
       (provider === 'claude' && target.runtime === 'wsl' && managed) ||
       (active && active.status !== 'unavailable')
-    return { provider: blank(id, waiting ? 'loading' : 'not-set-up'), slot }
+    shown = blank(id, waiting ? 'loading' : 'not-set-up')
   }
-  const groups =
-    id === 'claude'
-      ? mainGroup([
-          ['five-hour', reading.session],
-          ['weekly', reading.weekly],
-          ['fable-weekly', reading.fableWeekly]
-        ])
-      : mainGroup([
-          ['five-hour', reading.session],
-          ['weekly', reading.weekly]
-        ])
-  return { provider: providerOf(id, reading, groups), slot }
+  const accounts =
+    activeId === undefined
+      ? null
+      : hostAccountList({
+          id,
+          provider,
+          roster,
+          target,
+          activeId,
+          active: active?.usageMetadata?.invalidAttribution ? null : active,
+          inactive,
+          activeView: shown,
+          keyFor
+        })
+  return { provider: { ...shown, activeMark: slot, accounts }, slot }
 }
 
 /**
@@ -194,7 +203,34 @@ function accountProvider(
  * that names another login than the one the host shows as active, or whose owner can't be
  * vouched for, is left out (as the official Antigravity section leaves it out).
  */
-function geminiProvider(wire: PodUsageWire): { provider: PodUsageProvider; slot: string | null } {
+function geminiProvider(
+  wire: PodUsageWire,
+  context: PodUsageProjectionContext
+): { provider: PodUsageProvider; slot: string | null } {
+  const shown = geminiReading(wire)
+  const limits = wire.rateLimits
+  const target = limits.antigravityTarget.kind === 'ok' ? limits.antigravityTarget.value : null
+  const roster = limits.antigravityAccounts.kind === 'ok' ? limits.antigravityAccounts.value : []
+  const verifiable =
+    limits.antigravity.kind !== 'invalid' &&
+    (limits.antigravity.kind !== 'ok' ||
+      limits.antigravity.value.usageMetadata?.unverifiableOwner !== true)
+  // The phone lists the host's own Google logins only, and only while their owner can be told.
+  const accounts =
+    shown.slot !== null && target?.runtime === 'host' && verifiable && roster.length > 0
+      ? geminiAccountList({
+          listed: context.gemini.listed,
+          roster,
+          activeId: roster.find((account) => account.active)?.accountId ?? null,
+          activeView: shown.provider,
+          switchable: context.gemini.switchable,
+          keyFor: context.keyFor
+        })
+      : null
+  return { provider: { ...shown.provider, activeMark: shown.slot, accounts }, slot: shown.slot }
+}
+
+function geminiReading(wire: PodUsageWire): { provider: PodUsageProvider; slot: string | null } {
   const limits = wire.rateLimits
   if (limits.antigravity.kind === 'invalid' || limits.antigravityTarget.kind === 'invalid') {
     return { provider: blank('gemini', 'failed'), slot: null }
@@ -245,7 +281,10 @@ function geminiProvider(wire: PodUsageWire): { provider: PodUsageProvider; slot:
 }
 
 /** The screens' rows from one snapshot: Claude, ChatGPT, Gemini, in that order. */
-export function projectPodUsage(wire: PodUsageWire): PodUsageProjection {
+export function projectPodUsage(
+  wire: PodUsageWire,
+  context: PodUsageProjectionContext = POD_USAGE_NO_CONTEXT
+): PodUsageProjection {
   const limits = wire.rateLimits
   const claude = accountProvider(
     'claude',
@@ -253,7 +292,8 @@ export function projectPodUsage(wire: PodUsageWire): PodUsageProjection {
     wire.claude,
     limits.claude,
     limits.claudeTarget,
-    limits.inactiveClaudeAccounts
+    limits.inactiveClaudeAccounts,
+    context.keyFor
   )
   const chatgpt = accountProvider(
     'chatgpt',
@@ -261,9 +301,10 @@ export function projectPodUsage(wire: PodUsageWire): PodUsageProjection {
     wire.codex,
     limits.codex,
     limits.codexTarget,
-    limits.inactiveCodexAccounts
+    limits.inactiveCodexAccounts,
+    context.keyFor
   )
-  const gemini = geminiProvider(wire)
+  const gemini = geminiProvider(wire, context)
   return {
     providers: [claude.provider, chatgpt.provider, gemini.provider],
     slots: { claude: claude.slot, chatgpt: chatgpt.slot, gemini: gemini.slot }

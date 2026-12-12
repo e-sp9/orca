@@ -1,7 +1,9 @@
 // The host's AI usage for the shell: listened to only while PodChat is in front and the host is
 // connected (the host keeps reading usage for as long as anything listens), the last reading kept
 // across a gap, and what the list's usage button marks. Its orange dot goes once the sheet was
-// opened and comes back when another window runs low; the red one stays until the window recovers.
+// opened and comes back when another window runs low (or the same window of another login, once a
+// switch puts it in use); the red one stays until the window recovers. A switch from the sheet is
+// told in a toast and to a screen reader, in PodChat's words.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AccessibilityInfo, AppState } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
@@ -13,6 +15,7 @@ import {
   podUsageDot,
   type PodUsageAlert
 } from '../core/pod-usage'
+import { POD_USAGE_SWITCH_FAILURE_TEXT, podUsageSwitchedText } from '../core/pod-usage-accounts'
 import {
   POD_USAGE_EMPTY_STATE,
   type PodUsageRefreshOutcome,
@@ -21,6 +24,7 @@ import {
 import type { PodUsageSheetData } from './PodChatSheets'
 import { podPressOrigin, type PodFocusTarget } from './PodOverlay'
 import type { PodTalkListUsage } from './PodTalkListTop'
+import type { PodUsageSheetSwitch } from './use-pod-usage-accounts'
 
 export type PodUsageHandle = {
   /** The host tells its usage: the list's button and the chat menu's row show. */
@@ -118,7 +122,23 @@ export function usePodUsageEntries(args: {
   const openFromMenu = (origin: PodFocusTarget) => {
     usage.markSeen()
     args.openSheet(origin)
+    // Other logins unread or a few minutes old are read again, quietly (at most once a minute).
+    args.facade.readStaleUsage?.()
   }
+  const facadeSwitch = args.facade.switchUsageAccount?.bind(args.facade)
+  const onSwitch: PodUsageSheetSwitch | undefined = facadeSwitch
+    ? async (provider, accountKey) => {
+        const outcome = await facadeSwitch(provider, accountKey)
+        if (outcome.status === 'ok') {
+          const done = podUsageSwitchedText(provider)
+          args.showToast(done)
+          AccessibilityInfo.announceForAccessibility(done)
+        } else {
+          args.showToast(POD_USAGE_SWITCH_FAILURE_TEXT[outcome.reason])
+        }
+        return outcome
+      }
+    : undefined
   return {
     list: {
       dot: usage.dot,
@@ -130,6 +150,7 @@ export function usePodUsageEntries(args: {
     sheet: {
       state: usage.state,
       connected: usage.connected,
+      onSwitch,
       onRefresh: () => {
         void usage.refresh().then((outcome) => {
           if (outcome.status === 'ok') {

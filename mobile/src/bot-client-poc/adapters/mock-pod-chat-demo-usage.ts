@@ -1,7 +1,9 @@
 // The demo host's AI usage: made-up numbers in a few situations (calm, little left, a limit hit,
-// a failed provider, nothing set up, an old reading), all relative to the moment it is asked, so a
-// screenshot reads the same whenever it is taken. No real account or plan is in here.
+// a failed provider, nothing set up, an old reading, several Claude logins to compare and switch,
+// one whose switch never answers), all relative to the moment it is asked, so a screenshot reads
+// the same whenever it is taken. No real account or plan is in here.
 import type { PodChatFacade } from '../core/pod-chat-facade'
+import { demoAccountSwitch, demoClaudeLogins, demoProviderOf } from './mock-pod-chat-demo-accounts'
 import {
   POD_USAGE_EMPTY_STATE,
   type PodUsageGroup,
@@ -21,6 +23,8 @@ export const POD_DEMO_USAGE_SCENARIOS = [
   'loading',
   'unreadable',
   'refresh-fail',
+  'multi',
+  'switch-fail',
   'none'
 ] as const
 
@@ -195,6 +199,11 @@ export function demoPodUsage(scenario: PodDemoUsageScenario, now: number): PodUs
     case 'normal':
     case 'refresh-fail':
       return { providers: snapshotOf(NUMBERS.normal, now, now - MINUTE) }
+    case 'multi':
+    case 'switch-fail': {
+      const [claude, ...rest] = snapshotOf(NUMBERS.normal, now, now - MINUTE)
+      return { providers: [demoProviderOf(claude, demoClaudeLogins(now)), ...rest] }
+    }
   }
 }
 
@@ -203,7 +212,10 @@ export function demoUsageFacade(
   scenario: PodDemoUsageScenario,
   now: () => number,
   schedule: (run: () => void, ms: number) => void
-): Pick<PodChatFacade, 'subscribeUsage' | 'refreshUsage'> {
+): Pick<
+  PodChatFacade,
+  'subscribeUsage' | 'refreshUsage' | 'switchUsageAccount' | 'readStaleUsage'
+> {
   if (scenario === 'none') {
     return {}
   }
@@ -219,7 +231,20 @@ export function demoUsageFacade(
     state = { ...state, ...next }
     listeners.forEach((listener) => listener(state))
   }
+  const logins = scenario === 'multi' || scenario === 'switch-fail'
   return {
+    ...(logins
+      ? {
+          switchUsageAccount: demoAccountSwitch({
+            now,
+            schedule,
+            state: () => state,
+            emit,
+            fail: scenario === 'switch-fail'
+          }),
+          readStaleUsage: () => {}
+        }
+      : {}),
     subscribeUsage(listener) {
       listeners.add(listener)
       listener(state)
@@ -228,6 +253,9 @@ export function demoUsageFacade(
       }
     },
     refreshUsage() {
+      if (state.switching) {
+        return Promise.resolve({ status: 'failed', reason: 'busy' })
+      }
       if (state.refresh.running || (state.refresh.availableAt ?? 0) > now()) {
         return Promise.resolve({ status: 'failed', reason: 'cooldown' })
       }

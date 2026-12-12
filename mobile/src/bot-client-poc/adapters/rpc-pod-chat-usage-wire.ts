@@ -1,10 +1,11 @@
 // The host's accounts snapshot as PodChat reads it for usage. Each part (the Claude and Codex
 // rosters, each provider's reading, the runtime targets) is checked on its own, so one value a
-// newer host words differently fails only its provider while the others still show. Only numbers,
-// times, states and the ids that tell whose login a reading belongs to are declared: z.object drops
-// every other key (emails, organisations, plans, the host's English messages) as it reads.
-// rpc-pod-chat-usage-projection then checks whose login each reading is and keeps nothing but the
-// screens' own words.
+// newer host words differently fails only its provider while the others still show. Declared are
+// numbers, times, states, the ids that tell whose login a reading belongs to, and what the usage
+// sheet names a login by (its given name, email, and the organisation or workspace telling two of
+// one email apart); z.object drops every other key (organisation ids, home folders, plans, the
+// host's English messages) as it reads. A name PodChat can't read is left out, never the login.
+// rpc-pod-chat-usage-projection then checks whose login each reading is.
 import * as z from 'zod'
 
 const Timestamp = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
@@ -76,11 +77,20 @@ const TargetSchema = z
   .object({ runtime: z.enum(['host', 'wsl']), wslDistro: z.string().min(1).nullable() })
   .refine((target) => target.runtime === 'wsl' || target.wslDistro === null)
 
+/** A name or an email: a string, or nothing. */
+const Label = z.string().optional().catch(undefined)
+
 const RosterAccountSchema = z.object({
   id: AccountId,
   managedAuthRuntime: z.enum(['host', 'wsl']).optional(),
   managedHomeRuntime: z.enum(['host', 'wsl']).optional(),
-  wslDistro: z.string().nullable().optional()
+  wslDistro: z.string().nullable().optional(),
+  email: Label,
+  displayName: Label,
+  organizationName: z.string().nullable().optional().catch(undefined),
+  workspaceLabel: z.string().nullable().optional().catch(undefined),
+  needsSignIn: z.boolean().optional().catch(undefined),
+  runsOnSystemDefault: z.boolean().optional().catch(undefined)
 })
 
 const RosterSchema = z.object({
@@ -94,20 +104,41 @@ const RosterSchema = z.object({
   activeAccountId: AccountId.nullable(),
   activeAccountIdsByRuntime: z
     .object({ host: AccountId.nullable(), wsl: z.record(z.string().min(1), AccountId.nullable()) })
+    .optional(),
+  // Claude's System default login, by its email.
+  systemDefaultEmail: Label,
+  // Codex's System default login: whether the host holds one, and its email.
+  systemDefault: z
+    .object({
+      hasAuth: z.boolean().optional().catch(undefined),
+      email: z.string().nullable().optional().catch(undefined)
+    })
     .optional()
+    .catch(undefined)
 })
 
 const InactiveSchema = z.array(z.unknown()).transform((entries) =>
   entries.flatMap((entry) => {
     const parsed = z
-      .object({ accountId: AccountId, rateLimits: ReadingSchema.nullable().catch(null) })
+      .object({
+        accountId: AccountId,
+        rateLimits: ReadingSchema.nullable().catch(null),
+        isFetching: z.boolean().catch(false)
+      })
       .safeParse(entry)
     return parsed.success ? [parsed.data] : []
   })
 )
 
 const AntigravityRosterSchema = z.array(
-  z.object({ accountId: AccountId, active: z.boolean(), selected: z.boolean().optional() })
+  z.object({
+    accountId: AccountId,
+    active: z.boolean(),
+    selected: z.boolean().optional(),
+    email: z.string().nullable().optional().catch(undefined),
+    // A saved login's last reading; one PodChat can't read is shown as none.
+    rateLimits: ReadingSchema.nullable().optional().catch(null)
+  })
 )
 
 /** One part of the snapshot: missing, there but unreadable, or read. */
@@ -151,3 +182,4 @@ export type PodUsageBucketWire = z.output<typeof BucketSchema>
 export type PodUsageRoster = z.output<typeof RosterSchema>
 export type PodUsageTarget = z.output<typeof TargetSchema>
 export type PodUsageInactive = z.output<typeof InactiveSchema>
+export type PodUsageAntigravityRoster = z.output<typeof AntigravityRosterSchema>

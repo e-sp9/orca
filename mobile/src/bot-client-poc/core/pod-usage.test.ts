@@ -162,6 +162,55 @@ describe('the usage button', () => {
     expect(podUsageDot(sideWorse, sideSeen)).toBe('warning')
   })
 
+  it('keeps what was seen of one login from hiding the same window of the next one in use', () => {
+    const work = podUsageAlert(
+      snapshot({
+        ...provider('claude', [{ id: 'main', windows: [window('main:weekly', 86)] }]),
+        activeMark: 'work'
+      }),
+      NOW
+    )
+    const seen = new Set(work.warnings)
+    expect(podUsageDot(work, seen)).toBe('none')
+    const personal = podUsageAlert(
+      snapshot({
+        ...provider('claude', [{ id: 'main', windows: [window('main:weekly', 86)] }]),
+        activeMark: 'personal'
+      }),
+      NOW
+    )
+    expect(podUsageDot(personal, seen)).toBe('warning')
+    // Only the login in use counts: other logins running low show in the sheet alone.
+    const others = podUsageAlert(
+      snapshot({
+        ...provider('claude', [{ id: 'main', windows: [window('main:weekly', 10)] }]),
+        activeMark: 'work',
+        accounts: {
+          switchable: true,
+          list: [
+            {
+              key: 'login-2',
+              kind: 'saved',
+              name: '個人',
+              detail: null,
+              active: false,
+              blocked: null,
+              reading: {
+                state: 'ready',
+                groups: [{ id: 'main', windows: [window('main:weekly', 100)] }],
+                issue: null,
+                updatedAt: NOW,
+                resetCredits: null
+              }
+            }
+          ]
+        }
+      }),
+      NOW
+    )
+    expect(others.level).toBe('none')
+  })
+
   it('leaves out windows past their reset and providers with nothing that stands', () => {
     const alert = podUsageAlert(
       snapshot(

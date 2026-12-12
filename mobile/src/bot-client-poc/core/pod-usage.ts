@@ -105,8 +105,15 @@ function hitName(provider: PodUsageProviderId, groupId: PodUsageGroupId, window:
   return `${POD_USAGE_PROVIDER_NAMES[provider]} の ${group ? `${group}・` : ''}${podUsageWindowLabel(window)}枠`
 }
 
+/** Whose window a seen mark is about: the provider, and the login in use where it is known, so a
+ *  switch never leaves the last login's seen marks hiding the new one's warning. */
+function seenOwner(provider: PodUsageProvider): string {
+  return provider.activeMark ? `${provider.id}@${provider.activeMark}` : provider.id
+}
+
 /**
- * What the usage button marks. Only readings that stand count: a provider loading, not set up or
+ * What the usage button marks (the login in use of each provider; the others show in the sheet
+ * only, as one running low stops no work). Only readings that stand count: a provider loading, not set up or
  * failed with nothing to show counts for nothing, and a window whose reset time passed waits for
  * the host's next reading.
  */
@@ -129,7 +136,7 @@ export function podUsageAlert(usage: PodUsageSnapshot | null, now: number): PodU
         if (tone === 'limit' && podUsageMainLine(group.id)) {
           limits.push({ provider: provider.id, name: hitName(provider.id, group.id, window) })
         } else if (tone !== 'normal') {
-          warnings.push(`${provider.id}:${window.id}:${tone}`)
+          warnings.push(`${seenOwner(provider)}:${window.id}:${tone}`)
         }
       }
     }
@@ -201,6 +208,7 @@ export function podUsageRowView(
 
 export const POD_USAGE_ISSUE_TEXT: Record<PodUsageIssue, string> = {
   'sign-in': 'サインインし直す必要があります。ホスト側で確認してください',
+  waiting: '次にこのアカウントが動くと更新されます',
   'no-plan': 'このアカウントには対象のプランがありません',
   busy: '提供元が混み合っています。しばらくすると自動で再取得します',
   network: '提供元に接続できませんでした',
@@ -216,7 +224,8 @@ export const POD_USAGE_REFRESH_FAILURE_TEXT: Record<RefreshFailure, string> = {
   refused: '使用量を更新できませんでした',
   unsupported: 'このホストでは使用量を更新できません',
   unreadable: '使用量を更新できませんでした',
-  cooldown: '少し待ってからお試しください'
+  cooldown: '少し待ってからお試しください',
+  busy: 'アカウントの切り替えが終わってから更新してください'
 }
 
 /** The oldest reading among those shown: the footer never makes them look newer than they are. */
