@@ -1,17 +1,19 @@
 // PodChat installs beside Orca with its own app identity, artwork and localized permission prompts.
 // The official Firebase config names only dev.orca.app, and PodChat does not register push tokens.
+// Users see it as Sabo; the package, bundle ID, scheme and slug keep the podchat name, so a new
+// build installs over an earlier one and keeps its pairing, pins and sections.
 const POD_CHAT_APP_ID = 'dev.esp9.podchat'
-const POD_CHAT_NAME = 'PodChat'
+const POD_CHAT_NAME = 'Sabo'
 
-// PodChat's own geometric artwork (a chat bubble holding three bot shapes) for the app icon, the
-// Android adaptive icon, the launch screen and the Android notification icon.
+// Sabo's A-1 Aero Sweep mark (a tapered wing over its wake) for the app icon, the Android adaptive
+// icon, the launch screen and the Android notification icon.
 const POD_CHAT_ASSETS = './src/bot-client-poc/assets'
 const POD_CHAT_LOCALES = './src/bot-client-poc/locales'
-/** PodChat's ink, behind the icon's white bubble. */
-const POD_CHAT_ICON_BACKGROUND = '#0E0E0E'
-/** The launch screen follows the system theme: PodChat's white canvas or its Dark one. */
+/** Sabo's near-black, behind the icon's white wing. */
+const POD_CHAT_ICON_BACKGROUND = '#0A0B0E'
+/** The launch screen follows the system theme: the app's white canvas, or the icon's near-black. */
 const POD_CHAT_SPLASH_BACKGROUND = '#FFFFFF'
-const POD_CHAT_SPLASH_DARK_BACKGROUND = '#0B0B0C'
+const POD_CHAT_SPLASH_DARK_BACKGROUND = POD_CHAT_ICON_BACKGROUND
 
 // iOS Info.plist purpose strings and the Expo plugins' permission options.
 const PERMISSION_TEXT_KEY = /(UsageDescription|Permission)$/
@@ -24,7 +26,7 @@ function podChatPermissionText(text) {
   return text.replace(/\bOrca\b/g, POD_CHAT_NAME)
 }
 
-/** A copy of `options` whose permission strings name PodChat; other keys untouched. */
+/** A copy of `options` whose permission strings name Sabo; other keys untouched. */
 function withPodChatPermissionTexts(options) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) {
     return options

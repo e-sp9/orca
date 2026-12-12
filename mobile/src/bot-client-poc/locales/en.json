@@ -1,9 +1,9 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "Allow PodChat to use the camera for QR code scanning.",
-    "NSLocalNetworkUsageDescription": "PodChat connects to the desktop app on your LAN.",
-    "NSMicrophoneUsageDescription": "Allow PodChat to use your microphone for voice dictation, transcribed on this phone or on your paired computer.",
-    "NSPhotoLibraryAddUsageDescription": "Allow PodChat to save images from your sessions to Photos.",
-    "NSPhotoLibraryUsageDescription": "Allow PodChat to attach photos from your library to a terminal session on your paired desktop."
+    "NSCameraUsageDescription": "Allow Sabo to use the camera for QR code scanning.",
+    "NSLocalNetworkUsageDescription": "Sabo connects to the desktop app on your LAN.",
+    "NSMicrophoneUsageDescription": "Allow Sabo to use your microphone for voice dictation, transcribed on this phone or on your paired computer.",
+    "NSPhotoLibraryAddUsageDescription": "Allow Sabo to save images from your sessions to Photos.",
+    "NSPhotoLibraryUsageDescription": "Allow Sabo to attach photos from your library to a terminal session on your paired desktop."
   }
 }

@@ -1,9 +1,9 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "Permita que o PodChat use a câmera para ler códigos QR.",
-    "NSLocalNetworkUsageDescription": "O PodChat se conecta ao aplicativo para desktop na sua rede local (LAN).",
-    "NSMicrophoneUsageDescription": "Permita que o PodChat use seu microfone para ditado por voz, transcrito neste celular ou no seu computador pareado.",
-    "NSPhotoLibraryAddUsageDescription": "Permita que o PodChat salve imagens das suas sessões no app Fotos.",
-    "NSPhotoLibraryUsageDescription": "Permita que o PodChat anexe fotos da sua biblioteca a uma sessão de terminal no seu desktop pareado."
+    "NSCameraUsageDescription": "Permita que o Sabo use a câmera para ler códigos QR.",
+    "NSLocalNetworkUsageDescription": "O Sabo se conecta ao aplicativo para desktop na sua rede local (LAN).",
+    "NSMicrophoneUsageDescription": "Permita que o Sabo use seu microfone para ditado por voz, transcrito neste celular ou no seu computador pareado.",
+    "NSPhotoLibraryAddUsageDescription": "Permita que o Sabo salve imagens das suas sessões no app Fotos.",
+    "NSPhotoLibraryUsageDescription": "Permita que o Sabo anexe fotos da sua biblioteca a uma sessão de terminal no seu desktop pareado."
   }
 }

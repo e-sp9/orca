@@ -294,7 +294,7 @@ function Profile(props: PodBotProfileProps) {
           </PodGroup>
           <PodGroupNote>
             ピン留めした Bot だけが一覧の上部に大きく並び、ほかは下の一覧に並びます。外観テーマは
-            PodChat 全体に適用されます。
+            Sabo 全体に適用されます。
           </PodGroupNote>
         </ScrollView>
 

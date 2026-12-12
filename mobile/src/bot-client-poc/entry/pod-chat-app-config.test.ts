@@ -89,31 +89,74 @@ function imagePaths(value: unknown): string[] {
 const MOBILE_ROOT = new URL('../../../', import.meta.url)
 const PODCHAT_ASSETS = './src/bot-client-poc/assets/'
 
-function expectPng(path: string, size: number, colorType: 2 | 6): void {
+/** A PNG's chunk names and its inflated image data. */
+function readPng(path: string): { bytes: Buffer; chunks: string[]; raw: Buffer } {
   const bytes = readFileSync(new URL(path, MOBILE_ROOT))
+  const chunks: string[] = []
+  const imageData: Buffer[] = []
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const length = bytes.readUInt32BE(offset)
+    const chunk = bytes.toString('ascii', offset + 4, offset + 8)
+    chunks.push(chunk)
+    if (chunk === 'IDAT') {
+      imageData.push(bytes.subarray(offset + 8, offset + 8 + length))
+    }
+    offset += length + 12
+  }
+  return { bytes, chunks, raw: inflateSync(Buffer.concat(imageData)) }
+}
+
+function expectPng(path: string, size: number, colorType: 2 | 6): void {
+  const { bytes, chunks, raw } = readPng(path)
   expect(bytes.subarray(0, 8).toString('hex'), path).toBe('89504e470d0a1a0a')
   expect(bytes.readUInt32BE(8), path).toBe(13)
   expect(bytes.toString('ascii', 12, 16), path).toBe('IHDR')
   expect(bytes.readUInt32BE(16), path).toBe(size)
   expect(bytes.readUInt32BE(20), path).toBe(size)
   expect(bytes[25], path).toBe(colorType)
-
-  const imageData: Buffer[] = []
-  for (let offset = 8; offset + 12 <= bytes.length;) {
-    const length = bytes.readUInt32BE(offset)
-    const chunk = bytes.toString('ascii', offset + 4, offset + 8)
-    expect(chunk, path).not.toBe('tRNS')
-    if (chunk === 'IDAT') {
-      imageData.push(bytes.subarray(offset + 8, offset + 8 + length))
-    }
-    offset += length + 12
-  }
+  expect(chunks, path).not.toContain('tRNS')
   if (colorType === 6) {
     expect(bytes[24], path).toBe(8)
     expect(bytes[28], path).toBe(0)
     // The first pixel has no neighbors, so PNG row filters leave its alpha byte unchanged.
-    expect(inflateSync(Buffer.concat(imageData))[4], path).toBe(0)
+    expect(raw[4], path).toBe(0)
   }
+}
+
+/** The pixels of an 8-bit, non-interlaced RGB or RGBA PNG, with its row filters undone. */
+function decodePng(path: string): { size: number; channels: number; pixels: Uint8Array } {
+  const { bytes, raw } = readPng(path)
+  const size = bytes.readUInt32BE(16)
+  const channels = bytes[25] === 6 ? 4 : 3
+  const stride = size * channels
+  const pixels = new Uint8Array(size * stride)
+  for (let y = 0; y < size; y++) {
+    const filter = raw[y * (stride + 1)]
+    for (let x = 0; x < stride; x++) {
+      const at = y * stride + x
+      const left = x >= channels ? pixels[at - channels] : 0
+      const up = y > 0 ? pixels[at - stride] : 0
+      const upLeft = x >= channels && y > 0 ? pixels[at - stride - channels] : 0
+      let predictor = 0
+      if (filter === 1) {
+        predictor = left
+      } else if (filter === 2) {
+        predictor = up
+      } else if (filter === 3) {
+        predictor = (left + up) >> 1
+      } else if (filter === 4) {
+        const estimate = left + up - upLeft
+        const [toLeft, toUp, toUpLeft] = [left, up, upLeft].map((n) => Math.abs(estimate - n))
+        predictor = toLeft <= toUp && toLeft <= toUpLeft ? left : toUp <= toUpLeft ? up : upLeft
+      }
+      pixels[at] = (raw[y * (stride + 1) + 1 + x] + predictor) & 0xff
+    }
+  }
+  return { size, channels, pixels }
+}
+
+function hexColor(rgb: ArrayLike<number>): string {
+  return `#${Array.from(rgb, (n) => n.toString(16).padStart(2, '0').toUpperCase()).join('')}`
 }
 
 // app.config.js is the file Expo runs: load it natively, as Expo does, with the env of each case.
@@ -183,7 +226,7 @@ describe('app.config.js', () => {
     const official = resolved(undefined)
     const podChat = resolved('1')
     expect(podChat).toMatchObject({
-      name: 'PodChat',
+      name: 'Sabo',
       slug: 'podchat',
       scheme: 'podchat',
       android: { package: 'dev.esp9.podchat' },
@@ -194,6 +237,23 @@ describe('app.config.js', () => {
     // Everything else (plugins, entitlements) stays the official app's.
     expect(withoutPodChatOptions(podChat.plugins)).toEqual(withoutPodChatOptions(official.plugins))
     expect(podChat.ios?.entitlements).toEqual(official.ios?.entitlements)
+  })
+
+  it('shows the name Sabo, but keeps the podchat IDs so a new build installs over an earlier one', () => {
+    const podChat = resolved('1')
+    expect(podChat.name).toBe('Sabo')
+    expect(JSON.stringify(podChat)).not.toContain('PodChat')
+    expect({
+      slug: podChat.slug,
+      scheme: podChat.scheme,
+      androidPackage: podChat.android?.package,
+      iosBundleIdentifier: podChat.ios?.bundleIdentifier
+    }).toEqual({
+      slug: 'podchat',
+      scheme: 'podchat',
+      androidPackage: 'dev.esp9.podchat',
+      iosBundleIdentifier: 'dev.esp9.podchat'
+    })
   })
 
   it('leaves the Firebase config out of a PodChat build on both platforms', () => {
@@ -221,7 +281,7 @@ describe('app.config.js', () => {
       android: {
         adaptiveIcon: {
           foregroundImage: './src/bot-client-poc/assets/adaptive-icon.png',
-          backgroundColor: '#0E0E0E'
+          backgroundColor: '#0A0B0E'
         }
       }
     })
@@ -231,7 +291,7 @@ describe('app.config.js', () => {
       backgroundColor: '#FFFFFF',
       dark: {
         image: './src/bot-client-poc/assets/splash-icon-dark.png',
-        backgroundColor: '#0B0B0C'
+        backgroundColor: '#0A0B0E'
       }
     })
     expect(pluginOptions(podChat, 'expo-notifications')).toMatchObject({
@@ -265,7 +325,53 @@ describe('app.config.js', () => {
     expectPng(`${PODCHAT_ASSETS}notification-icon.png`, 96, 6)
   })
 
-  it('uses PodChat permission prompts in every supported iOS locale', () => {
+  it("sets the icon's mark on the same near-black the Android adaptive icon is drawn over", () => {
+    const { size, channels, pixels } = decodePng(`${PODCHAT_ASSETS}icon.png`)
+    const background = resolved('1').android?.adaptiveIcon?.backgroundColor
+    expect(background).toBe('#0A0B0E')
+    for (const [x, y] of [
+      [0, 0],
+      [size - 1, 0],
+      [0, size - 1],
+      [size - 1, size - 1]
+    ]) {
+      const at = (y * size + x) * channels
+      expect(hexColor(pixels.subarray(at, at + 3))).toBe(background)
+    }
+  })
+
+  it("keeps the adaptive icon's mark inside the 66dp circle no launcher mask cuts", () => {
+    const { size, channels, pixels } = decodePng(`${PODCHAT_ASSETS}adaptive-icon.png`)
+    // The foreground layer is 108dp square; every launcher mask shows at least its central 66dp.
+    const safeRadius = (size * 33) / 108
+    let farthest = 0
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (pixels[(y * size + x) * channels + 3] > 0) {
+          farthest = Math.max(farthest, Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2))
+        }
+      }
+    }
+    expect(farthest).toBeLessThan(safeRadius)
+    // ...and fills most of it, rather than shrinking to a speck on the launcher.
+    expect(farthest).toBeGreaterThan(safeRadius * 0.8)
+  })
+
+  it('draws the notification icon in white, its shape in the alpha channel alone', () => {
+    const { channels, pixels } = decodePng(`${PODCHAT_ASSETS}notification-icon.png`)
+    let coloured = 0
+    const alphas = new Set<number>()
+    for (let at = 0; at < pixels.length; at += channels) {
+      if (pixels[at] !== 255 || pixels[at + 1] !== 255 || pixels[at + 2] !== 255) {
+        coloured++
+      }
+      alphas.add(pixels[at + 3])
+    }
+    expect(coloured).toBe(0)
+    expect(alphas.has(0) && alphas.has(255)).toBe(true)
+  })
+
+  it('uses Sabo permission prompts in every supported iOS locale', () => {
     const official = appJson.expo.locales ?? {}
     const podChat = resolved('1').locales ?? {}
     expect(Object.keys(podChat)).toHaveLength(11)
@@ -277,21 +383,22 @@ describe('app.config.js', () => {
       const source = JSON.parse(readFileSync(new URL(official[locale], MOBILE_ROOT), 'utf8'))
       expect(Object.keys(localized.ios).sort()).toEqual(Object.keys(source.ios).sort())
       expect(JSON.stringify(localized), path).not.toMatch(/orca/i)
+      expect(JSON.stringify(localized), path).not.toContain('PodChat')
       for (const value of Object.values(localized.ios)) {
-        expect(value, path).toContain('PodChat')
+        expect(value, path).toContain('Sabo')
       }
     }
   })
 
-  it('names PodChat, not Orca, in the OS permission prompts of a PodChat build only', () => {
+  it('names Sabo, not Orca, in the OS permission prompts of a PodChat build only', () => {
     const official = permissionTexts(resolved(undefined))
     const podChat = permissionTexts(resolved('1'))
     expect(official.length).toBeGreaterThan(0)
     expect(official.some((text) => /\bOrca\b/.test(text))).toBe(true)
     expect(podChat).toHaveLength(official.length)
     expect(podChat.some((text) => /\bOrca\b/.test(text))).toBe(false)
-    expect(podChat).toEqual(official.map((text) => text.replace(/\bOrca\b/g, 'PodChat')))
-    expect(podChat).toContain('Allow PodChat to use the camera for QR code scanning.')
+    expect(podChat).toEqual(official.map((text) => text.replace(/\bOrca\b/g, 'Sabo')))
+    expect(podChat).toContain('Allow Sabo to use the camera for QR code scanning.')
   })
 })
 

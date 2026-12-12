@@ -113,7 +113,7 @@ export function PodPairingWelcome({
           </View>
         ))}
         <Text style={[styles.title, { color: theme.ink }]} accessibilityRole="header">
-          PodChat
+          Sabo
         </Text>
         <Text style={[styles.sub, { color: theme.ink2 }]}>
           自宅のデスクトップで動く Bot たちと、{'\n'}チャットの延長で仕事を進める。
