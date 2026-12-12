@@ -103,13 +103,14 @@ function askMessage(item: AgentJournalRenderItem, body: AgentJournalQuestionItem
   const { answers, selectedOptionId } = body.resolution
   const historyAnswers =
     answers ?? (selectedOptionId ? legacyAgentSessionQuestionAnswers(body, selectedOptionId) : null)
-  for (const answer of historyAnswers ?? []) {
-    answered[answer.questionId] = answer.optionIds
-    if (answer.other?.trim()) {
-      answeredText[answer.questionId] = answer.other.trim()
+  for (const { questionId, optionIds, other, attachments } of historyAnswers ?? []) {
+    answered[questionId] = optionIds
+    const input = questions.find((question) => question.id === questionId)?.freeTextInput
+    if (other !== undefined && (input?.allowEmpty || other.trim())) {
+      answeredText[questionId] = input?.allowEmpty ? other : other.trim()
     }
-    if (answer.attachments?.length) {
-      answeredAttachments[answer.questionId] = answer.attachments
+    if (attachments?.length) {
+      answeredAttachments[questionId] = attachments
     }
   }
   return {
@@ -124,6 +125,7 @@ function askMessage(item: AgentJournalRenderItem, body: AgentJournalQuestionItem
       options: question.options.map(askOption),
       multiSelect: question.multiSelect,
       allowsFreeText: question.freeTextQuestionId !== undefined,
+      ...(question.freeTextInput?.allowEmpty ? { allowEmpty: true } : {}),
       skippable: question.skippable === true
     })),
     state: promptState(body.resolution.state),
@@ -286,8 +288,6 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
         break
       case 'approval':
         rows.push(approvalMessage(item, body))
-        break
-      default:
         break
     }
   }

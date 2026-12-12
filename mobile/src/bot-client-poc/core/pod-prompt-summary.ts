@@ -5,6 +5,7 @@ import { podChoiceKey } from './pod-ask-answer'
 import type {
   PodApprovalMessage,
   PodAskMessage,
+  PodAskQuestion,
   PodItemAskMessage,
   PodPromptMessage
 } from './pod-chat-model'
@@ -45,6 +46,13 @@ export function podAnswerAttachmentName(path: string): string {
   return path.split(/[\\/]/).pop() || path
 }
 
+export function podSettledTypedAnswer(
+  question: PodAskQuestion,
+  typed: string | undefined
+): string | undefined {
+  return question.allowEmpty && typed !== undefined && !typed.trim() ? '空の回答' : typed
+}
+
 function askLines(message: PodAskMessage | PodItemAskMessage): PodSettledText[][] {
   const lines: PodSettledText[][] = []
   for (const question of message.questions) {
@@ -54,7 +62,7 @@ function askLines(message: PodAskMessage | PodItemAskMessage): PodSettledText[][
         ? [{ text: `${podChoiceKey(index)} ${option.label}`, markdown: true }]
         : []
     )
-    const typed = message.answeredText?.[question.id]?.trim()
+    const typed = podSettledTypedAnswer(question, message.answeredText?.[question.id])?.trim()
     if (typed) {
       line.push({ text: typed, markdown: false })
     }

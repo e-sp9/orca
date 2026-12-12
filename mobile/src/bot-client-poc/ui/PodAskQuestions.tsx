@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import type { PodAskMessage, PodAskQuestion, PodItemAskMessage } from '../core/pod-chat-model'
-import { podAnswerAttachmentName } from '../core/pod-prompt-summary'
+import { podAnswerAttachmentName, podSettledTypedAnswer } from '../core/pod-prompt-summary'
 import { podChoiceKey } from '../core/pod-ask-answer'
 import { PencilIcon } from './PodIcons'
 import { PodMarkdownLine } from './PodMarkdown'
@@ -99,7 +99,9 @@ export function PodAskQuestions({
         const chosen = draft
           ? (draft.picks[question.id] ?? [])
           : (message.answered[question.id] ?? [])
-        const typed = draft ? null : message.answeredText?.[question.id]
+        const typed = draft
+          ? null
+          : podSettledTypedAnswer(question, message.answeredText?.[question.id])
         return (
           <View key={question.id}>
             {questionIndex > 0 ? <View style={styles.questionDivider} /> : null}
@@ -151,7 +153,6 @@ export function PodAskQuestions({
               <OtherRow messageId={message.id} question={question} draft={draft} />
             ) : null}
             {typed ? (
-              // Your own words, exactly as typed.
               <View style={[styles.choice, styles.choicePicked]}>
                 <View style={[styles.choiceKey, styles.choiceKeyPicked]}>
                   <PencilIcon color={theme.pillButtonText} size={11} />
