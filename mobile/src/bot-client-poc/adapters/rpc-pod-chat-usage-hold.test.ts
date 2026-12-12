@@ -196,6 +196,8 @@ describe('a list asked on a stream since closed', () => {
     await settle()
     expect(setup.accounts('chatgpt')?.held).toBe(false)
     void setup.switchTo('chatgpt', SYSTEM)
+    setup.answerReadFirst(snapshot(codexDefault(true)))
+    await settle()
     expect(setup.sentOf('accounts.selectCodex')).toEqual([
       ['accounts.selectCodex', { accountId: null }]
     ])
@@ -454,6 +456,8 @@ describe('a frame PodChat couldn’t take while its stand-in runs', () => {
     await settle()
     expect(setup.accounts('chatgpt')?.held).toBe(false)
     void setup.switchTo('chatgpt', SYSTEM)
+    setup.answerReadFirst(snapshot(codexDefault(true)))
+    await settle()
     expect(setup.sentOf('accounts.selectCodex')).toEqual([
       ['accounts.selectCodex', { accountId: null }]
     ])

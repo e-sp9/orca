@@ -274,6 +274,12 @@ describe('Claude’s System default known to have no login', () => {
     })
     expect(named.row('claude', SYSTEM)?.blocked).toBeNull()
     void named.switchTo('claude', SYSTEM)
+    named.answerReadFirst(
+      snapshot((value) => {
+        Object.assign(value.claude, { systemDefaultEmail: 'cli@example.test' })
+      })
+    )
+    await settle()
     expect(named.sentOf('accounts.selectClaude')).toEqual([
       ['accounts.selectClaude', { accountId: null }]
     ])

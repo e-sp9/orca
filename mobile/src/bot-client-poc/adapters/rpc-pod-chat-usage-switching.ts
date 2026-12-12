@@ -7,8 +7,12 @@
 // the host takes this phone's switch for that provider. For Gemini, the host's own list is read
 // first and must answer: what it says (who is in use and selected, which logins, whether new chats
 // run on agy) moves the list's revision, so a question asked before anything there changed is
-// withdrawn rather than sent. It runs alone (not beside another switch or 今すぐ更新) and is said in
-// the usage state while it runs, so every button can wait for it.
+// withdrawn rather than sent. For Claude's or ChatGPT's System default, which the host saves
+// without asking whether anyone is signed in there, the usage list is read first on the same
+// stream and taken, and must itself say someone is; the sheet, moved by it, is checked again. A
+// read that fails, comes on another stream or connection, or finds nobody there sends nothing.
+// It runs alone (not beside another switch or 今すぐ更新) and is said in the usage state while it
+// runs, so every button can wait for it.
 import { podUsageWantsStaleRead } from '../core/pod-usage-accounts'
 import type {
   PodUsageProviderId,
@@ -20,8 +24,13 @@ import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { runPodAccountSwitch, type PodReadBack } from './rpc-pod-chat-account-switch'
 import type { PodGeminiLogins, PodGeminiRead } from './rpc-pod-chat-usage-gemini'
 import type { PodAccountRef, PodUsageAccountKeys } from './rpc-pod-chat-usage-keys'
-import type { PodUsageListAnswer, PodUsageListReader } from './rpc-pod-chat-usage-read'
+import {
+  podUsageFailureReason,
+  type PodUsageListAnswer,
+  type PodUsageListReader
+} from './rpc-pod-chat-usage-read'
 import type { PodUsageSentMark } from './rpc-pod-chat-usage-roster'
+import { podSystemSignedIn } from './rpc-pod-chat-usage-signin'
 import type { PodSwitchVerdict } from './rpc-pod-chat-usage-watch'
 import type { PodUsageRoster, PodUsageWire } from './rpc-pod-chat-usage-wire'
 
@@ -33,7 +42,8 @@ type Failure = Extract<PodUsageSwitchOutcome, { status: 'failed' }>['reason']
 
 const failed = (reason: Failure): PodUsageSwitchOutcome => ({ status: 'failed', reason })
 
-/** Gemini's own list read right before a switch failed: why, in a switch's words. */
+/** A list read right before a switch (Gemini's own, or the usage list) failed: why, in a switch's
+ *  words. */
 function unread(read: Exclude<PodGeminiRead, 'ok'>): Failure {
   if (read === 'refused') {
     return 'refused'
@@ -148,6 +158,22 @@ export function createPodUsageSwitching(deps: {
     }
   }
 
+  /** Right before a switch to Claude's or ChatGPT's System default, which the host saves without
+   *  asking whether anyone is signed in there: the usage list read now and taken on the stream it
+   *  was asked on, which must itself name someone signed in there. Null where it allows the
+   *  switch; the sheet, moved by it, is checked again after. */
+  const readSystemFirst = async (provider: 'claude' | 'chatgpt'): Promise<Failure | null> => {
+    try {
+      const answer = await reader.request({ refreshUsage: false }, READ_TIMEOUT_MS)
+      if (!answer || !deps.takeList(answer)) {
+        return 'gone'
+      }
+      return podSystemSignedIn(provider, answer.wire) ? null : 'needs-sign-in'
+    } catch (error) {
+      return unread(podUsageFailureReason(error, client.getState() === 'connected'))
+    }
+  }
+
   /** What the sheet shows right now allows this switch: the login it names, else why not. */
   const check = (
     provider: PodUsageProviderId,
@@ -193,15 +219,22 @@ export function createPodUsageSwitching(deps: {
   const run = async (
     provider: PodUsageProviderId,
     accountKey: string,
-    revision: number
+    revision: number,
+    ref: PodAccountRef
   ): Promise<PodUsageSwitchOutcome> => {
-    if (provider === 'gemini') {
-      // Who is in use or selected, which logins the host keeps and where new chats run may have
-      // changed since the list was read: ask again, and switch only if that read came and the
-      // sheet, moved by it, still allows it.
+    // What the host doesn't check itself may have changed since the list was read: ask again, and
+    // switch only if that read came and the sheet, moved by it, still allows it. For Gemini, who
+    // is in use or selected, which logins the host keeps and where new chats run; for Claude's or
+    // ChatGPT's System default, whether anyone is signed in there.
+    if (ref.provider === 'gemini') {
       const fresh = await gemini.readNow()
       if (fresh !== 'ok') {
         return failed(unread(fresh))
+      }
+    } else if (ref.accountId === null) {
+      const vouched = await readSystemFirst(ref.provider)
+      if (vouched !== null) {
+        return failed(vouched)
       }
     }
     const allowed = check(provider, accountKey, revision)
@@ -285,7 +318,7 @@ export function createPodUsageSwitching(deps: {
         return Promise.resolve(allowed)
       }
       deps.emit({ switching: { provider, accountKey } })
-      switching = run(provider, accountKey, revision).finally(() => {
+      switching = run(provider, accountKey, revision, allowed.ref).finally(() => {
         switching = null
         deps.emit({ switching: null })
         deps.readsMoved()

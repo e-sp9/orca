@@ -237,6 +237,8 @@ export function deferredRpcClient() {
   }
 }
 
+const PLAIN_LIST = JSON.stringify({ refreshUsage: false })
+
 /** The usage adapter over a client the test drives: every state it delivered, and the sheet's
  *  ways to a login by the name it shows. */
 export function usageHarness(capabilities: readonly string[] = []) {
@@ -261,6 +263,15 @@ export function usageHarness(capabilities: readonly string[] = []) {
   const push = (payload: unknown) => rpc.streams.at(-1)?.push(payload)
   const sent = () => rpc.pending.map(({ method, params }) => [method, params])
   const sentOf = (method: string) => sent().filter(([each]) => each === method)
+  /** Answers with `payload` the plain usage list a switch to Claude's or ChatGPT's System default
+   *  reads right before it is sent: the request asked last. */
+  const answerReadFirst = (payload: unknown) => {
+    const read = rpc.pending.at(-1)
+    if (read?.method !== 'accounts.list' || JSON.stringify(read.params) !== PLAIN_LIST) {
+      throw new Error('no plain usage list asked last')
+    }
+    read.reply(payload)
+  }
   return {
     ...rpc,
     usage,
@@ -277,6 +288,7 @@ export function usageHarness(capabilities: readonly string[] = []) {
     switchTo,
     push,
     sent,
-    sentOf
+    sentOf,
+    answerReadFirst
   }
 }

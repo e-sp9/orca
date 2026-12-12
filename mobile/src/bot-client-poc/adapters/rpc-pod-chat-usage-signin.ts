@@ -7,7 +7,7 @@
 // nothing. Readings count by their own time, so a late answer's older reading never undoes a newer
 // one.
 import { HOST_SYSTEM_DEFAULT_USAGE_IDS } from '../../../../src/shared/agent-accounts/host-system-default-usage'
-import { podKnownIds, podShownEmail } from './rpc-pod-chat-usage-labels'
+import { podCodexSystemSignedIn, podKnownIds, podShownEmail } from './rpc-pod-chat-usage-labels'
 import { hasWindows } from './rpc-pod-chat-usage-rows'
 import type { PodUsageReading, PodUsageWire } from './rpc-pod-chat-usage-wire'
 
@@ -103,4 +103,13 @@ export function createPodClaudeSystemSignIn() {
       return signedOut
     }
   }
+}
+
+/** What one usage list says on its own of the host's System default: someone is signed in there
+ *  to switch to (for ChatGPT, a login the host holds; for Claude, one not known to be missing). */
+export function podSystemSignedIn(provider: 'claude' | 'chatgpt', wire: PodUsageWire): boolean {
+  if (provider === 'chatgpt') {
+    return wire.codex.kind === 'ok' && podCodexSystemSignedIn(wire.codex.value)
+  }
+  return wire.claude.kind === 'ok' && !createPodClaudeSystemSignIn().observe(wire, null)
 }

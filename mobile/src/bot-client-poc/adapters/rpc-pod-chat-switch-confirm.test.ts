@@ -174,14 +174,16 @@ describe('a ChatGPT switch to System default whose answer the rosters didn’t t
       snapshot: snapshot(codexSystem('cli@example.test', false))
     })
     const outcome = setup.switchTo('chatgpt', SYSTEM)
+    setup.answerReadFirst(snapshot(codexSystem('cli@example.test', false)))
+    await settle()
     setup.push({
       type: 'snapshot',
       rosterRevision: 2,
       snapshot: snapshot(codexSystem('cli@example.test', true))
     })
-    setup.pending[0].reply(snapshot(codexSystem('someone@example.test', true)).codex)
+    setup.pending[1].reply(snapshot(codexSystem('someone@example.test', true)).codex)
     await settle()
-    setup.pending[1].reply(snapshot(codexSystem('cli@example.test', true)))
+    setup.pending[2].reply(snapshot(codexSystem('cli@example.test', true)))
     await expect(outcome).resolves.toEqual(UNKNOWN)
   })
 })
@@ -385,6 +387,12 @@ describe('Claude’s System default known to have no login', () => {
     })
     expect(setup.row('claude', SYSTEM)?.blocked).toBeNull()
     void setup.switchTo('claude', SYSTEM)
+    setup.answerReadFirst(
+      snapshot((value) => {
+        Object.assign(value.claude, { systemDefaultEmail: 'cli@example.test' })
+      })
+    )
+    await settle()
     expect(setup.sentOf('accounts.selectClaude')).toEqual([
       ['accounts.selectClaude', { accountId: null }]
     ])

@@ -99,15 +99,18 @@ describe('a switch', () => {
       })
     setup.push({ type: 'ready', snapshot: snapshot(signedIn) })
     const outcome = setup.switchTo('chatgpt', 'システム既定')
-    expect(setup.sent()).toEqual([['accounts.selectCodex', { accountId: null }]])
-    setup.pending[0].reply({
+    // The host saves System default whoever is signed in there: the list is read first.
+    setup.answerReadFirst(snapshot(signedIn))
+    await settle()
+    expect(setup.sent()[1]).toEqual(['accounts.selectCodex', { accountId: null }])
+    setup.pending[1].reply({
       ...snapshot(signedIn).codex,
       activeAccountId: null,
       activeAccountIdsByRuntime: { host: null, wsl: {} }
     })
     await settle()
     expect(setup.inUse('chatgpt')).toBe('システム既定')
-    setup.pending[1].reply(
+    setup.pending[2].reply(
       snapshot((value) => {
         signedIn(value)
         Object.assign(value.codex, {

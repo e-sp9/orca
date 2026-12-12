@@ -11,7 +11,8 @@
 //   last let one switch to, and one the frame lets one switch to, the two can't be put in order (the
 //   host may have read the frame before that answer, waiting on the readings before sending it):
 //   the answer stays in force, and the provider is held from that frame on, as an answer taking a
-//   login back holds it (below).
+//   login back holds it (below). So too with the stream's first frame, where the answer in force
+//   was asked since the stream opened and takes back a login that frame lets one switch to.
 //   A frame repeating the stream's last roster of a provider may be a usage update, or a snapshot
 //   the host sends for one on a link that doesn't take usage updates (its last roster, however old),
 //   or a whole snapshot that changed another provider alone (the host may have read this one before
@@ -48,7 +49,8 @@
 //   an answer took back on the one before.
 // - Gemini's own list (and a switch's answer) say who agy is signed in to and who is selected; that
 //   is shown over the roster in force while newer than it, never moves its order, never lifts a
-//   hold, and never stands in for a roster naming more than one login in use.
+//   hold, and never stands in for a roster naming more than one login in use
+//   (rpc-pod-chat-usage-roster-view).
 // The readings of every answer still count, each login's by its own time (rpc-pod-chat-usage-merge),
 // but only those of a login signed in as it is in the roster in force (rpc-pod-chat-usage-compose).
 import type { AntigravityAccountState } from '../../accounts/provider-account-operations'
@@ -62,6 +64,13 @@ import {
   type PodUsageRosterParts
 } from './rpc-pod-chat-usage-compose'
 import { createPodUsageDoubts } from './rpc-pod-chat-usage-doubt'
+import {
+  podRosterInUse,
+  podRosterKey,
+  podRosterSelected,
+  podRosterView,
+  type PodUsageGoogleList
+} from './rpc-pod-chat-usage-roster-view'
 import { createPodUsageSwitchWatch } from './rpc-pod-chat-usage-watch'
 import type { PodUsageRoster, PodUsageWire } from './rpc-pod-chat-usage-wire'
 
@@ -73,20 +82,6 @@ export { POD_USAGE_RECHECK_GAP_MS, POD_USAGE_RECHECK_LIMIT } from './rpc-pod-cha
 /** Why a provider can't be switched now: the stream just opened and hasn't said its roster yet, a
  *  frame PodChat couldn't take, or a frame or answer that couldn't be placed in order. */
 export type PodUsageRosterHold = 'opening' | 'invalid' | 'doubt' | null
-
-/** A provider's roster as text, for telling a change; Gemini's without its logins' readings. */
-function keyOf(parts: PodUsageRosterParts, id: PodUsageProviderId): string {
-  if (id !== 'gemini') {
-    return JSON.stringify(parts[id])
-  }
-  const { accounts, target } = parts.gemini
-  return JSON.stringify([
-    target,
-    accounts.kind === 'ok'
-      ? accounts.value.map((entry) => [entry.accountId, entry.active, entry.selected, entry.email])
-      : accounts.kind
-  ])
-}
 
 export type PodUsageRosterTake = {
   /** The snapshot as it is to be read: its readings, every provider's roster in force. */
@@ -132,61 +127,12 @@ export function createPodUsageRosters() {
    *  opened): the next one is never put in force on its own. */
   let missed = false
   /** Gemini's own list or a switch's answer: who agy is signed in to and who is selected. */
-  let google: { state: AntigravityAccountState; at: number } | null = null
+  let google: PodUsageGoogleList | null = null
 
-  /** The rosters as shown: Gemini's own list over the roster in force while newer than it, unless
-   *  that roster names more than one login in use. */
-  const view = (): PodUsageRosterParts | null => {
-    const accounts = base?.gemini.accounts
-    if (
-      !base ||
-      !google ||
-      google.at <= accepted.gemini ||
-      accounts?.kind !== 'ok' ||
-      accounts.value.filter((entry) => entry.active).length > 1
-    ) {
-      return base
-    }
-    const { activeAccountId, selectedAccountId } = google.state
-    // Selected only where the snapshot says who is: the host marks the selected login alone and
-    // leaves the others out, an older host leaves out every one.
-    const saysSelected = accounts.value.some((entry) => entry.selected !== undefined)
-    const value = accounts.value.map((entry) => ({
-      ...entry,
-      active: entry.accountId === activeAccountId,
-      selected: saysSelected ? entry.accountId === selectedAccountId : undefined
-    }))
-    return { ...base, gemini: { ...base.gemini, accounts: { kind: 'ok', value } } }
-  }
-
-  const inUse = (id: PodUsageProviderId): string | null | undefined => {
-    const shown = view()
-    if (!shown) {
-      return undefined
-    }
-    if (id === 'gemini') {
-      const accounts = shown.gemini.accounts
-      const actives = accounts.kind === 'ok' ? accounts.value.filter((entry) => entry.active) : []
-      return actives.length === 1 ? actives[0].accountId : undefined
-    }
-    const roster = shown[id].roster
-    if (roster.kind !== 'ok') {
-      return undefined
-    }
-    const { activeAccountIdsByRuntime, activeAccountId } = roster.value
-    return activeAccountIdsByRuntime ? activeAccountIdsByRuntime.host : activeAccountId
-  }
-
-  /** Gemini's login selected for new launches, by the rosters as shown (or its own list where the
-   *  snapshot says nobody); undefined where neither tells. */
-  const selected = (): string | null | undefined => {
-    const accounts = view()?.gemini.accounts
-    const entries = accounts?.kind === 'ok' ? accounts.value : []
-    if (entries.some((entry) => entry.selected !== undefined)) {
-      return entries.find((entry) => entry.selected)?.accountId ?? null
-    }
-    return google?.state.selectedAccountId
-  }
+  /** The rosters as shown, who is in use and who is selected (rpc-pod-chat-usage-roster-view). */
+  const view = () => podRosterView(base, google, accepted.gemini)
+  const inUse = (id: PodUsageProviderId) => podRosterInUse(view(), id)
+  const selected = () => podRosterSelected(view(), google)
 
   const watch = createPodUsageSwitchWatch({
     inUse,
@@ -211,7 +157,7 @@ export function createPodUsageRosters() {
   /** Frames and answers that couldn't be placed, and what reads settled of them. */
   const doubts = createPodUsageDoubts({
     stream: (id) => last?.keys[id],
-    inForce: (id) => (base ? keyOf(base, id) : null)
+    inForce: (id) => (base ? podRosterKey(base, id) : null)
   })
 
   /** A frame's (or a list's) rosters take back a login the roster in force lets one switch to. */
@@ -254,9 +200,18 @@ export function createPodUsageRosters() {
       base &&
       last.at > at &&
       streamKey != null &&
-      streamKey !== keyOf(base, id)
+      streamKey !== podRosterKey(base, id)
     ) {
       doubts.disagree(id, last.at, streamKey, true)
+    }
+  }
+
+  /** An answer (a list's or a switch's) asked before the frame in force, taking back a login that
+   *  frame lets one switch to: the two can't be put in order, so the provider is held from that
+   *  frame on, until an answer asked after it. */
+  const placeBehindFrame = (id: PodUsageProviderId, parts: PodUsageRosterParts) => {
+    if (!answered[id] && withdrawn(id, parts)) {
+      doubts.disagree(id, (takenBack[id] = accepted[id]), podRosterKey(parts, id), true)
     }
   }
 
@@ -266,7 +221,9 @@ export function createPodUsageRosters() {
     watch.observe()
     return {
       wire: podComposeUsage(wire, shown),
-      current: new Set(POD_USAGE_PROVIDERS.filter((id) => keyOf(incoming, id) === keyOf(shown, id)))
+      current: new Set(
+        POD_USAGE_PROVIDERS.filter((id) => podRosterKey(incoming, id) === podRosterKey(shown, id))
+      )
     }
   }
 
@@ -299,9 +256,9 @@ export function createPodUsageRosters() {
       const at = (clock += 1)
       const incoming = podRosterPartsOf(wire)
       const keys: PerProvider<string> = {
-        claude: keyOf(incoming, 'claude'),
-        chatgpt: keyOf(incoming, 'chatgpt'),
-        gemini: keyOf(incoming, 'gemini')
+        claude: podRosterKey(incoming, 'claude'),
+        chatgpt: podRosterKey(incoming, 'chatgpt'),
+        gemini: podRosterKey(incoming, 'gemini')
       }
       const previous = last
       const afterMissed = missed
@@ -316,20 +273,22 @@ export function createPodUsageRosters() {
           // After a frame PodChat couldn't take: lifts the hold that frame left only where it
           // matches what is, leaving a list asked before it (the one read in its place) to count.
           // A hold a frame or answer that couldn't be placed left stays until a roster is in force.
-          if (inForce && keys[id] === keyOf(inForce, id)) {
+          if (inForce && keys[id] === podRosterKey(inForce, id)) {
             matched[id] = at
           } else if (inForce) {
             doubts.disagree(id, at, keys[id], true)
           }
         } else if (previous === null || previous.keys[id] !== keys[id]) {
-          // An answer in force that took back a login the stream offered, and takes back one this
-          // frame offers, may be the newer word: held from this frame on, until an answer.
-          if (answered[id] && restored(id, previous?.parts) && restored(id, incoming)) {
+          // An answer in force that may be the newer word (it took back a login the stream
+          // offered, or, the stream's first frame not in yet, was asked since the stream opened)
+          // and takes back a login this frame offers: held from this frame on, until an answer.
+          const newer = previous ? restored(id, previous.parts) : accepted[id] > barrier
+          if (answered[id] && newer && restored(id, incoming)) {
             doubts.disagree(id, (takenBack[id] = at), keys[id], true)
           } else {
             adopt(id, incoming[id], at, false)
           }
-        } else if (keys[id] !== keyOf(base, id)) {
+        } else if (keys[id] !== podRosterKey(base, id)) {
           doubts.disagree(id, at, keys[id], withdrawn(id, incoming))
         }
       }
@@ -346,10 +305,8 @@ export function createPodUsageRosters() {
       for (const id of POD_USAGE_PROVIDERS) {
         if (asked > accepted[id]) {
           placeAgainstStream(id, asked, adopt(id, incoming[id], asked, true, forced))
-        } else if (!answered[id] && withdrawn(id, incoming)) {
-          // Asked before the frame in force, and takes back a login it offers: held from it on,
-          // until an answer asked after it.
-          doubts.disagree(id, (takenBack[id] = accepted[id]), keyOf(incoming, id), true)
+        } else {
+          placeBehindFrame(id, incoming)
         }
       }
       doubts.review()
@@ -357,24 +314,24 @@ export function createPodUsageRosters() {
     },
     /** A Claude or ChatGPT switch's answer: the host's roster right after it, taken where nothing
      *  moved that provider since it was sent on this stream (who it says is signed in to the login
-     *  switched to counts either way). */
+     *  switched to counts either way). Where a frame was put in force since, and this answer takes
+     *  back a login it lets one switch to, the provider is held from that frame on (true only where
+     *  the roster in force moved). */
     takeSelected(id: 'claude' | 'chatgpt', roster: PodUsageRoster, sent: PodUsageSentMark) {
       if (!base || sent.stream !== stream) {
         return false
       }
-      vouch(
-        sent.at,
-        { ...base, [id]: { ...base[id], roster: { kind: 'ok', value: roster } } },
-        null
-      )
+      const parts: PodUsageRosterParts = {
+        ...base,
+        [id]: { ...base[id], roster: { kind: 'ok', value: roster } }
+      }
+      vouch(sent.at, parts, null)
       if (sent.at <= accepted[id]) {
+        placeBehindFrame(id, parts)
+        doubts.review()
         return false
       }
-      placeAgainstStream(
-        id,
-        sent.at,
-        adopt(id, { ...base[id], roster: { kind: 'ok', value: roster } }, sent.at, true)
-      )
+      placeAgainstStream(id, sent.at, adopt(id, parts[id], sent.at, true))
       doubts.review()
       watch.observe()
       return true
@@ -422,7 +379,7 @@ export function createPodUsageRosters() {
      *  in use, selected, signed in or out) moves it. */
     markOf(id: PodUsageProviderId): string {
       const shown = view()
-      return shown ? keyOf(shown, id) : ''
+      return shown ? podRosterKey(shown, id) : ''
     },
     /** Gemini's roster in force (its own list aside): what its own list is compared with. */
     gemini: (): PodUsageGeminiParts | null => base?.gemini ?? null,

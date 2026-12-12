@@ -169,6 +169,8 @@ describe('a frame repeating the stream’s old roster after a later list', () =>
     expect(setup.accounts('chatgpt')?.held).toBe(false)
     expect(setup.revisionOf('chatgpt')).toBe(question.revision)
     void setup.usage.switchUsageAccount('chatgpt', question.key, question.revision)
+    setup.answerReadFirst(snapshot(codexDefault(true)))
+    await settle()
     expect(setup.sentOf('accounts.selectCodex')).toEqual([
       ['accounts.selectCodex', { accountId: null }]
     ])
@@ -213,6 +215,8 @@ describe('a frame PodChat couldn’t take', () => {
     expect(setup.provider('claude')?.state).toBe('failed')
     expect(setup.accounts('chatgpt')?.held).toBe(false)
     void setup.switchTo('chatgpt', SYSTEM)
+    setup.answerReadFirst(snapshot(broken, codexDefault(true)))
+    await settle()
     expect(setup.sentOf('accounts.selectCodex')).toEqual([
       ['accounts.selectCodex', { accountId: null }]
     ])

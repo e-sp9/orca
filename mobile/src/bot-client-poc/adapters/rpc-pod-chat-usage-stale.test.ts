@@ -213,6 +213,8 @@ describe('a frame of the stream’s old roster after a list found System default
     expect(setup.accounts('chatgpt')?.held).toBe(false)
     expect(setup.names('chatgpt')).toEqual([B, SECOND, SYSTEM])
     void setup.switchTo('chatgpt', SYSTEM)
+    setup.answerReadFirst(snapshot(codexDefault(true)))
+    await settle()
     expect(setup.sentOf('accounts.selectCodex')).toEqual([
       ['accounts.selectCodex', { accountId: null }]
     ])
@@ -590,6 +592,8 @@ describe('a whole snapshot moving ChatGPT’s own roster, read before System def
       expect(setup.accounts('chatgpt')).toMatchObject({ held: false })
       expect(setup.names('chatgpt')).toEqual([B, RENAMED, SYSTEM])
       void setup.switchTo('chatgpt', SYSTEM)
+      setup.answerReadFirst(back)
+      await settle()
       expect(setup.sentOf('accounts.selectCodex')).toEqual([
         ['accounts.selectCodex', { accountId: null }]
       ])
@@ -833,6 +837,10 @@ describe('the first frame after one the official decoder refused, matching the r
         expect(setup.accounts('chatgpt')).toMatchObject({ held: false })
         expect(setup.names('chatgpt')).toEqual(hasAuth ? [B, RENAMED, SYSTEM] : [B, RENAMED])
         void setup.switchTo('chatgpt', hasAuth ? SYSTEM : RENAMED)
+        if (hasAuth) {
+          setup.answerReadFirst(renamedOn(link, true))
+          await settle()
+        }
         expect(setup.sentOf('accounts.selectCodex')).toEqual([
           ['accounts.selectCodex', { accountId: hasAuth ? null : 'acct-codex-b' }]
         ])
@@ -893,6 +901,8 @@ describe('a whole snapshot moving ChatGPT’s roster once more, System default s
       expect(setup.accounts('chatgpt')).toMatchObject({ held: false })
       expect(setup.names('chatgpt')).toEqual([...names, SYSTEM])
       void setup.switchTo('chatgpt', SYSTEM)
+      setup.answerReadFirst(signedIn)
+      await settle()
       expect(setup.sentOf('accounts.selectCodex')).toEqual([
         ['accounts.selectCodex', { accountId: null }]
       ])

@@ -191,6 +191,9 @@ export function createRpcPodChatUsage(
     return true
   }
 
+  /** A Claude or ChatGPT switch's answer: where it didn't move the roster in force, it may still
+   *  hold the provider (it takes back a login a frame put in force since lets one switch to), and
+   *  the sheet says so. */
   const onSelected = (
     provider: 'claude' | 'chatgpt',
     roster: PodUsageRoster,
@@ -198,6 +201,8 @@ export function createRpcPodChatUsage(
   ) => {
     if (rosters.takeSelected(provider, roster, sent)) {
       reread()
+    } else {
+      readsMoved()
     }
   }
 
