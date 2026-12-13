@@ -130,6 +130,7 @@ export function PodAskQuestions({
                   key={option.id}
                   testID={choiceTestId(message.id, question.id, questionIndex, index)}
                   accessibilityRole={question.multiSelect ? 'checkbox' : 'radio'}
+                  aria-checked={picked}
                   accessibilityState={{ checked: picked, disabled: !draft || draft.disabled }}
                   disabled={!draft || draft.disabled}
                   onPress={() => draft?.onPick(question, option.id)}
