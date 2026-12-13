@@ -69,10 +69,12 @@ type Frame =
 const TASK = /^\[([ xX])\](?:\s+|$)/
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const
 
-/** A task item's `[ ]` / `[x]`, read off its first paragraph. */
-function readTask(item: PodMdListItem): void {
-  const first = item.blocks[0]
-  const lead = first?.type === 'paragraph' ? first.spans[0] : undefined
+function readTask(item: PodMdListItem, source: string, spans: PodMdSpan[]): void {
+  // Check the source before escapes are lost in the rendered spans.
+  if (!TASK.test(source)) {
+    return
+  }
+  const lead = spans[0]
   const marker = lead?.type === 'text' ? TASK.exec(lead.value) : null
   if (lead?.type === 'text' && marker) {
     item.checked = marker[1] !== ' '
@@ -117,6 +119,12 @@ function toBlocks(tokens: readonly PodMdToken[]): PodMdBlock[] {
         } else if (pending?.type === 'heading') {
           target().blocks.push({ type: 'heading', level: pending.level, spans })
         } else {
+          if (frame.kind === 'list' && frame.blocks.length === 0) {
+            const item = frame.list.items.at(-1)
+            if (item) {
+              readTask(item, token.content, spans)
+            }
+          }
           target().blocks.push({ type: 'paragraph', spans })
         }
         pending = null
@@ -162,14 +170,6 @@ function toBlocks(tokens: readonly PodMdToken[]): PodMdBlock[] {
           const item: PodMdListItem = { checked: null, blocks: [] }
           frame.list.items.push(item)
           frame.blocks = item.blocks
-        }
-        break
-      case 'list_item_close':
-        if (frame.kind === 'list') {
-          const item = frame.list.items[frame.list.items.length - 1]
-          if (item) {
-            readTask(item)
-          }
         }
         break
       case 'bullet_list_close':
