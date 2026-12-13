@@ -13,7 +13,8 @@ import {
   type GestureResponderEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  type ScrollViewInstance
+  type ScrollViewInstance,
+  type ScrollViewProps
 } from 'react-native'
 import type {
   PodBot,
@@ -142,6 +143,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const [awayFromLatest, setAwayFromLatest] = useState(false)
   const menuOpen = props.menu !== null
   const [searchFocused, setSearchFocused] = useState(false)
+  const [searchOrigin, setSearchOrigin] = useState<PodFocusTarget>(null)
   const messages = useMemo(() => props.transcript?.messages ?? [], [props.transcript])
   const entries = useMemo(() => podTimeline(messages, props.now), [messages, props.now])
   const replying = props.transcript?.replying === true
@@ -198,6 +200,12 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
       ? keyboard + (Platform.OS === 'android' ? props.bottomInset : 0)
       : 0
   const dockBottom = keyboardLift > 0 ? keyboardLift + 8 : props.bottomInset + 10
+  // React Native Web also dismisses the keyboard on programmatic scrolls to search hits.
+  const keyboardDismissMode = Platform.select<ScrollViewProps['keyboardDismissMode']>({
+    ios: 'interactive',
+    web: searchFocused ? 'none' : 'on-drag',
+    default: 'on-drag'
+  })
   // The chat's workers: a line over the composer while any is out, opened to a list on a tap.
   const workerDock = usePodWorkerDock(props.thread, keyboardLift + props.topInset)
   const chipRow = chipShown ? POD_WAITING_CHIP_ROW : 0
@@ -272,7 +280,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
             follow.scrollProps.onMomentumScrollEnd()
           }}
           keyboardShouldPersistTaps="handled"
-          keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+          keyboardDismissMode={keyboardDismissMode}
         >
           {props.error ? <Text style={styles.notice}>{props.error}</Text> : null}
           {!props.transcript && !props.error ? (
@@ -338,6 +346,8 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
         {search.open ? (
           <PodChatSearchBar
             top={quickBottom + 8}
+            origin={searchOrigin}
+            covered={menuOpen}
             query={search.query}
             count={search.count}
             canStep={search.canStep}
@@ -410,6 +420,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           onClose={props.onCloseMenu}
           onOpenProfile={() => props.onOpenProfile(props.menu?.origin ?? null)}
           onSearch={() => {
+            setSearchOrigin(() => props.menu?.origin ?? null)
             search.openSearch()
             props.onSearchOpen(true)
           }}

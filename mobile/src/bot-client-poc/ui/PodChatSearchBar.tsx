@@ -1,10 +1,11 @@
 // Search inside the open chat: a compact floating row under the chat's header. The pill holds the
 // words to look for, which hit is shown of how many ("2 / 3") and the arrows to the hit before and
 // after it; the circle beside it closes the search. The look matches the talk list's search pill.
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState, type ComponentRef } from 'react'
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { CloseIcon, ChevronDownIcon, SearchIcon } from './PodIcons'
 import { ChevronUpIcon } from './PodMenuIcons'
+import { usePodOverlayFocus, type PodFocusTarget } from './PodOverlay'
 import {
   POD_CHAT_MAX_WIDTH,
   POD_TOUCH,
@@ -17,6 +18,8 @@ export const POD_CHAT_SEARCH_ROW = POD_TOUCH
 
 export function PodChatSearchBar(props: {
   top: number
+  origin: PodFocusTarget
+  covered: boolean
   query: string
   /** "2 / 3", or "0 / 0" when nothing matches. */
   count: string
@@ -31,6 +34,9 @@ export function PodChatSearchBar(props: {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
   const [ringed, setRinged] = useState(false)
+  const input = useRef<ComponentRef<typeof TextInput>>(null)
+  const web = Platform.OS === 'web'
+  usePodOverlayFocus(() => input.current, props.origin, !props.covered)
   const arrow = props.canStep ? theme.ink : theme.ink3
   return (
     <View style={[styles.wrap, { top: props.top }]} pointerEvents="box-none">
@@ -39,12 +45,12 @@ export function PodChatSearchBar(props: {
           <SearchIcon color={theme.ink2} size={17} />
           <TextInput
             testID="pod-chat-search-input"
-            autoFocus
+            ref={input}
             accessibilityLabel="チャット内を検索"
             value={props.query}
             onChangeText={props.onQuery}
             onFocus={() => {
-              setRinged(Platform.OS === 'web')
+              setRinged(web)
               props.onFocusChange(true)
             }}
             onBlur={() => {
@@ -54,6 +60,19 @@ export function PodChatSearchBar(props: {
             // Enter moves to the hit before, as the up arrow does: a search starts at the newest.
             onSubmitEditing={() => props.onStep(-1)}
             submitBehavior="submit"
+            blurOnSubmit={web ? false : undefined}
+            // React Native Web stops the key before it reaches the overlay's document listener.
+            onKeyPress={
+              web
+                ? (event) => {
+                    const key = event.nativeEvent
+                    if (key.key === 'Escape' && !('isComposing' in key && key.isComposing)) {
+                      event.preventDefault()
+                      props.onClose()
+                    }
+                  }
+                : undefined
+            }
             placeholder="チャット内を検索"
             placeholderTextColor={theme.ink3}
             returnKeyType="search"
