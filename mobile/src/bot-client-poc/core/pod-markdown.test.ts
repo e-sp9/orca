@@ -149,11 +149,37 @@ describe('podParseMarkdown: blocks', () => {
   })
 
   it('reads task boxes and drops their marks', () => {
-    const items = list(podParseMarkdown('- [x] 済み\n- [ ] 未完\n- 普通')[0]).items
-    expect(items.map((item) => item.checked)).toEqual([true, false, null])
+    const items = list(podParseMarkdown('- [x] 済み\n- [ ] 未完\n- [X] 確認済み\n- 普通')[0]).items
+    expect(items.map((item) => item.checked)).toEqual([true, false, true, null])
     expect(items[0]?.blocks[0]?.type === 'paragraph' && marked(items[0].blocks[0].spans)).toBe(
       '済み'
     )
+  })
+
+  it.each([
+    [String.raw`\[x] 文字どおりの例`, '[x] 文字どおりの例'],
+    [String.raw`\[ ] 未完了の書き方`, '[ ] 未完了の書き方'],
+    [String.raw`[x\]`, '[x]'],
+    [String.raw`\[X\] 両方の括弧`, '[X] 両方の括弧']
+  ])('keeps the escaped marker in %s as text', (source, expected) => {
+    expect(list(podParseMarkdown(`- ${source}`)[0]).items).toEqual([
+      { checked: null, blocks: [{ type: 'paragraph', spans: [{ type: 'text', value: expected }] }] }
+    ])
+  })
+
+  it('reads only unescaped task marks in a quoted ordered list', () => {
+    const [quote] = podParseMarkdown(
+      ['> 1. [ ] 未完', String.raw`> 2. \[ ] 例`, '> 3. [X] 完了'].join('\n')
+    )
+    const items = list(quote?.type === 'quote' ? quote.blocks[0] : undefined).items
+    expect(items).toEqual([
+      { checked: false, blocks: [{ type: 'paragraph', spans: [{ type: 'text', value: '未完' }] }] },
+      {
+        checked: null,
+        blocks: [{ type: 'paragraph', spans: [{ type: 'text', value: '[ ] 例' }] }]
+      },
+      { checked: true, blocks: [{ type: 'paragraph', spans: [{ type: 'text', value: '完了' }] }] }
+    ])
   })
 
   it('keeps a fenced block with its language, and an unclosed fence reads to the end', () => {
