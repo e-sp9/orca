@@ -2,7 +2,7 @@
 // list refresh, which the list's own corner button opens), the host's AI usage, and the near
 // full-screen viewers for an inline HTML document and a host image. Every row carries a small icon; the chat's own menu is the
 // popover under its … button (PodChatMenu), not a sheet.
-import { StyleSheet, Text } from 'react-native'
+
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type {
   PodBot,
@@ -19,20 +19,21 @@ import {
 } from '../core/pod-bot-profile'
 import type { PodThreadMarks, PodThreadShelf } from '../core/pod-thread-shelves'
 import { PodThreadHistory, type PodThreadHistoryData } from './PodThreadHistory'
-import { PodImageFrame } from './PodHostImage'
 import type { PodFocusTarget } from './PodOverlay'
 import { DesktopIcon, ImageIcon, QrIcon } from './PodIcons'
 import { PulseIcon, RefreshIcon, RouteIcon, ThemeIcon } from './PodMenuIcons'
 import { PodThemeSegments, usePodStackedControl } from './PodSettingsGroup'
 import { PodSheet, PodSheetRow } from './PodSheet'
 import { PodUsageSheet } from './PodUsageSheet'
-import { PodVisualFrame } from './PodVisualFrame'
+import type { PodImagePreview } from './PodHostImage'
+import { PodFullImage, PodVisualFrame } from './PodVisualFrame'
 import type { PodNewSheetKind } from './pod-new-sheet'
 import type { PodOrganizeSheet } from './pod-organize-sheet'
-import { usePodTheme, type PodThemeMode } from './pod-theme'
+import type { PodThemeMode } from './pod-theme'
 
 import type { PodThreadChanges } from './use-pod-thread-list'
 import type { PodUsageState } from '../core/pod-usage-model'
+import type { PodUsageSheetSwitch } from './use-pod-usage-accounts'
 
 export type PodChatSheet =
   | { kind: 'threads'; botId: string }
@@ -41,12 +42,13 @@ export type PodChatSheet =
   | { kind: 'attach' }
   | {
       kind: 'visual'
+      workspaceId: string | null
       chatId: string
       visual: PodVisualMessage
       request: number
       read: PodVisualRead | null
     }
-  | { kind: 'image'; uri: string; name: string }
+  | ({ kind: 'image' } & PodImagePreview)
   | PodNewSheetKind
   | PodOrganizeSheet
 
@@ -56,6 +58,8 @@ export type PodUsageSheetData = {
   connected: boolean
   onRefresh: () => void
   onClose: () => void
+  /** Absent where the host takes no switch of logins from this phone. */
+  onSwitch?: PodUsageSheetSwitch
 }
 
 export function PodChatSheets(props: {
@@ -74,6 +78,7 @@ export function PodChatSheets(props: {
   origin: PodFocusTarget
   creatingThread: boolean
   onClose: () => void
+  onRetryVisual: () => void
   sharedThreads?: PodThreadHistoryData
   readThreads?: PodChatFacade['listThreads']
   /** This phone's hidden and kept chats of the sheet's bot. */
@@ -88,7 +93,6 @@ export function PodChatSheets(props: {
   onRepair: () => void
   usage?: PodUsageSheetData | null
 }) {
-  const theme = usePodTheme()
   const stacked = usePodStackedControl()
   const { sheet, bot, host, bottomInset } = props
   return (
@@ -161,6 +165,7 @@ export function PodChatSheets(props: {
           origin={props.origin}
           onClose={props.usage.onClose}
           onRefresh={props.usage.onRefresh}
+          onSwitch={props.usage.onSwitch}
         />
       ) : null}
 
@@ -190,17 +195,12 @@ export function PodChatSheets(props: {
           origin={props.origin}
           testID="pod-sheet-visual"
         >
-          {sheet.read === null ? (
-            <Text style={[styles.sheetNotice, { color: theme.ink3 }]}>資料を読み込み中…</Text>
-          ) : sheet.read.kind === 'ready' ? (
-            <PodVisualFrame html={sheet.read.html} mode={props.mode} />
-          ) : (
-            <Text style={[styles.sheetNotice, { color: theme.ink3 }]}>
-              {sheet.read.reason === 'refused'
-                ? 'この資料はホストで開けませんでした'
-                : 'ホストに接続できないため資料を開けません'}
-            </Text>
-          )}
+          <PodVisualFrame
+            key={sheet.request}
+            read={sheet.read}
+            mode={props.mode}
+            onRetry={props.onRetryVisual}
+          />
         </PodSheet>
       ) : null}
 
@@ -214,13 +214,9 @@ export function PodChatSheets(props: {
           origin={props.origin}
           testID="pod-sheet-image"
         >
-          <PodImageFrame key={sheet.uri} uri={sheet.uri} name={sheet.name} contain />
+          <PodFullImage {...sheet} />
         </PodSheet>
       ) : null}
     </>
   )
 }
-
-const styles = StyleSheet.create({
-  sheetNotice: { fontSize: 13, textAlign: 'center', paddingVertical: 24 }
-})

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { Linking, Text } from 'react-native'
 import type { PodLinkIcon } from '../core/pod-markdown-link'
 import type { PodMdSpan } from '../core/pod-markdown-model'
+import { openPodMedia, type MediaActions } from './PodMediaCards'
 import { MailLinkIcon, WebLinkIcon } from './PodIcons'
 import type { PodMarkdownMetrics, PodMarkdownStyles } from './pod-markdown-styles'
 
@@ -15,6 +16,8 @@ export type Draw = {
   selectable: boolean
   /** Web links open on tap; inside a pressable row they are words only. */
   interactive: boolean
+  media?: boolean
+  actions?: MediaActions | null
   /** Text colour for the blocks inside a quote. */
   muted: boolean
   /** Inline code's size, when the text around it is not the tone's own size. */
@@ -85,6 +88,20 @@ export function drawSpans(spans: readonly PodMdSpan[], draw: Draw): ReactNode[] 
               accessibilityRole={draw.interactive ? 'link' : undefined}
               onPress={draw.interactive ? () => openPodWebLink(target.url) : undefined}
               style={styles.link}
+            >
+              {words}
+            </Text>
+          )
+        }
+        const media = target.kind === 'file' && target.media
+        const { actions } = draw
+        if (media && actions && draw.interactive) {
+          return (
+            <Text
+              key={index}
+              accessibilityRole="link"
+              style={styles.fileChip}
+              onPress={(event) => openPodMedia(actions, media, event)}
             >
               {words}
             </Text>

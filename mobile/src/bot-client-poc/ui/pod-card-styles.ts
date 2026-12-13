@@ -5,7 +5,7 @@
 import { useMemo } from 'react'
 import { Platform, StyleSheet } from 'react-native'
 import { POD_BOT_COLUMN } from './pod-message-styles'
-import { POD_MIN_TAP_TARGET, POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
+import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
 
 export function usePodCardStyles() {
   const theme = usePodTheme()
@@ -40,6 +40,8 @@ export function createPodCardStyles(theme: PodTheme) {
       marginBottom: 6,
       includeFontPadding: false
     },
+    waitingHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
+    waitingText: { fontSize: 12, fontWeight: '600', color: theme.ink2 },
     itemContext: { marginBottom: 10 },
     itemImages: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
     /** One thin line: between a card's sections, and between the questions of one card. */
@@ -58,7 +60,7 @@ export function createPodCardStyles(theme: PodTheme) {
       flexDirection: 'row',
       alignItems: 'flex-start',
       gap: 10,
-      minHeight: POD_TOUCH,
+      minHeight: POD_MIN_TAP_TARGET,
       paddingHorizontal: ROW_BLEED,
       paddingVertical: 11,
       marginHorizontal: -ROW_BLEED,
@@ -116,7 +118,7 @@ export function createPodCardStyles(theme: PodTheme) {
     otherField: {
       flex: 1,
       minWidth: 0,
-      minHeight: 36,
+      minHeight: POD_MIN_TAP_TARGET,
       borderRadius: 10,
       paddingHorizontal: 10,
       paddingVertical: 6,
@@ -229,7 +231,7 @@ export function createPodCardStyles(theme: PodTheme) {
       overflow: 'hidden'
     },
     settledHead: {
-      minHeight: POD_TOUCH,
+      minHeight: POD_MIN_TAP_TARGET,
       paddingHorizontal: 12,
       paddingVertical: 9,
       justifyContent: 'center'

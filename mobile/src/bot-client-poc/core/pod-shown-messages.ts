@@ -1,5 +1,4 @@
-// What the open chat draws: its transcript with the bot's items waiting on the owner placed where
-// they were asked, alongside local snapshots of cards the host has stopped listing.
+import { podIsWaiting } from './pod-waiting-jump'
 import type { PodItemAskMessage, PodMessage, PodPromptMessage } from './pod-chat-model'
 import { podValidTime } from './pod-time'
 
@@ -8,7 +7,8 @@ export function podShownMessages(
   itemAsks: readonly PodItemAskMessage[],
   answeredHere: ReadonlyMap<string, PodPromptMessage>,
   /** The open chat's `itemsChatId`: only its own answered items stay on screen. */
-  itemsChatId: string | null
+  itemsChatId: string | null,
+  itemMedia: readonly PodMessage[] = []
 ): PodMessage[] {
   const confirmedHere = (id: string) => {
     const local = answeredHere.get(id)
@@ -19,13 +19,28 @@ export function podShownMessages(
     message.state === 'pending'
       ? (confirmedHere(message.id) ?? message)
       : message
-  const listed = new Set(itemAsks.map((ask) => ask.id))
+  const listed = new Set([...itemAsks, ...itemMedia].map((ask) => ask.id))
   // An item the host stops listing once answered keeps its answered card for the rest of the visit.
   const answeredItems = [...answeredHere.values()].filter(
     (prompt): prompt is PodItemAskMessage =>
       prompt.kind === 'item-ask' && prompt.chatId === itemsChatId && !listed.has(prompt.id)
   )
-  return podPlaceByTime(transcript.map(overlay), [...answeredItems, ...itemAsks.map(overlay)])
+  const ordered = podPlaceByTime(transcript.map(overlay), [
+    ...answeredItems,
+    ...itemMedia,
+    ...itemAsks.map(overlay)
+  ])
+  // Partition after applying confirmed answers so a settled card immediately regains its journal slot.
+  const history: PodMessage[] = []
+  const pending: PodMessage[] = []
+  for (const row of ordered) {
+    if (podIsWaiting(row)) {
+      pending.push(row)
+    } else {
+      history.push(row)
+    }
+  }
+  return history.concat(pending)
 }
 
 /** The first index whose time is past `at`, in times that never decrease (`times.length` if none). */

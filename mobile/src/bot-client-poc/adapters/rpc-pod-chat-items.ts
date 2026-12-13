@@ -1,6 +1,6 @@
-// Bot items' Needs you asks and host-side images over the official phone code: the typed item
-// operations (`bots.items.owner.list` / `show` / `comment`), the official item card's open-ask rule
-// (podOpenItemAsk), and the official chat-image reader (`agentSessionAttachment.read` / `files.readChatImage`).
+import { mergeBotItemEvents } from '../../../../src/shared/bots/bot-item-merge'
+import { mapWithConcurrency } from '../../../../src/shared/concurrency/map-with-concurrency'
+import { podItemActivity, type PodItemActivity } from './pod-item-media'
 import {
   BOTS_ITEM_COMMENT_QUESTION_ID_RUNTIME_CAPABILITY,
   BOTS_ITEM_COMMENT_REQUEST_ID_RUNTIME_CAPABILITY,
@@ -8,31 +8,25 @@ import {
 } from '../../../../src/shared/bot-runtime-capabilities'
 import { botItemGroupOf } from '../../../../src/shared/bots/bot-item-groups'
 import {
-  botItemCommentImages,
   isOpenBotItemStatus,
   type BotItem,
   type BotItemEvent
 } from '../../../../src/shared/bots/bot-items'
 import { commentOnBotItem, readBotItem, readBotItems } from '../../bots/items/bot-item-operations'
-import { readHostChatImage } from '../../session/native-chat/visual/mobile-native-chat-image-preview'
+
 import { isLogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
-import type { PodItemAskMessage, PodWriteOutcome } from '../core/pod-chat-model'
+import type { PodMessage, PodItemAskMessage, PodWriteOutcome } from '../core/pod-chat-model'
 import { podItemAskMessage, podOpenItemAsk, type PodItemComment } from '../core/pod-item-ask'
-import { podReadAgainIfSwitched, podRetryRead } from '../core/pod-read-recovery'
+import { podRetryRead } from '../core/pod-read-recovery'
 
 /** How a read repeats across a connection switch: the screen's signal, and the waits (tests pass zeros). */
 export type PodReadRepeat = { signal?: AbortSignal; delaysMs?: readonly number[] }
 
-/** Items whose newest page is read for the ask's own copy and images; the rest use the list's copy. */
+/** Bound concurrent detail reads, including when more than five asks are pending. */
 export const RPC_POD_ITEM_DETAIL_READS = 5
 
 const CHANGED = 'この項目は回答前に変わりました。もう一度確認してください'
-
-function askImages(events: readonly BotItemEvent[], askId: string) {
-  const event = events.find((each) => each.id === askId)
-  return event ? botItemCommentImages(event.data).map(({ path, name }) => ({ path, name })) : []
-}
 
 async function readPodItems(
   client: RpcClient,
@@ -71,35 +65,133 @@ export async function readPodNeedsYouByChat(
   return counts
 }
 
-/** The bot's items in Needs you with an open ask, oldest activity last. A list a connection switch
- *  interrupted is read again (the official reader keeps the transport's words as its message). */
-export async function readPodItemAsks(
+async function readActivity(client: RpcClient, uid: string, signal?: AbortSignal) {
+  const fresh = await readBotItem(client, uid, { newest: true })
+  if (fresh.kind === 'failed' || fresh.value.item.uid !== uid) {
+    return fresh
+  }
+  const { item } = fresh.value
+  let { events, earlierCursor } = fresh.value
+  const question = item.waitingAsk ?? item.question?.eventId
+  const seen = new Set<string>()
+  while (
+    question &&
+    earlierCursor &&
+    !seen.has(earlierCursor) &&
+    !signal?.aborted &&
+    !events.some((event) => event.id === question)
+  ) {
+    seen.add(earlierCursor)
+    const earlier = await readBotItem(client, uid, { newest: true, before: earlierCursor })
+    if (
+      earlier.kind !== 'read' ||
+      earlier.value.item.uid !== uid ||
+      earlier.value.item.version !== item.version
+    ) {
+      break
+    }
+    events = mergeBotItemEvents(earlier.value.events, events)
+    earlierCursor = earlier.value.earlierCursor
+  }
+  return { ...fresh, value: { ...fresh.value, events } }
+}
+
+const RECENT_MEDIA_ITEMS = 20
+const MEDIA_CACHE_LIMIT = 128
+
+function waiting(item: BotItem, now: number) {
+  const group = botItemGroupOf(item, null, now)
+  return group === 'needs_you' || (group !== 'closed' && group !== 'snoozed' && !!item.waitingAsk)
+}
+
+async function readWaiting(
   client: RpcClient,
-  botId: string,
-  itemsChatId: string | null,
-  now: number = Date.now(),
-  repeat: PodReadRepeat = {}
-): Promise<PodItemAskMessage[]> {
-  const items = await readPodItems(client, botId, itemsChatId, repeat)
-  const waiting = items.filter((item) => botItemGroupOf(item, null, now) === 'needs_you')
-  // Sorts the filtered copy in place: Hermes (the app's engine) has no Array#toSorted.
-  waiting.sort((a, b) => b.lastActivityAt - a.lastActivityAt)
-  const asks = await Promise.all(
-    waiting.map(async (item, index): Promise<PodItemAskMessage | null> => {
-      if (index < RPC_POD_ITEM_DETAIL_READS && !repeat.signal?.aborted) {
-        const fresh = await readBotItem(client, item.uid, { newest: true })
-        if (fresh.kind === 'read') {
-          const ask = podOpenItemAsk(fresh.value.item, fresh.value.events)
-          return ask
-            ? podItemAskMessage(fresh.value.item, ask, askImages(fresh.value.events, ask.askId))
-            : null
+  item: BotItem,
+  now: number,
+  signal?: AbortSignal
+): Promise<PodItemActivity> {
+  if (!signal?.aborted) {
+    const fresh = await readActivity(client, item.uid, signal)
+    if (
+      fresh.kind === 'read' &&
+      fresh.value.item.uid === item.uid &&
+      fresh.value.item.chat.id === item.chat.id
+    ) {
+      return podItemActivity(fresh.value.item, fresh.value.events, waiting(fresh.value.item, now))
+    }
+  }
+  const ask = podOpenItemAsk(item, [])
+  return { ask: ask ? podItemAskMessage(item, ask) : null, media: [] }
+}
+
+function recentMediaReader(client: RpcClient) {
+  // Cache in-flight reads too: the next transcript refresh may arrive before a relay reply.
+  const cache = new Map<string, Promise<PodMessage[]>>()
+  return (item: BotItem, signal?: AbortSignal): Promise<PodMessage[]> => {
+    if (signal?.aborted) {
+      return Promise.resolve([])
+    }
+    const key = JSON.stringify([item.chat.id, item.uid, item.version])
+    const saved = cache.get(key)
+    if (saved) {
+      cache.delete(key)
+      cache.set(key, saved)
+      return saved
+    }
+    const read = readBotItem(client, item.uid, { newest: true })
+      .then((fresh) => {
+        if (
+          fresh.kind !== 'read' ||
+          fresh.value.item.uid !== item.uid ||
+          fresh.value.item.chat.id !== item.chat.id ||
+          fresh.value.item.version !== item.version
+        ) {
+          cache.delete(key)
+          return []
         }
-      }
-      const ask = podOpenItemAsk(item, [])
-      return ask ? podItemAskMessage(item, ask) : null
-    })
-  )
-  return asks.filter((ask): ask is PodItemAskMessage => ask !== null)
+        return podItemActivity(fresh.value.item, fresh.value.events, false).media
+      })
+      .catch(() => {
+        cache.delete(key)
+        return []
+      })
+    cache.set(key, read)
+    if (cache.size > MEDIA_CACHE_LIMIT) {
+      cache.delete(cache.keys().next().value!)
+    }
+    return read
+  }
+}
+
+export function createPodItemReader(client: RpcClient, delaysMs?: readonly number[]) {
+  const readMedia = recentMediaReader(client)
+  return async (
+    botId: string,
+    itemsChatId: string | null,
+    signal?: AbortSignal,
+    onMedia?: (messages: PodMessage[]) => void
+  ): Promise<PodItemAskMessage[]> => {
+    const items = await readPodItems(client, botId, itemsChatId, { signal, delaysMs })
+    const now = Date.now()
+    const scoped = items.filter((item) => !itemsChatId || item.chat.id === itemsChatId)
+    scoped.sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+    const rows = await mapWithConcurrency(
+      scoped.filter((item) => waiting(item, now)),
+      RPC_POD_ITEM_DETAIL_READS,
+      (item) => readWaiting(client, item, now, signal)
+    )
+    if (onMedia && !signal?.aborted) {
+      const recent = scoped.filter((item) => !waiting(item, now)).slice(0, RECENT_MEDIA_ITEMS)
+      void mapWithConcurrency(recent, RPC_POD_ITEM_DETAIL_READS, (item) =>
+        readMedia(item, signal)
+      ).then((media) => {
+        if (!signal?.aborted) {
+          onMedia([...rows.flatMap((row) => row.media), ...media.flat()])
+        }
+      })
+    }
+    return rows.flatMap((row) => row.ask ?? [])
+  }
 }
 
 function stillOpenOnSameAsk(
@@ -120,14 +212,17 @@ export async function answerPodItemAsk(
   comment: PodItemComment,
   capabilities: readonly string[]
 ): Promise<PodWriteOutcome> {
-  const fresh = await readBotItem(client, comment.item, { newest: true })
+  const fresh = await readActivity(client, comment.item)
   if (fresh.kind === 'failed') {
     return {
       status: 'rejected',
       message: fresh.notFound ? CHANGED : 'ホストから項目を読めませんでした'
     }
   }
-  if (!stillOpenOnSameAsk(fresh.value.item, fresh.value.events, comment.questionId)) {
+  if (
+    fresh.value.item.uid !== comment.item ||
+    !stillOpenOnSameAsk(fresh.value.item, fresh.value.events, comment.questionId)
+  ) {
     return { status: 'rejected', message: CHANGED }
   }
   const can = (capability: string) => capabilities.includes(capability)
@@ -155,20 +250,4 @@ export async function answerPodItemAsk(
     case 'not-sent':
       return { status: 'rejected', message: 'ホストに接続できないため送れませんでした' }
   }
-}
-
-/** A host image as a data URI, or null (older hosts, missing files, a dropped link, an abort). The
- *  official reader takes the caller's signal, so leaving the screen stops the read; it answers null
- *  for any failure, so a null whose read crossed a connection switch is read again. */
-export async function readPodHostImage(
-  client: RpcClient,
-  path: string,
-  workspaceId: string | null,
-  signal: AbortSignal = new AbortController().signal,
-  delaysMs?: readonly number[]
-): Promise<string | null> {
-  return podReadAgainIfSwitched(
-    () => readHostChatImage({ client, worktreeId: workspaceId ?? '' }, path, signal),
-    { missed: (uri) => uri === null, epoch: () => client.getGeneration?.(), signal, delaysMs }
-  )
 }

@@ -428,7 +428,8 @@ describe('createRpcPodChat', () => {
     const pod = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
     await expect(pod.readVisual('chat-1', 'cost.html')).resolves.toEqual({
       kind: 'ready',
-      html: '<p>hi</p>'
+      html: '<p>hi</p>',
+      hasLocalImages: false
     })
     expect(calls[0]).toMatchObject({
       method: 'agentSession.readVisual',

@@ -9,7 +9,12 @@ import {
   type BotChatTreeWorker
 } from '../../../../src/shared/bots/bot-chat-tree'
 import { isBotGroupMemberSession } from '../../../../src/shared/bots/bot-group'
-import { botAvatarRead, botsListRead, type PhoneBot } from '../../bots/host-bots-operations'
+import * as z from 'zod'
+import { salvagingArray } from '../../../../src/shared/validation/zod-salvage'
+import { folderWorkspaceKey } from '../../../../src/shared/workspace/identity/workspace-scope'
+import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
+import { rpcResultVariant } from '../../transport/rpc/rpc-operation-result-reader'
+import { botAvatarRead, phoneBotSchema } from '../../bots/host-bots-operations'
 import { botChatTreeRead } from '../../bots/use-phone-bot-chat-tree'
 import { readHostMethodReply } from '../../host-screen/sidebar-feed/host-sidebar-feed-operations'
 import { isLogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
@@ -31,8 +36,30 @@ import { podShownPreview } from '../core/pod-transcript-noise'
 const RPC_POD_CHAT_PREVIEW_READS = 12
 const TREE_READ_BATCH = 8
 
+// The official list drops bots without a home before we can look up their chat workspace.
+const listedBot = phoneBotSchema.extend({
+  folderWorkspaceId: phoneBotSchema.shape.folderWorkspaceId.nullish()
+})
+const botsListRead = bindDeferredRpcOperation(
+  defineRpcOperation({
+    name: 'pod.bots.list',
+    method: 'bots.list',
+    acceptance: 'success-result-or-skip',
+    barrier: 'after-caller-barrier',
+    read: rpcResultVariant(
+      'bots',
+      z.object({
+        bots: salvagingArray(listedBot),
+        botsEnabled: z.boolean(),
+        hideBotCreatedWorkspaces: z.boolean(),
+        needsYou: z.record(z.string(), z.number().int().nonnegative()).catch({})
+      })
+    )
+  })
+)
+
 export function podBotFromListing(
-  bot: PhoneBot,
+  bot: z.output<typeof listedBot>,
   needsYou: Readonly<Record<string, number>>
 ): PodBot {
   return {
@@ -47,7 +74,7 @@ export function podBotFromListing(
     lastActiveAt: bot.updatedAt ?? null,
     avatarColor: typeof bot.avatarColor === 'string' ? bot.avatarColor : null,
     avatar: bot.avatar,
-    workspaceId: bot.folderWorkspaceId,
+    workspaceId: bot.folderWorkspaceId ? folderWorkspaceKey(bot.folderWorkspaceId) : null,
     createdAt: bot.createdAt ?? null
   }
 }
@@ -244,6 +271,9 @@ export function createRpcPodChatLists(
         answer.kind === 'unavailable' ? '接続先は Bot 一覧に対応していません' : null,
         answer.kind === 'failed' ? (answer.message ?? null) : null
       )
+    }
+    if (!answer.value.botsEnabled) {
+      return []
     }
     const bots = answer.value.bots.map((bot) => podBotFromListing(bot, answer.value.needsYou))
     // Every tree supplies activity; only the first rows use its Home Chat for a preview.

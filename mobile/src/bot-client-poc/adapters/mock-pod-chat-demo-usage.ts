@@ -1,7 +1,16 @@
 // The demo host's AI usage: made-up numbers in a few situations (calm, little left, a limit hit,
-// a failed provider, nothing set up, an old reading), all relative to the moment it is asked, so a
-// screenshot reads the same whenever it is taken. No real account or plan is in here.
+// a failed provider, nothing set up, an old reading, several Claude logins to compare and switch,
+// one whose switch never answers, one whose list couldn't be read again until 今すぐ更新, and one
+// whose list goes that way a while after the sheet opens, so a question can be asked first), all
+// relative to the moment it is asked, so a screenshot reads the same whenever it is taken. No real
+// account or plan is in here.
 import type { PodChatFacade } from '../core/pod-chat-facade'
+import {
+  demoAccountSwitch,
+  demoClaudeLogins,
+  demoHeldClaude,
+  demoProviderOf
+} from './mock-pod-chat-demo-accounts'
 import {
   POD_USAGE_EMPTY_STATE,
   type PodUsageGroup,
@@ -21,6 +30,10 @@ export const POD_DEMO_USAGE_SCENARIOS = [
   'loading',
   'unreadable',
   'refresh-fail',
+  'multi',
+  'switch-fail',
+  'held-fail',
+  'held-later',
   'none'
 ] as const
 
@@ -40,6 +53,8 @@ const DAY = 24 * HOUR
 /** The demo's 今すぐ更新 takes this long, then pauses as the host's does. */
 const DEMO_REFRESH_MS = 800
 const DEMO_COOLDOWN_MS = 30_000
+/** `held-later`: this long after the sheet opens, Claude's list is held and its read failed. */
+const DEMO_HOLD_LATER_MS = 30_000
 
 function window(
   group: PodUsageGroup['id'],
@@ -195,6 +210,14 @@ export function demoPodUsage(scenario: PodDemoUsageScenario, now: number): PodUs
     case 'normal':
     case 'refresh-fail':
       return { providers: snapshotOf(NUMBERS.normal, now, now - MINUTE) }
+    case 'multi':
+    case 'switch-fail':
+    case 'held-fail':
+    case 'held-later': {
+      const [claude, ...rest] = snapshotOf(NUMBERS.normal, now, now - MINUTE)
+      const usage = { providers: [demoProviderOf(claude, demoClaudeLogins(now)), ...rest] }
+      return scenario === 'held-fail' ? demoHeldClaude(usage) : usage
+    }
   }
 }
 
@@ -203,7 +226,10 @@ export function demoUsageFacade(
   scenario: PodDemoUsageScenario,
   now: () => number,
   schedule: (run: () => void, ms: number) => void
-): Pick<PodChatFacade, 'subscribeUsage' | 'refreshUsage'> {
+): Pick<
+  PodChatFacade,
+  'subscribeUsage' | 'refreshUsage' | 'switchUsageAccount' | 'readStaleUsage'
+> {
   if (scenario === 'none') {
     return {}
   }
@@ -219,7 +245,29 @@ export function demoUsageFacade(
     state = { ...state, ...next }
     listeners.forEach((listener) => listener(state))
   }
+  const logins = ['multi', 'switch-fail', 'held-fail', 'held-later'].includes(scenario)
+  let holdLater = scenario === 'held-later'
   return {
+    ...(logins
+      ? {
+          switchUsageAccount: demoAccountSwitch({
+            now,
+            schedule,
+            state: () => state,
+            emit,
+            fail: scenario === 'switch-fail'
+          }),
+          readStaleUsage: () => {
+            if (holdLater) {
+              holdLater = false
+              schedule(
+                () => state.usage && emit({ usage: demoHeldClaude(state.usage) }),
+                DEMO_HOLD_LATER_MS
+              )
+            }
+          }
+        }
+      : {}),
     subscribeUsage(listener) {
       listeners.add(listener)
       listener(state)
@@ -228,6 +276,9 @@ export function demoUsageFacade(
       }
     },
     refreshUsage() {
+      if (state.switching) {
+        return Promise.resolve({ status: 'failed', reason: 'busy' })
+      }
       if (state.refresh.running || (state.refresh.availableAt ?? 0) > now()) {
         return Promise.resolve({ status: 'failed', reason: 'cooldown' })
       }
@@ -242,9 +293,16 @@ export function demoUsageFacade(
               ? {}
               : {
                   usage: {
-                    providers: state.usage.providers.map((provider) =>
-                      provider.updatedAt === null ? provider : { ...provider, updatedAt: at }
-                    )
+                    // Read again: a held list is settled.
+                    providers: state.usage.providers.map((provider) => ({
+                      ...provider,
+                      updatedAt: provider.updatedAt === null ? null : at,
+                      accounts: provider.accounts && {
+                        ...provider.accounts,
+                        held: false,
+                        checkFailed: false
+                      }
+                    }))
                   }
                 }),
             refresh: { running: false, availableAt: at + DEMO_COOLDOWN_MS, lastResult }

@@ -47,6 +47,7 @@ export function usePodChatReads({
   } = usePodTranscript(facade, selectedBotId, chatId)
   const {
     itemAsks,
+    itemMedia,
     read: itemsRead,
     reload: reloadItems,
     retry: retryItems
@@ -66,6 +67,7 @@ export function usePodChatReads({
     transcriptError,
     reloadTranscript,
     itemAsks,
+    itemMedia,
     itemsRead,
     reloadItems,
     retryItems,

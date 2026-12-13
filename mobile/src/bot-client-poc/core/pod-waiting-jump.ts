@@ -1,7 +1,4 @@
-// The chat's "要確認" chip (in the composer's dock): cards still waiting on the owner that have
-// scrolled up out of sight (they stay where they were asked, so a long talk after them pushes them
-// up). The chip counts them and a tap scrolls to the nearest one; each card keeps its place in the
-// conversation.
+// Earlier waiting cards may sit above the visible part of a long group.
 import type { PodMessage } from './pod-chat-model'
 
 /** A row's place in the chat's scroll content. */
@@ -15,6 +12,25 @@ export function podIsWaiting(message: PodMessage): boolean {
     (message.kind === 'ask' || message.kind === 'approval' || message.kind === 'item-ask') &&
     message.state === 'pending'
   )
+}
+
+export function podReplyBeforeWaiting(
+  messages: readonly PodMessage[],
+  waiting: number
+): string | null {
+  if (!waiting) {
+    return null
+  }
+  for (let i = messages.length - waiting - 1; i >= 0; i--) {
+    const row = messages[i]
+    if (
+      row.kind === 'visual' ||
+      ((row.kind === 'text' || row.kind === 'image') && row.role === 'assistant')
+    ) {
+      return row.id
+    }
+  }
+  return null
 }
 
 export function podWaitingIds(messages: readonly PodMessage[]): string[] {

@@ -70,49 +70,54 @@ describe('podShownMessages in time order', () => {
     ])
   })
 
-  it('places a pending item where it was asked, and last when it is the newest', () => {
-    const transcript = [row('r1', 10), row('r2', 30, 'user'), row('r3', 50)]
-    expect(ids(podShownMessages(transcript, [askAt('a', 20)], new Map(), 'c1'))).toEqual([
-      'r1',
+  it('groups pending native and item questions after later proposals, restoring each answered card', () => {
+    const native: PodPromptMessage = {
+      kind: 'ask',
+      id: 'ask',
+      itemId: 'ask',
+      revision: 1,
+      questions: [],
+      state: 'pending',
+      answered: {},
+      at: 10
+    }
+    const approval: PodPromptMessage = {
+      kind: 'approval',
+      id: 'approval',
+      itemId: 'approval',
+      revision: 1,
+      at: 30,
+      title: 'Go?',
+      toolName: null,
+      detail: null,
+      detailProse: false,
+      options: [],
+      declineTakesFeedback: false,
+      state: 'pending',
+      selectedOptionId: null
+    }
+    const rows = [native, row('reply', 20), approval, row('proposal', 40)]
+    const first = askAt('a', 1)
+    const second = askAt('b', 25)
+    expect(ids(podShownMessages(rows, [second, first], new Map(), 'c1'))).toEqual([
+      'reply',
+      'proposal',
       'item:a:e1',
-      'r2',
-      'r3'
+      'ask',
+      'item:b:e1',
+      'approval'
     ])
-    expect(ids(podShownMessages(transcript, [askAt('a', 99)], new Map(), 'c1'))).toEqual([
-      'r1',
-      'r2',
-      'r3',
-      'item:a:e1'
+    const answers = new Map<string, PodPromptMessage>([
+      [first.id, podPromptAnsweredLocally(first, podTapPick(first, '0'))],
+      [native.id, { ...native, state: 'answered' }]
     ])
-  })
-
-  it('follows a row said at the same moment, and goes first when older than every row', () => {
-    const transcript = [row('r1', 10), row('r2', 20)]
-    expect(ids(podShownMessages(transcript, [askAt('a', 10)], new Map(), 'c1'))).toEqual([
-      'r1',
+    expect(ids(podShownMessages(rows, [second, first], answers, 'c1'))).toEqual([
       'item:a:e1',
-      'r2'
-    ])
-    expect(ids(podShownMessages(transcript, [askAt('a', 1)], new Map(), 'c1'))).toEqual([
-      'item:a:e1',
-      'r1',
-      'r2'
-    ])
-  })
-
-  it('reads an untimed row as said with the row before it, and puts an untimed item last', () => {
-    const transcript = [row('r1', 10), row('r2', null), row('r3', 40)]
-    expect(ids(podShownMessages(transcript, [askAt('a', 20)], new Map(), 'c1'))).toEqual([
-      'r1',
-      'r2',
-      'item:a:e1',
-      'r3'
-    ])
-    expect(ids(podShownMessages(transcript, [askAt('a', null)], new Map(), 'c1'))).toEqual([
-      'r1',
-      'r2',
-      'r3',
-      'item:a:e1'
+      'ask',
+      'reply',
+      'proposal',
+      'item:b:e1',
+      'approval'
     ])
   })
 
@@ -121,7 +126,7 @@ describe('podShownMessages in time order', () => {
     const early = askAt('early', 15)
     expect(
       ids(podShownMessages([row('r1', 10), row('r2', 30)], [late, early], new Map(), 'c1'))
-    ).toEqual(['r1', early.id, late.id, 'r2'])
+    ).toEqual(['r1', 'r2', early.id, late.id])
     expect(ids(podShownMessages([], [late, early], new Map(), 'c1'))).toEqual([early.id, late.id])
   })
 
@@ -184,7 +189,7 @@ describe('podShownMessages in time order', () => {
 })
 
 describe('item cards and later activity', () => {
-  it('keeps a card at its ask while later comments move the item’s last activity', () => {
+  it('keeps an unanswered card below later comments without changing its original time', () => {
     // The ask was said at 100; a reply at 200; the item's lastActivityAt then moved to 300.
     const card = podItemAskMessage(
       { uid: 'i', number: 1, title: 'i', chat: { id: 'c1' } },
@@ -193,9 +198,9 @@ describe('item cards and later activity', () => {
     const transcript = [row('before', 50), row('reply', 200), row('later', 300)]
     expect(ids(podShownMessages(transcript, [card], new Map(), 'c1'))).toEqual([
       'before',
-      card.id,
       'reply',
-      'later'
+      'later',
+      card.id
     ])
   })
 

@@ -20,6 +20,7 @@ export function createPodMessageStyles(theme: PodTheme) {
     gapNone: { marginTop: 0 },
     gapGroup: { marginTop: 8 },
     gapTurn: { marginTop: 20 },
+    itemHeading: { color: theme.ink2, fontSize: 12, lineHeight: 16, marginBottom: 4 },
     timeLabel: {
       alignSelf: 'center',
       color: theme.ink3,

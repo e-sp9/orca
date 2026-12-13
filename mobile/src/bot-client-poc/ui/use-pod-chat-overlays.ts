@@ -3,6 +3,7 @@ import { Keyboard, type GestureResponderEvent } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodHostLink, PodVisualMessage } from '../core/pod-chat-model'
 import { podPressOrigin, type PodFocusTarget } from './PodOverlay'
+import type { PodOpenImage } from './PodHostImage'
 import { usePodChatSheet } from './use-pod-chat-sheet'
 import { usePodUsageEntries } from './use-pod-usage'
 
@@ -37,16 +38,17 @@ export function usePodChatOverlays(
   const openVisual = (
     chatId: string | null,
     visual: PodVisualMessage,
-    event: GestureResponderEvent
+    event: GestureResponderEvent,
+    workspaceId: string | null
   ) => {
     if (chatId) {
       prepareSheet(podPressOrigin(event))
-      readVisual(chatId, visual)
+      readVisual(chatId, visual, workspaceId)
     }
   }
-  const openImage = (uri: string, name: string, event: GestureResponderEvent) => {
+  const openImage: PodOpenImage = (image, event) => {
     prepareSheet(podPressOrigin(event))
-    setSheet({ kind: 'image', uri, name })
+    setSheet({ kind: 'image', ...image })
   }
   // The host's AI usage: the list's button, the chat menu's row and the 使用量とリミット sheet.
   const usage = usePodUsageEntries({

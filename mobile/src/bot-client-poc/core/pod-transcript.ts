@@ -1,3 +1,6 @@
+import { textAndVisuals } from './pod-transcript-visuals'
+import { isGeneratedImageOperation } from '../../../../src/shared/native-chat/transcript/images/native-chat-generated-image'
+import { podImageSource, podMediaTarget } from './pod-media'
 import { compareAgentJournalItems } from '../../../../src/shared/agent-session/journal/agent-session-journal-position'
 import type { AgentSessionSubscribeEvent } from '../../../../src/shared/agent-session/agent-session-wire'
 import type {
@@ -11,7 +14,6 @@ import {
   agentSessionPromptQuestions,
   legacyAgentSessionQuestionAnswers
 } from '../../../../src/shared/agent-session/requests/prompts/agent-session-question-answer'
-import { parseNativeChatVisualDirectiveLine } from '../../../../src/shared/native-chat/visuals/native-chat-visual-directive'
 import { podBotWords, podPersonBlocks } from './pod-transcript-noise'
 import type {
   PodApprovalMessage,
@@ -173,54 +175,6 @@ function approvalMessage(
   }
 }
 
-function textAndVisuals(
-  item: AgentJournalRenderItem,
-  role: 'user' | 'assistant',
-  blockIndex: number,
-  text: string
-): PodMessage[] {
-  const out: PodMessage[] = []
-  const kept: string[] = []
-  let visualIndex = 0
-  for (const line of text.split('\n')) {
-    const visual = role === 'assistant' ? parseNativeChatVisualDirectiveLine(line) : null
-    if (visual) {
-      out.push({
-        kind: 'visual',
-        id: `${item.itemId}:${blockIndex}:visual:${visualIndex}`,
-        file: visual.file,
-        title: visual.title,
-        at: item.observedAt
-      })
-      visualIndex += 1
-    } else {
-      kept.push(line)
-    }
-  }
-  const rawBody = kept.join('\n')
-  let body = rawBody.trim()
-  if (!body) {
-    return out
-  }
-  if (role === 'assistant') {
-    const markdown = rawBody.replace(/^(?:[^\S\r\n]*[\r\n])+/, '')
-    if (/^(?: {4}| *\t)/.test(markdown)) {
-      body = markdown.trimEnd()
-    }
-  }
-  return [
-    {
-      kind: 'text',
-      id: `${item.itemId}:${blockIndex}`,
-      role,
-      text: body,
-      at: item.observedAt,
-      streaming: false
-    },
-    ...out
-  ]
-}
-
 export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRenderItem>): {
   messages: PodMessage[]
   replying: boolean
@@ -244,10 +198,11 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
     const body = item.body
     switch (body.kind) {
       case 'message': {
-        if (body.role !== 'user' && body.role !== 'assistant') {
+        const generated = body.blocks.some(isGeneratedImageOperation)
+        if (body.role !== 'user' && body.role !== 'assistant' && !generated) {
           break
         }
-        const role = body.role
+        const role = body.role === 'user' ? 'user' : 'assistant'
         if (role === 'user') {
           legacyWriting = -1
         }
@@ -256,7 +211,7 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
           if (block === null) {
             return
           }
-          if (block.type === 'text') {
+          if (block.type === 'text' && role === body.role && !isGeneratedImageOperation(block)) {
             const drawn = textAndVisuals(item, role, blockIndex, block.text)
             if (runningTurn && role === 'assistant' && drawn[0]?.kind === 'text') {
               const scope = item.turnScope
@@ -269,12 +224,23 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
             }
             rows.push(...drawn)
           } else if (block.type === 'image-ref') {
+            const media = podMediaTarget(block.path || block.url || '')
+            if (media?.kind === 'html') {
+              rows.push({
+                kind: 'visual',
+                id: `${item.itemId}:${blockIndex}`,
+                at: item.observedAt,
+                file: media.label,
+                title: block.alt ?? null,
+                source: { kind: 'file', path: media.path }
+              })
+              return
+            }
             rows.push({
               kind: 'image',
               id: `${item.itemId}:${blockIndex}`,
               role,
-              path: block.path ?? null,
-              previewUri: block.url ?? null,
+              ...podImageSource(block.path, block.url),
               at: item.observedAt
             })
           }

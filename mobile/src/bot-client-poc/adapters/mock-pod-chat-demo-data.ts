@@ -1,3 +1,4 @@
+import { demoProposals } from './mock-pod-chat-demo-proposals'
 // The demo host's bots and chats. Generic on purpose: no real people, projects or products.
 import type { PodBot, PodMessage, PodThread } from '../core/pod-chat-model'
 import { demoPastRuns, demoReleaseThreads } from './mock-pod-chat-demo-threads'
@@ -214,31 +215,7 @@ export function demoBots(now: number): MockBot[] {
           replying: false,
           messages: [
             text('s1', 'user', 'ホスティング 3 社の月額を比較して。', 60 * 9 + 5),
-            text('s2', 'assistant', '比較表をまとめました。タップすると全画面で開けます。', 60 * 9),
-            {
-              kind: 'visual',
-              id: 's2v',
-              file: 'hosting-cost.html',
-              title: 'ホスティング月額比較',
-              at: at(60 * 9)
-            },
-            // Host-side images: one the demo host can read, one it can't (the fallback).
-            {
-              kind: 'image',
-              id: 's3',
-              role: 'assistant',
-              path: '/demo/research/hosting-chart.png',
-              previewUri: null,
-              at: at(60 * 9)
-            },
-            {
-              kind: 'image',
-              id: 's4',
-              role: 'assistant',
-              path: '/demo/research/missing-export.png',
-              previewUri: null,
-              at: at(60 * 9)
-            }
+            ...demoProposals(at(60 * 9))
           ]
         },
         // Only history besides Home: the list shows no chat count for this bot.

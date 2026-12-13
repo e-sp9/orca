@@ -4,7 +4,12 @@
 // comes back (reconnected, or switched between Direct and Relay).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodHostLink, PodItemAskMessage, PodTranscript } from '../core/pod-chat-model'
+import type {
+  PodHostLink,
+  PodItemAskMessage,
+  PodMessage,
+  PodTranscript
+} from '../core/pod-chat-model'
 import { nextPodSequence, type PodHostCardRead } from '../core/pod-answer-state'
 import { podLinkRenewed } from '../core/pod-read-recovery'
 import {
@@ -127,6 +132,7 @@ export function usePodItemAsks(
   itemsChatId: string | null
 ): {
   itemAsks: PodItemAskMessage[]
+  itemMedia: PodMessage[]
   read: PodHostCardRead | null
   reload: () => void
   retry: () => void
@@ -135,6 +141,7 @@ export function usePodItemAsks(
   const [state, setState] = useState<{
     target: typeof target
     asks: PodItemAskMessage[]
+    itemMedia: PodMessage[]
     read: PodHostCardRead
   }>()
   const readItems = useCallback(
@@ -149,12 +156,28 @@ export function usePodItemAsks(
       }
       const { mine, signal } = beginPodRead(target)
       const startedSeq = nextPodSequence()
+      let media: PodMessage[] | undefined
       void facade
-        .listItemAsks(botId, itemsChatId, signal)
+        .listItemAsks(botId, itemsChatId, signal, (rows) => {
+          if (target.request === mine) {
+            media = rows
+            setState((previous) =>
+              previous?.target === target && previous.read.startedSeq === startedSeq
+                ? { ...previous, itemMedia: rows }
+                : previous
+            )
+          }
+        })
         .then((asks) => {
           if (target.request === mine) {
             // The whole waiting list of this chat: an item it leaves out no longer waits.
-            setState({ target, asks, read: { startedSeq, messages: asks, itemsChatId } })
+            const initial = media
+            setState((previous) => ({
+              target,
+              asks,
+              itemMedia: initial ?? (previous?.target === target ? previous.itemMedia : []),
+              read: { startedSeq, messages: asks, itemsChatId }
+            }))
           }
         })
         .catch(() => {})
@@ -171,6 +194,6 @@ export function usePodItemAsks(
   }, [reload])
   usePodLinkRenewal(facade, retry)
   return state?.target === target
-    ? { itemAsks: state.asks, read: state.read, reload, retry }
-    : { itemAsks: [], read: null, reload, retry }
+    ? { itemAsks: state.asks, itemMedia: state.itemMedia, read: state.read, reload, retry }
+    : { itemAsks: [], itemMedia: [], read: null, reload, retry }
 }
