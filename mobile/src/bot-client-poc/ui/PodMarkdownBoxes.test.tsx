@@ -68,6 +68,42 @@ it('exposes list rows and task markers without adding checkbox controls', () => 
   ).toBe(false)
 })
 
+it('exposes Markdown table headers and cells in their rows on web', () => {
+  act(() => {
+    tree = create(
+      <PodMarkdown
+        text={'| Name | Status |\n| --- | --- |\n| Build | Ready |\n| Tests | Passed |'}
+      />
+    )
+  })
+
+  const table = tree!.root.find((node) => node.type === 'div' && node.props.role === 'table')
+  const rows = table.findAll(
+    (node) => node.type === 'div' && node.props.role === 'row' && node.parent === table
+  )
+  expect(
+    rows.map((row) =>
+      row
+        .findAllByType('div')
+        .filter((node) => node.parent === row)
+        .map((node) => [node.props.role, node.findByType('span').children.join('')])
+    )
+  ).toEqual([
+    [
+      ['columnheader', 'Name'],
+      ['columnheader', 'Status']
+    ],
+    [
+      ['cell', 'Build'],
+      ['cell', 'Ready']
+    ],
+    [
+      ['cell', 'Tests'],
+      ['cell', 'Passed']
+    ]
+  ])
+})
+
 it('does not schedule copy feedback when a pending clipboard write finishes after unmount', async () => {
   vi.useFakeTimers()
   let finish!: (done: boolean) => void
