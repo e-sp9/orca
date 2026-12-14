@@ -143,6 +143,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const [awayFromLatest, setAwayFromLatest] = useState(false)
   const menuOpen = props.menu !== null
   const [searchFocused, setSearchFocused] = useState(false)
+  const [webComposerFocused, setWebComposerFocused] = useState(false)
   const [searchOrigin, setSearchOrigin] = useState<PodFocusTarget>(null)
   const messages = useMemo(() => props.transcript?.messages ?? [], [props.transcript])
   const entries = useMemo(() => podTimeline(messages, props.now), [messages, props.now])
@@ -200,10 +201,10 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
       ? keyboard + (Platform.OS === 'android' ? props.bottomInset : 0)
       : 0
   const dockBottom = keyboardLift > 0 ? keyboardLift + 8 : props.bottomInset + 10
-  // React Native Web also dismisses the keyboard on programmatic scrolls to search hits.
+  // React Native Web also blurs inputs on programmatic scrolls during search and draft resizing.
   const keyboardDismissMode = Platform.select<ScrollViewProps['keyboardDismissMode']>({
     ios: 'interactive',
-    web: searchFocused ? 'none' : 'on-drag',
+    web: searchFocused || webComposerFocused ? 'none' : 'on-drag',
     default: 'on-drag'
   })
   // The chat's workers: a line over the composer while any is out, opened to a list on a tap.
@@ -392,12 +393,14 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               failed={props.failed}
               onFocus={() => {
                 composerFocused.current = true
+                setWebComposerFocused(Platform.OS === 'web')
                 if (keyboard > 0) {
                   scroll.current?.scrollToEnd({ animated: true })
                 }
               }}
               onBlur={() => {
                 composerFocused.current = false
+                setWebComposerFocused(false)
               }}
               onDraftText={props.onDraftText}
               onRemoveImage={props.onRemoveImage}

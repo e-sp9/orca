@@ -4,8 +4,8 @@
 // pictures wait inside the pill above it in one row that scrolls sideways, so many pictures never
 // cover the chat. A message that failed while a newer one was being written waits above the pill,
 // to send again, put back or drop.
-import type { GestureResponderEvent } from 'react-native'
-import { useEffect, useMemo, useState } from 'react'
+import type { GestureResponderEvent, TextInputInstance } from 'react-native'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Image,
   Platform,
@@ -16,6 +16,7 @@ import {
   TextInput,
   View
 } from 'react-native'
+import { useTextInputContentHeight } from '../../platform/text-input/text-input-content-height'
 import type { PodImageDraft, PodPickerState } from '../core/pod-chat-model'
 import type { PodDraft } from '../core/pod-outbox'
 import { ArrowUpIcon, CloseIcon, PlusIcon } from './PodIcons'
@@ -72,6 +73,8 @@ export function PodComposer(props: {
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
+  const input = useRef<TextInputInstance>(null)
+  const webHeight = useTextInputContentHeight(input, props.draftText)
   const [inputHeight, setInputHeight] = useState(INPUT_LINE)
   const [focused, setFocused] = useState(false)
   const attaching = props.picker === 'attaching'
@@ -149,6 +152,7 @@ export function PodComposer(props: {
             <PlusIcon color={theme.ink} size={19} />
           </Pressable>
           <TextInput
+            ref={input}
             testID="pod-composer-input"
             editable={props.canCompose}
             accessibilityState={{ disabled: !props.canCompose }}
@@ -167,10 +171,14 @@ export function PodComposer(props: {
             multiline
             // One row tall until the text wraps; react-native-web reads it as the textarea's rows.
             numberOfLines={Platform.OS === 'web' ? 1 : undefined}
-            onContentSizeChange={(event) => setInputHeight(event.nativeEvent.contentSize.height)}
+            onContentSizeChange={
+              Platform.OS === 'web'
+                ? undefined
+                : (event) => setInputHeight(event.nativeEvent.contentSize.height)
+            }
             style={[
               styles.input,
-              { height: Math.min(INPUT_MAX, Math.max(INPUT_LINE, inputHeight)) }
+              { height: Math.min(INPUT_MAX, Math.max(INPUT_LINE, webHeight ?? inputHeight)) }
             ]}
           />
           <Pressable
