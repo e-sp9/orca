@@ -2,7 +2,7 @@
 // and a soft fade at its right edge while more lies that way) and tables (ruled between rows,
 // columns sized to their widest cell, scrolling sideways when they don't fit).
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import {
   podFitTableColumns,
@@ -152,13 +152,20 @@ export function MdTable({
   // A table that fits spreads to the reply's width; a wider one scrolls sideways.
   const [room, setRoom] = useState(0)
   const widths = useMemo(() => podFitTableColumns(natural, room), [natural, room])
+  // Android installs a delegate for these roles even though it has no table-role mappings.
+  const isWeb = Platform.OS === 'web'
   const row = (cells: readonly PodMdSpan[][], head: boolean, key: number) => (
     <View
       key={key}
+      role={isWeb ? 'row' : undefined}
       style={[styles.tableRow, head ? styles.tableHead : null, key > 0 && styles.tableRowLine]}
     >
       {widths.map((width, column) => (
-        <View key={column} style={[styles.tableCell, { width }]}>
+        <View
+          key={column}
+          role={isWeb ? (head ? 'columnheader' : 'cell') : undefined}
+          style={[styles.tableCell, { width }]}
+        >
           <Text
             selectable={draw.selectable}
             style={[
@@ -180,7 +187,7 @@ export function MdTable({
       style={[{ flexGrow: 0 }, top]}
       onLayout={(event) => setRoom(Math.floor(event.nativeEvent.layout.width))}
     >
-      <View style={styles.table}>
+      <View role={isWeb ? 'table' : undefined} style={styles.table}>
         {row(table.head, true, 0)}
         {table.rows.map((cells, index) => row(cells, false, index + 1))}
       </View>
