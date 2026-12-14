@@ -7,6 +7,7 @@ import type { PodLinkIcon } from '../core/pod-markdown-link'
 import type { PodMdSpan } from '../core/pod-markdown-model'
 import { openPodMedia, type MediaActions } from './PodMediaCards'
 import { MailLinkIcon, WebLinkIcon } from './PodIcons'
+import { podMarkdownLinkKey } from './pod-markdown-link-key'
 import type { PodMarkdownMetrics, PodMarkdownStyles } from './pod-markdown-styles'
 
 export type Draw = {
@@ -82,11 +83,13 @@ export function drawSpans(spans: readonly PodMdSpan[], draw: Draw): ReactNode[] 
         const words = drawSpans(span.children, draw)
         const { target } = span
         if (target.kind === 'web') {
+          const open = draw.interactive ? () => openPodWebLink(target.url) : undefined
           return (
             <Text
               key={index}
-              accessibilityRole={draw.interactive ? 'link' : undefined}
-              onPress={draw.interactive ? () => openPodWebLink(target.url) : undefined}
+              accessibilityRole={open ? 'link' : undefined}
+              onPress={open}
+              {...(open && podMarkdownLinkKey(open))}
               style={styles.link}
             >
               {words}

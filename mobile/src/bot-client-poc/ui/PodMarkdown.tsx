@@ -28,6 +28,7 @@ import {
   type PodMarkdownTone
 } from './pod-markdown-styles'
 import { drawSpans, openPodWebLink, PodLinkMark, type Draw } from './pod-markdown-spans'
+import { podMarkdownLinkKey } from './pod-markdown-link-key'
 import { CheckIcon } from './PodIcons'
 import { MdCode, MdTable } from './PodMarkdownBoxes'
 import { usePodTheme } from './pod-theme'
@@ -94,13 +95,15 @@ function drawBlocks(blocks: readonly PodMdBlock[], draw: Draw, depth: number): R
         const url = lone?.target.kind === 'web' ? lone.target.url : null
         if (url) {
           const mark = podLinkIcon(url)
+          const open = () => openPodWebLink(url)
           // A link on a line of its own: its mark stands beside the text, never inside it.
           return (
             <Pressable
               key={index}
               accessibilityRole="link"
               style={[draw.styles.linkRow, top]}
-              onPress={() => openPodWebLink(url)}
+              onPress={open}
+              {...podMarkdownLinkKey(open)}
             >
               {mark ? (
                 <View style={draw.styles.linkRowMark}>
