@@ -5,6 +5,7 @@
 
 import { chatJa } from '../locales/pod-chat-ja'
 import type { PodNotifyControls } from './use-pod-alerts'
+import { PodHealthConnectSection } from './PodHealthConnectSection'
 import { PodNotifySettings } from './PodNotifySettings'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type {
@@ -159,6 +160,7 @@ export function PodChatSheets(props: {
           {props.notifications ? (
             <PodNotifySettings controls={props.notifications} onClose={props.onClose} />
           ) : null}
+          <PodHealthConnectSection />
           <PodSheetRow
             icon={(color) => <RefreshIcon color={color} size={18} />}
             label={chatJa.refresh}

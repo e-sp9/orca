@@ -209,7 +209,8 @@ describe('app.config.js', () => {
     expect(podChat).not.toHaveProperty('extra.eas.projectId')
     expect(withoutPodChatOptions(podChat.plugins)).toEqual([
       ...withoutPodChatOptions(official.plugins),
-      './src/bot-client-poc/entry/with-sabo-keepalive.cjs'
+      './src/bot-client-poc/entry/with-sabo-keepalive.cjs',
+      './src/bot-client-poc/entry/with-sabo-health-connect.cjs'
     ])
     expect(podChat.ios?.entitlements).toEqual(official.ios?.entitlements)
   })

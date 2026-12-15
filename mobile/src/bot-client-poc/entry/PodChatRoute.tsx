@@ -24,11 +24,16 @@ import { createRpcPodChat, podHostState } from '../adapters/rpc-pod-chat'
 import { podThreadDeletion } from '../adapters/rpc-pod-chat-sessions'
 import type { PodImageDraft, PodPickedImages } from '../core/pod-chat-model'
 import { podFitImage, podImageDraft, podImageFailureText } from '../core/pod-image-fit'
-import { PodChatApp } from '../ui/PodChatApp'
+import { PodChatApp as BasePodChatApp } from '../ui/PodChatApp'
 import { POD_CHAT_DEMO_ENABLED, POD_CHAT_ENTRY_ENABLED } from './pod-chat-entry-flag'
 import { podChatRouteMode } from './pod-chat-route-mode'
 import { usePodImageCanvas } from './use-pod-image-canvas'
 import { usePodPhotoPicker } from './use-pod-photo-picker'
+
+const PodChatApp: typeof BasePodChatApp =
+  process.env.EXPO_PUBLIC_ORCA_POD_CHAT === '1'
+    ? require('./PodHealthApp').PodHealthApp
+    : BasePodChatApp
 
 let picked = 0
 const NO_CAPABILITIES: readonly string[] = []

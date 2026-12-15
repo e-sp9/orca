@@ -44,6 +44,8 @@ import { preparePodAvatar } from '../core/pod-avatar-upload'
 import { POD_GLYPH_PALETTE, POD_SHAPE_LABELS, POD_SHAPES } from '../core/pod-shapes'
 import { createPodMemoryStore } from '../core/pod-stored'
 import { PodBotGlyph } from '../ui/PodBotGlyph'
+import { PodHealthProvider } from '../ui/pod-health-context'
+import { previewHealth } from './preview-health'
 import { PodChatApp } from '../ui/PodChatApp'
 import { podTheme, PodThemeContext } from '../ui/pod-theme'
 import { previewFacade } from './preview-facade'
@@ -349,24 +351,27 @@ function Preview() {
   const [target, setTarget] = useState<PodAlertTarget | null>(null)
   const presenter = useMemo(() => previewAlerts(params, setTarget), [])
   const organize = useMemo(() => previewOrganize(), [])
+  const health = useMemo(() => previewHealth(params.get('health')), [])
   const theme = params.get('theme')
   if (view === 'glyphs') {
     return <GlyphGallery dark={theme === 'dark'} />
   }
   return (
-    <PodChatApp
-      facade={facade}
-      presenter={presenter}
-      alertTarget={target}
-      onAlertHandled={() => setTarget(null)}
-      onPairScan={() => console.info('[pod-preview] pair-scan')}
-      onPairPaste={() => console.info('[pod-preview] pair-paste')}
-      pickImages={pickDemoScreenshot}
-      initialThemeMode={theme === 'system' ? undefined : theme === 'dark' ? 'dark' : 'light'}
-      initialBotId={params.get('bot') ?? undefined}
-      initialView={view === 'chat' ? 'chat' : 'list'}
-      {...organize}
-    />
+    <PodHealthProvider value={health}>
+      <PodChatApp
+        facade={facade}
+        presenter={presenter}
+        alertTarget={target}
+        onAlertHandled={() => setTarget(null)}
+        onPairScan={() => console.info('[pod-preview] pair-scan')}
+        onPairPaste={() => console.info('[pod-preview] pair-paste')}
+        pickImages={pickDemoScreenshot}
+        initialThemeMode={theme === 'system' ? undefined : theme === 'dark' ? 'dark' : 'light'}
+        initialBotId={params.get('bot') ?? undefined}
+        initialView={view === 'chat' ? 'chat' : 'list'}
+        {...organize}
+      />
+    </PodHealthProvider>
   )
 }
 
