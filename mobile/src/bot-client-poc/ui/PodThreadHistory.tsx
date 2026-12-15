@@ -2,11 +2,13 @@
 // waits, what this phone opened); finished runs, mail chats whose tab closed and ended chats wait
 // under 過去の履歴, and a search looks through both. Each chat but Home has its tidy-up sheet on a
 // long press and on its ⋯; the history can be hidden in one sweep and brought back from 非表示.
+import { needsJa } from '../locales/pod-needs-ja'
+import { podNeedsElsewhere } from '../core/pod-needs-elsewhere'
 import { threadsJa } from '../locales/pod-threads-ja'
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodBot, PodThread } from '../core/pod-chat-model'
+import type { PodBot, PodThread, PodNeedsYouRow } from '../core/pod-chat-model'
 import {
   podBulkHideCandidates,
   podThreadIsTerminalRun,
@@ -16,6 +18,7 @@ import {
 } from '../core/pod-thread-shelves'
 import {
   podFilteredThreads,
+  podQuickThreads,
   podThreadNeeds,
   podThreadIsRun,
   type PodThreadCounts,
@@ -41,6 +44,7 @@ const FILTERS: Record<PodThreadFilter, string> = {
 
 export type PodThreadHistoryData = {
   threads: readonly PodThread[]
+  rows: PodNeedsYouRow[] | null
   counts: PodThreadCounts
   countsReady: boolean
   loaded: boolean
@@ -62,16 +66,23 @@ export function PodThreadHistory(props: {
   changes: PodThreadChanges
   readThreads?: PodChatFacade['listThreads']
   onClose: () => void
+  onElsewhere: (botId: string) => void
   sharedThreads?: PodThreadHistoryData
   onPickThread: (thread: PodThread, shelf: PodThreadShelf) => void
   onNewThread: () => void
-  onThreadActions: (thread: PodThread, shelf: PodThreadShelf, origin: PodFocusTarget) => void
+  onThreadActions: (
+    thread: PodThread,
+    shelf: PodThreadShelf,
+    origin: PodFocusTarget,
+    counts: PodThreadCounts
+  ) => void
   onHideMany: (threads: readonly PodThread[]) => void
 }) {
   const theme = usePodTheme()
   const readBotId = props.sharedThreads ? null : props.bot.id
   const threadRead = usePodThreads(props.facade, readBotId, props.changes, props.readThreads)
   const {
+    rows: readRows,
     counts: readCounts,
     countsReady: readCountsReady,
     reload: reloadCounts
@@ -79,12 +90,25 @@ export function PodThreadHistory(props: {
   useEffect(() => {
     reloadCounts()
   }, [reloadCounts])
-  const { threads, counts, countsReady, loaded, failed, reload } = props.sharedThreads ?? {
+  const { threads, rows, counts, countsReady, loaded, failed, reload } = props.sharedThreads ?? {
     ...threadRead,
+    rows: readRows,
     counts: readCounts,
     countsReady: readCountsReady
   }
   const shelves = podThreadShelves(threads, counts, props.marks)
+  const current = threads.find((t) => t.chatId === props.chatId) ?? null
+  const missing = podNeedsElsewhere({
+    rows: rows ?? [],
+    shelves,
+    tabs: podQuickThreads(shelves.open, current, counts),
+    currentItemsChatId: current?.itemsChatId ?? null,
+    gone: props.changes.gone,
+    threadsRead: loaded && !failed
+  })
+  const showLink = missing.entries.some(
+    (e) => e.where === 'deleted' || e.where === 'unlisted' || e.where === 'terminal'
+  )
   const [choice, setChoice] = useState<PodThreadFilter>('open')
   const [query, setQuery] = useState('')
   const tabs: PodThreadFilter[] = ['open']
@@ -95,7 +119,10 @@ export function PodThreadHistory(props: {
   if (listed.some(podThreadIsRun)) {
     tabs.push('run')
   }
-  if (listed.some((thread) => podThreadNeeds(thread, counts) > 0)) {
+  if (
+    showLink ||
+    [...listed, ...shelves.hidden].some((thread) => podThreadNeeds(thread, counts) > 0)
+  ) {
     tabs.push('needs')
   }
   if (shelves.hidden.length > 0) {
@@ -118,7 +145,7 @@ export function PodThreadHistory(props: {
       ? podBulkHideCandidates(shelves.past, countsReady ? counts : null, props.chatId)
       : []
   const toolbar =
-    threads.length > 1 || showSearch ? (
+    tabs.length > 1 || showSearch ? (
       <View style={styles.toolbar}>
         {showSearch ? (
           <View style={[styles.search, { backgroundColor: theme.surfaceSoft }]}>
@@ -227,6 +254,13 @@ export function PodThreadHistory(props: {
       {filter === 'hidden' && !query ? (
         <Text style={[styles.note, { color: theme.ink3 }]}>{threadsJa.hiddenHint}</Text>
       ) : null}
+      {filter === 'needs' && showLink ? (
+        <PodSheetRow
+          testID="pod-history-elsewhere"
+          label={needsJa.history(missing.count)}
+          onPress={() => props.onElsewhere(props.bot.id)}
+        />
+      ) : null}
       {matches.map(({ thread, shelf }) => (
         <PodThreadRow
           key={thread.chatId}
@@ -239,13 +273,15 @@ export function PodThreadHistory(props: {
           onPick={(picked, from, origin) =>
             // A terminal run has no conversation to open: its sheet says where it opens.
             podThreadIsTerminalRun(picked)
-              ? props.onThreadActions(picked, from, origin)
+              ? props.onThreadActions(picked, from, origin, counts)
               : props.onPickThread(picked, from)
           }
-          onActions={thread.home ? null : (origin) => props.onThreadActions(thread, shelf, origin)}
+          onActions={
+            thread.home ? null : (origin) => props.onThreadActions(thread, shelf, origin, counts)
+          }
         />
       ))}
-      {!matches.length && !failed ? (
+      {!matches.length && !failed && !(filter === 'needs' && showLink) ? (
         <Text style={[styles.empty, { color: theme.ink3 }]}>
           {loaded ? empty : threadsJa.loading}
         </Text>

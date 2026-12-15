@@ -47,7 +47,9 @@ export function PodBotRowFace(props: {
           {bot.needsYou > 0 ? (
             <View style={styles.status}>
               <Diamond color={theme.accent} />
-              <Text style={styles.needs}>{listJa.needsYou}</Text>
+              <Text style={styles.needs}>
+                {listJa.needsYou} {bot.needsYou}
+              </Text>
             </View>
           ) : (
             <Text numberOfLines={1} style={styles.rowPreview}>

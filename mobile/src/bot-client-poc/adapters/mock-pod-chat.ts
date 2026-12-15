@@ -18,16 +18,15 @@ import { demoUsageFacade, type PodDemoUsageScenario } from './mock-pod-chat-demo
 import { mockListedBots } from './mock-pod-chat-lists'
 import { mockPodChatTidy } from './mock-pod-chat-tidy'
 import {
-  DEMO_ITEM_CHATS,
   demoBotCards,
   mockPreview,
+  demoHostData,
+  demoNeedsRows,
   demoReadVisual,
-  demoHostBots,
-  demoItemAsks,
   demoNeedsYouByChat
 } from './mock-pod-chat-demo-extras'
-
 export type MockPodChatOptions = {
+  needs?: 'elsewhere'
   now?: () => number
   demoAlerts?: boolean
   /** Delay between streamed reply chunks; 0 streams synchronously (tests). */
@@ -50,14 +49,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       }
       setTimeout(run, ms)
     })
-  const bots = demoHostBots(now(), options.demoAlerts)
-  for (const { bot, chats } of bots) {
-    bot.preview = mockPreview(bot.preview)
-    for (const { thread } of chats) {
-      thread.preview = mockPreview(thread.preview)
-    }
-  }
-  const itemAsks = demoItemAsks(now())
+  const { bots, itemAsks, release } = demoHostData(now(), options)
   const listeners = new Map<string, Set<PodTranscriptListener>>()
   const uploads = new Map<string, string>()
   let nextId = 1
@@ -77,7 +69,9 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     bot.bot = {
       ...bot.bot,
       working: bot.chats.some((chat) => chat.replying),
-      needsYou: [...counts.values()].reduce((sum, count) => sum + count, 0)
+      needsYou: options.needs
+        ? demoNeedsRows(bot, itemAsks[bot.bot.id] ?? []).length
+        : [...counts.values()].reduce((sum, count) => sum + count, 0)
     }
   }
   bots.forEach(recount)
@@ -233,15 +227,13 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       )
       return { status: 'accepted' }
     },
-    async listNeedsYouByChat(botId) {
+    async listNeedsYou(botId) {
       const bot = bots.find((each) => each.bot.id === botId)
-      return bot ? demoNeedsYouByChat(bot, itemAsks[bot.bot.id] ?? []) : new Map()
+      return bot ? demoNeedsRows(bot, itemAsks[botId] ?? []) : []
     },
     async listItemAsks(botId, itemsChatId) {
       return (itemAsks[botId] ?? []).filter(
-        (ask) =>
-          ask.state === 'pending' &&
-          (itemsChatId === null || DEMO_ITEM_CHATS[ask.itemUid] === itemsChatId)
+        (ask) => ask.state === 'pending' && (itemsChatId === null || ask.chatId === itemsChatId)
       )
     },
     async answer(chatId, prompt, pick) {
@@ -261,7 +253,9 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
         if (answered.kind === 'item-ask') {
           asks[at] = answered
         }
-        const itemChat = DEMO_ITEM_CHATS[prompt.itemUid] ?? chatId
+        const source = prompt.chatId ?? chatId
+        const thread = findChat(source)?.chat.thread
+        const itemChat = thread && !thread.closed ? source : (release?.bot.homeChatId ?? source)
         publish(itemChat)
         const words = build.request.fields.text
         streamReply(

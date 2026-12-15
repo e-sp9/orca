@@ -134,8 +134,8 @@ function hostSession(hostId: string | undefined) {
         return bots
       }),
     listThreads: (botId, signal) => read(signal, (source) => source.listThreads(botId, signal)),
-    listNeedsYouByChat: (botId, staleDays, signal) =>
-      read(signal, (source) => source.listNeedsYouByChat(botId, staleDays, signal)),
+    listNeedsYou: (botId, staleDays, signal) =>
+      read(signal, (source) => source.listNeedsYou(botId, staleDays, signal)),
     listItemAsks: (botId, chatId, signal, onMedia) =>
       read(signal, (source) => source.listItemAsks(botId, chatId, signal, onMedia)),
     readBotAvatar: async (...args) => current?.readBotAvatar(...args),

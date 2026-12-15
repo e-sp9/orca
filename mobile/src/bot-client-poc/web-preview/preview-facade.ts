@@ -44,6 +44,7 @@ function demoFacade(params: URLSearchParams): PodChatFacade {
     replyFrames: previewReply(params.get('reply')),
     conn: params.get('conn') ?? undefined,
     demoAlerts: params.get('demo') === '1' && params.get('alerts') === '1',
+    needs: params.get('needs') === 'elsewhere' ? 'elsewhere' : undefined,
     usage: podDemoUsageScenario(params.get('usage'))
   })
   const many: Partial<PodChatFacade> =

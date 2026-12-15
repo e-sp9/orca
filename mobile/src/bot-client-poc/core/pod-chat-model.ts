@@ -361,3 +361,13 @@ export type PodVisualRead =
       kind: 'unavailable'
       reason: 'refused' | 'unreachable' | 'too-large' | 'no-workspace' | 'attachment' | 'session'
     }
+
+export type PodNeedsYouRow = {
+  itemUid: string
+  itemNumber: number
+  itemTitle: string
+  chat: { id: string; title: string | null; gone: boolean }
+  gist: string | null
+  hasLines: boolean
+  lastActivityAt: number
+}

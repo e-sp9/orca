@@ -47,6 +47,19 @@ export function podOpenItemAsk(
       : null
   }
   const { question } = item
+  if (
+    item.status === 'needs_you' &&
+    !question?.decisions?.length &&
+    (!item.waitingAsk || item.waitingAsk === question?.eventId)
+  ) {
+    const askId = question?.eventId ?? `note:${item.uid}:${item.version}`
+    return {
+      askId,
+      askedAt: askedAtOf(events, askId),
+      open: [0],
+      shape: { body: question?.text ?? '', decisions: [{ question: '', replies: [] }] }
+    }
+  }
   const decisions = question?.decisions
   if (
     item.status !== 'needs_you' ||

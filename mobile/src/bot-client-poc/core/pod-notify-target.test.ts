@@ -42,3 +42,22 @@ it('resolves taps against the correct host, including non-home threads, item car
     )
   ).toMatchObject({ thread: { chatId: 'release:home' } })
 })
+
+it('takes a deleted item notification to its question over Home', async () => {
+  const facade = createMockPodChat({ needs: 'elsewhere' })
+  expect(
+    await podAlertDestination(
+      facade,
+      await facade.listBots(),
+      {
+        v: 1,
+        hostId: 'mock',
+        kind: 'item',
+        botId: 'release',
+        chatId: null,
+        itemUid: 'demo-item-21'
+      },
+      new AbortController().signal
+    )
+  ).toEqual({ kind: 'bot', botId: 'release', thread: null, itemUid: 'demo-item-21' })
+})

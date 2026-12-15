@@ -180,6 +180,8 @@ export function PodChatShell(
   }
 
   const {
+    elsewhere,
+    onElsewhere,
     pickThread,
     onCreated,
     showThreads,
@@ -230,10 +232,9 @@ export function PodChatShell(
       {...{ wide, covered: sheet !== null || menu !== null, usage: usage.list }}
       bottomInset={props.insets.bottom}
       bots={countedBots}
-      {...{ unread, demo }}
+      {...{ unread, demo, filter, query, searchOpen, host, now }}
       {...podOrganizeListProps(organize, openSheet)}
       selectedBotId={wide || mobileView === 'chat' ? selectedBotId : null}
-      {...{ filter, query, searchOpen, host, now }}
       loading={botList.loading}
       refreshing={botList.refreshing}
       error={botList.error}
@@ -285,6 +286,7 @@ export function PodChatShell(
       }
       sidebar={wide ? { open: showSidebar, onToggle: () => setSidebarOpen((open) => !open) } : null}
       needsElsewhere={reads.needsElsewhere}
+      elsewhere={elsewhere.link}
       quick={{
         threads: shelves.open,
         pastCount: shelves.past.length,
@@ -297,11 +299,8 @@ export function PodChatShell(
       onOpenMenu={(origin) => setMenu({ kind: 'chat', origin })}
       onCloseMenu={closeMenu}
       onSearchOpen={(open) => setChatSearchScope(open ? scope : null)}
-      draftText={actions.draft.text}
-      draftImages={actions.draft.images}
-      sending={actions.sending}
-      canCompose={actions.canCompose}
-      picker={actions.picker}
+      {...{ draftText: actions.draft.text, draftImages: actions.draft.images }}
+      {...{ sending: actions.sending, canCompose: actions.canCompose, picker: actions.picker }}
       failed={
         actions.failed && {
           status: actions.failed.status,
@@ -393,9 +392,9 @@ export function PodChatShell(
     <PodChatShellSheets
       {...{ sheet, organize, tidy, facade, host, bot, now, creatingThread, filter, query }}
       {...{ searchOpen, mode: props.mode, followingSystem: props.followingSystem, usage }}
-      notifications={notifications}
       history={threadState.history}
       threadCounts={reads}
+      {...{ elsewhere, onElsewhere, notifications, toast, toastAction }}
       visibleChatId={wide || !showMobileList ? chatId : null}
       insets={props.insets}
       origin={overlays.sheetOrigin.current}
@@ -417,7 +416,7 @@ export function PodChatShell(
       topInset={props.insets.top}
       bottomInset={props.insets.bottom}
       chat={<PodBotCardContext.Provider value={cardScope}>{chatArea}</PodBotCardContext.Provider>}
-      toast={profileShown ? null : toast}
+      toast={profileShown || sheet?.kind === 'needs-elsewhere' ? null : toast}
       onCloseMenu={menu ? closeMenu : null}
       sheet={sheet === null && tidy.shown === null ? null : sheets}
     />

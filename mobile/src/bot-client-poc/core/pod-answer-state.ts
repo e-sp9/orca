@@ -31,6 +31,7 @@ export type PodHostCardRead = {
    * waiting on the owner, so an item it leaves out no longer waits. (A chat's transcript keeps its
    * answered cards, so it never needs this.)
    */
+  allItems?: boolean
   itemsChatId?: string
 }
 
@@ -109,7 +110,7 @@ export function podReopenUnlanded(
       }
     }
   }
-  if (read.itemsChatId !== undefined) {
+  if (read.allItems || read.itemsChatId !== undefined) {
     const listed = new Set(read.messages.map((message) => message.id))
     for (const [id, local] of answers) {
       if (
@@ -117,7 +118,7 @@ export function podReopenUnlanded(
         local.settledSeq !== null &&
         read.startedSeq > local.settledSeq &&
         local.shown.kind === 'item-ask' &&
-        local.shown.chatId === read.itemsChatId &&
+        (read.allItems || local.shown.chatId === read.itemsChatId) &&
         !listed.has(id)
       ) {
         next ??= new Map(answers)

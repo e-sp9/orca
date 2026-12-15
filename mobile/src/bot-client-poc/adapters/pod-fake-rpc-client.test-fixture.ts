@@ -6,6 +6,13 @@ import { folderIdOfSelector } from '../../../../src/shared/workspace/identity/wo
 import type { RpcClientConnectionState } from '../../transport/rpc/rpc-client-connection-state'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 
+export class FakePodRefusal {
+  constructor(
+    readonly code: string,
+    readonly message: string
+  ) {}
+}
+
 export type FakeRpcCall = { method: string; params: unknown }
 export type FakeRpcReplies = Record<string, (params: unknown) => unknown>
 
@@ -41,7 +48,7 @@ export function fakeRpcClient(
           error: { code: 'not_found', message: 'Workspace not found' }
         }
       }
-      const reply = replies[method]
+      const reply = Object.hasOwn(replies, method) ? replies[method] : undefined
       if (connection && reply && options?.timeoutMs) {
         const response = await withTimeoutResult(Promise.resolve(reply(params)), options.timeoutMs)
         if (!response.ok) {
@@ -49,8 +56,16 @@ export function fakeRpcClient(
         }
         return { id: String(next), ok: true as const, result: response.value }
       }
+      const result = await reply?.(params)
+      if (result instanceof FakePodRefusal) {
+        return {
+          id: String(next),
+          ok: false as const,
+          error: { code: result.code, message: result.message }
+        }
+      }
       return reply
-        ? { id: String(next), ok: true as const, result: await reply(params) }
+        ? { id: String(next), ok: true as const, result }
         : {
             id: String(next),
             ok: false as const,

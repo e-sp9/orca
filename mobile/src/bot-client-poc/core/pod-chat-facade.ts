@@ -17,6 +17,7 @@ import type {
   PodTranscript,
   PodVisualRead,
   PodVisualSource,
+  PodNeedsYouRow,
   PodMessage,
   PodWriteOutcome
 } from './pod-chat-model'
@@ -87,12 +88,12 @@ export interface PodChatFacade {
     chatId: string,
     message: { text: string; imagePaths: readonly string[]; operationId?: string }
   ): Promise<PodWriteOutcome>
-  /** Visible Needs you items grouped by their stable chat ID. */
-  listNeedsYouByChat(
+  /** Visible Needs you items with their stable chat IDs. */
+  listNeedsYou(
     botId: string,
     staleDays: number | null,
     signal?: AbortSignal
-  ): Promise<ReadonlyMap<string, number>>
+  ): Promise<PodNeedsYouRow[]>
   /** The bot's items waiting on the owner with an open ask, scoped to one chat when `itemsChatId` is set. */
   listItemAsks(
     botId: string,

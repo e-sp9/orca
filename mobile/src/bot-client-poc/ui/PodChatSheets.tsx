@@ -39,7 +39,9 @@ import type { PodThreadChanges } from './use-pod-thread-list'
 import type { PodUsageState } from '../core/pod-usage-model'
 import type { PodUsageSheetSwitch } from './use-pod-usage-accounts'
 
+type NeedsSheet = { kind: 'needs-elsewhere'; botId: string; itemUid?: string }
 export type PodChatSheet =
+  | NeedsSheet
   | { kind: 'threads'; botId: string }
   | { kind: 'host' }
   | { kind: 'notifications' }
@@ -47,13 +49,14 @@ export type PodChatSheet =
   | { kind: 'attach' }
   | {
       kind: 'visual'
+      back?: NeedsSheet
       workspaceId: string | null
       chatId: string
       visual: PodVisualMessage
       request: number
       read: PodVisualRead | null
     }
-  | ({ kind: 'image' } & PodImagePreview)
+  | ({ kind: 'image'; back?: NeedsSheet } & PodImagePreview)
   | PodNewSheetKind
   | PodOrganizeSheet
 
@@ -85,6 +88,8 @@ export function PodChatSheets(props: {
   creatingThread: boolean
   onClose: () => void
   onRetryVisual: () => void
+  onElsewhere: (botId: string) => void
+  onBackNeeds: (sheet: NeedsSheet) => void
   sharedThreads?: PodThreadHistoryData
   readThreads?: PodChatFacade['listThreads']
   /** This phone's hidden and kept chats of the sheet's bot. */
@@ -92,7 +97,12 @@ export function PodChatSheets(props: {
   changes: PodThreadChanges
   onPickThread: (thread: PodThread, shelf: PodThreadShelf) => void
   onNewThread: () => void
-  onThreadActions: (thread: PodThread, shelf: PodThreadShelf, origin: PodFocusTarget) => void
+  onThreadActions: (
+    thread: PodThread,
+    shelf: PodThreadShelf,
+    origin: PodFocusTarget,
+    counts: PodThreadHistoryData['counts']
+  ) => void
   onHideMany: (threads: readonly PodThread[]) => void
   onTheme: (choice: PodThemeChoice) => void
   onRefresh: () => void
@@ -212,6 +222,7 @@ export function PodChatSheets(props: {
       {sheet.kind === 'visual' ? (
         <PodSheet
           full
+          onBack={sheet.back ? () => sheet.back && props.onBackNeeds(sheet.back) : undefined}
           title={sheet.visual.title ?? sheet.visual.file}
           onClose={props.onClose}
           bottomInset={bottomInset}
@@ -231,6 +242,7 @@ export function PodChatSheets(props: {
       {sheet.kind === 'image' ? (
         <PodSheet
           full
+          onBack={sheet.back ? () => sheet.back && props.onBackNeeds(sheet.back) : undefined}
           title={sheet.name}
           onClose={props.onClose}
           bottomInset={bottomInset}

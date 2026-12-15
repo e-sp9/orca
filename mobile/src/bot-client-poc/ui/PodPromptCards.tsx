@@ -36,6 +36,7 @@ export type PodAnswerHandler = (prompt: PodPromptMessage, pick: PodPromptPick) =
 
 export type PodPromptControls = {
   onAnswer: PodAnswerHandler
+  showContextInitially?: boolean
   answers?: PodLocalAnswers
   onToggleDetail?: () => void
 }
@@ -87,19 +88,13 @@ function promptNotice(controls: PodPromptControls, id: string) {
       local?.phase === 'submitting'
         ? '送信中'
         : local?.phase === 'unknown'
-          ? '結果を確認中'
+          ? chatJa.deliveryUnknown
           : local?.error
   }
 }
 
 /** A Bot item's context and the images its ask carries, above its questions. */
-function ItemAskBody({
-  message,
-  handlers
-}: {
-  message: PodItemAskMessage
-  handlers: PodAskCardHandlers
-}) {
+function ItemAskBody({ message, handlers }: AskProps & { message: PodItemAskMessage }) {
   const styles = usePodCardStyles()
   return (
     <>
@@ -148,16 +143,14 @@ function askHint(
   return only?.multiSelect && count > 0 ? `${count} 件を選択中` : ''
 }
 
-export function PodAskCard({
-  message,
-  handlers
-}: {
-  message: PodAskMessage | PodItemAskMessage
-  handlers: PodAskCardHandlers
-}) {
+type AskProps = { message: PodAskMessage | PodItemAskMessage; handlers: PodAskCardHandlers }
+export function PodAskCard({ message, handlers }: AskProps) {
   const { onAnswer } = handlers
   const styles = usePodCardStyles()
-  const [showContext, setShowContext] = useState(false)
+  const [showContext, setShowContext] = useState(
+    handlers.showContextInitially ||
+      (message.kind === 'item-ask' && !message.questions[0]?.question)
+  )
   const draft = handlers.answers?.get(message.id)?.draft
   const [pick, setPick] = useState<PodPromptPick>(draft ?? { optionIds: {} })
   const { optionIds: picks, freeText = {} } = pick

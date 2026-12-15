@@ -43,6 +43,7 @@ export function usePodChatTidy(input: {
     botId: string
     itemsChatId: string
     fallback: PodThread
+    counts: PodThreadCounts
     origin: PodFocusTarget
   } | null>(null)
   const marksOf = (botId: string | null) =>
@@ -80,7 +81,7 @@ export function usePodChatTidy(input: {
     onDone: () => setPicked(null)
   })
   const needsOf = (botId: string, thread: PodThread) =>
-    podThreadNeeds(thread, botId === selectedBotId ? counts : null)
+    podThreadNeeds(thread, botId === selectedBotId ? counts : (picked?.counts ?? null))
 
   const shown = (() => {
     if (!picked || threads.changesOf(picked.botId).gone.has(picked.itemsChatId)) {
@@ -119,11 +120,24 @@ export function usePodChatTidy(input: {
     deleteAvailability,
     shown,
     needsOf,
+    itemNeedsOf: (botId: string, thread: PodThread) =>
+      (botId === selectedBotId ? counts : picked?.counts)?.get(thread.itemsChatId) ?? 0,
     close: () => setPicked(null),
     /** Opens a chat's tidy-up sheet (Home's note, for Home). */
-    open: (botId: string, thread: PodThread, origin: PodFocusTarget) => {
+    open: (
+      botId: string,
+      thread: PodThread,
+      origin: PodFocusTarget,
+      historyCounts: PodThreadCounts = null
+    ) => {
       input.closeMenu()
-      setPicked({ botId, itemsChatId: thread.itemsChatId, fallback: thread, origin })
+      setPicked({
+        botId,
+        itemsChatId: thread.itemsChatId,
+        fallback: thread,
+        origin,
+        counts: historyCounts
+      })
     },
     /** A chat opened from the history or the hidden ones becomes an open tab on this phone. */
     markPicked: (botId: string, picked: PodThread, shelf: PodThreadShelf) => {
@@ -160,6 +174,7 @@ export function PodChatTidySheet(props: {
       key={JSON.stringify([botId, thread.itemsChatId])}
       bot={bot}
       target={shown.target}
+      itemNeeds={tidy.itemNeedsOf(botId, thread)}
       needs={tidy.needsOf(botId, thread)}
       now={props.now}
       deletion={tidy.deleteAvailability}

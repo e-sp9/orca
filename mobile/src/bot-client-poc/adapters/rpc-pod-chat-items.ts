@@ -25,7 +25,12 @@ import { commentOnBotItem } from '../../bots/items/bot-item-operations'
 
 import { isLogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
-import type { PodMessage, PodItemAskMessage, PodWriteOutcome } from '../core/pod-chat-model'
+import type {
+  PodMessage,
+  PodNeedsYouRow,
+  PodItemAskMessage,
+  PodWriteOutcome
+} from '../core/pod-chat-model'
 import { podItemAskMessage, podOpenItemAsk, type PodItemComment } from '../core/pod-item-ask'
 import { podRetryRead } from '../core/pod-read-recovery'
 
@@ -89,20 +94,30 @@ async function readPodItems(
   return repeat.signal?.aborted ? [] : listed.items
 }
 
-export async function readPodNeedsYouByChat(
+export async function readPodNeedsYou(
   client: RpcClient,
   botId: string,
   staleDays: number | null,
   now: number,
   repeat: PodReadRepeat
-): Promise<ReadonlyMap<string, number>> {
-  const counts = new Map<string, number>()
-  for (const item of await readPodItems(client, botId, null, repeat)) {
-    if (botItemGroupOf(item, staleDays, now) === 'needs_you') {
-      counts.set(item.chat.id, (counts.get(item.chat.id) ?? 0) + 1)
-    }
-  }
-  return counts
+): Promise<PodNeedsYouRow[]> {
+  const items = await readPodItems(client, botId, null, repeat)
+  return items
+    .filter((item) => botItemGroupOf(item, staleDays, now) === 'needs_you')
+    .map((item) => ({
+      itemUid: item.uid,
+      itemNumber: item.number,
+      itemTitle: item.title,
+      chat: { id: item.chat.id, title: item.chat.title, gone: !!item.chat.gone },
+      gist:
+        (
+          item.question?.decisions?.[0]?.question ||
+          item.question?.gist ||
+          item.question?.text
+        )?.split('\n')[0] || null,
+      hasLines: !!item.question?.decisions?.length,
+      lastActivityAt: item.lastActivityAt
+    }))
 }
 
 async function readActivity(client: RpcClient, uid: string, signal?: AbortSignal) {
@@ -273,7 +288,8 @@ export async function answerPodItemAsk(
   }
   const can = (capability: string) => capabilities.includes(capability)
   const outcome = await commentOnBotItem(client, comment.item, comment.text, {
-    ...(can(BOTS_ITEM_COMMENT_QUESTION_ID_RUNTIME_CAPABILITY)
+    ...((fresh.value.item.question || fresh.value.item.waitingAsk) &&
+    can(BOTS_ITEM_COMMENT_QUESTION_ID_RUNTIME_CAPABILITY)
       ? { questionId: comment.questionId }
       : {}),
     ...(can(BOTS_ITEM_COMMENT_REQUEST_ID_RUNTIME_CAPABILITY)

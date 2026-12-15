@@ -99,3 +99,10 @@ describe('chat switching', () => {
     expect(podSwitchableThreads([listed], null, picked, [])).toEqual([listed])
   })
 })
+
+it('includes hidden chats under Needs you with their shelf intact', () => {
+  const hidden = thread('question', 1, { live: 'needs-you' })
+  expect(podFilteredThreads({ open: [], past: [], hidden: [hidden] }, null, 'needs', '')).toEqual([
+    { thread: hidden, shelf: 'hidden' }
+  ])
+})

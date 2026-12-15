@@ -211,3 +211,13 @@ export function demoNewThread(chatId: string, at: number): MockChat {
     messages: []
   }
 }
+
+export function demoElsewhereThreads(now: number): MockChat[] {
+  return ['release:hotfix', 'release:home-old'].map((id, index) => {
+    const chat = demoNewThread(id, now - (index + 1) * MINUTE)
+    chat.thread.title = index ? '以前の Home' : '修正版'
+    chat.thread.closed = index === 1
+    chat.thread.tab = index === 0
+    return chat
+  })
+}

@@ -48,7 +48,7 @@ export function podAlreadyViewing(target: PodAlertTarget, view: PodAlertView | n
 
 export type PodAlertDestination =
   | { kind: 'list'; notice?: string }
-  | { kind: 'bot'; botId: string; thread: PodThread | null; notice?: string }
+  | { kind: 'bot'; botId: string; thread: PodThread | null; itemUid?: string; notice?: string }
 
 export async function podAlertDestination(
   facade: PodChatFacade,
@@ -78,7 +78,11 @@ export async function podAlertDestination(
     const thread = threads.find((each) =>
       item ? each.itemsChatId === chatId : each.chatId === chatId || each.itemsChatId === chatId
     )
-    return thread ? { ...home, thread } : { ...home, notice: notifyJa.missingChat }
+    return thread
+      ? { ...home, thread }
+      : item && target.itemUid
+        ? { ...home, itemUid: target.itemUid }
+        : { ...home, notice: notifyJa.missingChat }
   } catch {
     return { ...home, notice: notifyJa.readFailure }
   }

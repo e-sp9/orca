@@ -1,12 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  type ScrollViewInstance
-} from 'react-native'
+import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native'
 import type { PodMessage } from '../core/pod-chat-model'
 import { podDistanceFromEnd, POD_SCROLL_ROUNDING } from '../core/pod-chat-scroll'
 import { chatJa } from '../locales/pod-chat-ja'
@@ -14,9 +7,10 @@ import { PodFade, podFadeStops } from './PodFade'
 import { PodMessageView, type PodMessageHandlers } from './PodMessageViews'
 import { PodImageViewportContext, usePodImageViewport } from './use-pod-image-viewport'
 import { PodMediaContext } from './PodMediaCards'
-import { ChevronRightIcon } from './PodMenuIcons'
-import { Diamond, Wing } from './PodVector'
-import { POD_CHAT_MAX_WIDTH, POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
+import { PodNeedsHeader, PodNeedsRow } from './PodNeedsRow'
+import { needsJa } from '../locales/pod-needs-ja'
+import { podPromptPreview } from '../core/pod-prompt-preview'
+import { POD_CHAT_MAX_WIDTH, usePodTheme } from './pod-theme'
 
 const fade = podFadeStops(0, 32)
 
@@ -67,49 +61,107 @@ function WaitingCard({
   )
 }
 
-export function PodWaitingDock({
-  messages,
-  handlers,
-  maxHeight,
-  onHeight,
-  searchId,
-  searchQuery,
-  searchStep
-}: {
+type WaitingProps = {
   messages: readonly PodMessage[]
   handlers: PodMessageHandlers
-  maxHeight: number
-  onHeight: (height: number) => void
   searchId: string | null
   searchQuery: string
   searchStep: number
-}) {
+}
+export type PodElsewhereLink = { count: number; preview: string; onPress: () => void }
+
+function WaitingCards({ messages, handlers, searchId, searchQuery, searchStep }: WaitingProps) {
   const theme = usePodTheme()
   const [chosen, setChosen] = useState<string | null>(null)
-  const hit = messages.find((message) => message.id === searchId)?.id
+  const [folded, setFolded] = useState(false)
+  const hit = messages.find((m) => m.id === searchId)?.id
+  const seen = useRef(new Set(messages.map((m) => m.id)))
+  const lastProblem = useRef(0)
+  useLayoutEffect(() => {
+    const incoming = messages.filter((m) => !seen.current.has(m.id))
+    seen.current = new Set(messages.map((m) => m.id))
+    if (folded && incoming.length) {
+      setChosen(incoming.at(-1)!.id)
+    }
+    for (const { id } of messages) {
+      const answer = handlers.answers?.get(id)
+      if (
+        (answer?.phase === 'unknown' || answer?.phase === 'rejected') &&
+        answer.settledSeq &&
+        answer.settledSeq > lastProblem.current
+      ) {
+        lastProblem.current = answer.settledSeq
+        setChosen(id)
+        setFolded(false)
+      }
+    }
+  }, [folded, messages, handlers.answers])
   useLayoutEffect(() => {
     if (hit) {
       setChosen(hit)
+      setFolded(false)
     }
   }, [hit, searchQuery, searchStep])
   const index = Math.max(
     0,
-    messages.findIndex((message) => message.id === chosen)
+    messages.findIndex((m) => m.id === chosen)
   )
-  const multiple = messages.length > 1
-  const arrow = (by: -1 | 1) => (
-    <Pressable
-      testID={by === -1 ? 'pod-previous-prompt' : 'pod-next-prompt'}
-      accessibilityRole="button"
-      accessibilityLabel={by === -1 ? chatJa.previousQuestion : chatJa.nextQuestion}
-      onPress={() => setChosen(messages[(index + by + messages.length) % messages.length].id)}
-      style={styles.arrow}
-    >
-      <View style={by === -1 ? styles.previous : undefined}>
-        <ChevronRightIcon color={theme.accent} size={18} />
-      </View>
-    </Pressable>
+  return (
+    <View style={{ flexShrink: 1 }}>
+      {folded ? (
+        <PodNeedsRow
+          label={chatJa.needsYou}
+          count={messages.length}
+          preview={podPromptPreview(messages[index])}
+          action={needsJa.unfold}
+          direction="up"
+          testID="pod-waiting-toggle"
+          onPress={() => setFolded(false)}
+        />
+      ) : (
+        <PodNeedsHeader
+          count={messages.length}
+          index={index}
+          onPick={(i) => setChosen(messages[i].id)}
+          onFold={() => {
+            Keyboard.dismiss()
+            setFolded(true)
+          }}
+        />
+      )}
+      <PodMediaContext.Provider value={handlers}>
+        {messages.map((message, i) => (
+          <WaitingCard
+            key={message.id}
+            message={message}
+            handlers={handlers}
+            visible={!folded && i === index}
+          />
+        ))}
+      </PodMediaContext.Provider>
+      {!folded && hit && hit === messages[index]?.id ? (
+        <View
+          pointerEvents="none"
+          testID={`pod-search-hit-${hit}`}
+          style={[StyleSheet.absoluteFill, styles.match, { borderColor: theme.accent }]}
+        />
+      ) : null}
+    </View>
   )
+}
+
+export function PodWaitingDock({
+  elsewhere,
+  maxHeight,
+  onHeight,
+  ...props
+}: WaitingProps & {
+  elsewhere?: PodElsewhereLink
+  maxHeight: number
+  onHeight: (height: number) => void
+}) {
+  const theme = usePodTheme()
+  const hasCards = props.messages.length > 0
   return (
     <View
       testID="pod-waiting-dock"
@@ -117,44 +169,23 @@ export function PodWaitingDock({
       style={styles.column}
     >
       <View style={[styles.surface, { maxHeight, backgroundColor: theme.accentSoft }]}>
-        <View style={styles.header}>
-          <Diamond color={theme.accent} />
-          <Text
-            accessibilityRole="header"
-            accessibilityLiveRegion="polite"
-            style={{ fontWeight: '700', fontSize: 13, color: theme.accent }}
-          >
-            {chatJa.needsYou}
-          </Text>
-          <View style={{ flex: 1 }} />
-          {multiple ? (
-            <>
-              {arrow(-1)}
-              <Text accessibilityLiveRegion="polite" style={{ color: theme.accent, fontSize: 13 }}>
-                {index + 1} / {messages.length}
-              </Text>
-              {arrow(1)}
-            </>
-          ) : (
-            <Wing width={36} color={theme.accent} />
-          )}
-        </View>
-        <PodMediaContext.Provider value={handlers}>
-          {messages.map((message, i) => (
-            <WaitingCard
-              key={message.id}
-              message={message}
-              handlers={handlers}
-              visible={i === index}
-            />
-          ))}
-        </PodMediaContext.Provider>
-        {hit && hit === messages[index]?.id ? (
+        {hasCards ? <WaitingCards {...props} /> : null}
+        {elsewhere ? (
           <View
-            pointerEvents="none"
-            testID={`pod-search-hit-${hit}`}
-            style={[StyleSheet.absoluteFill, styles.match, { borderColor: theme.accent }]}
-          />
+            style={
+              hasCards
+                ? { borderTopColor: theme.border, borderTopWidth: StyleSheet.hairlineWidth }
+                : undefined
+            }
+          >
+            <PodNeedsRow
+              {...elsewhere}
+              label={needsJa.elsewhere}
+              direction="right"
+              action={needsJa.check}
+              testID="pod-needs-elsewhere"
+            />
+          </View>
         ) : null}
       </View>
     </View>
@@ -169,19 +200,5 @@ const styles = StyleSheet.create({
     paddingBottom: 10
   },
   surface: { borderRadius: 14, overflow: 'hidden' },
-  match: { borderRadius: 14, borderWidth: 2 },
-  arrow: {
-    minWidth: POD_MIN_TAP_TARGET,
-    minHeight: POD_MIN_TAP_TARGET,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  previous: { transform: [{ rotate: '180deg' }] },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    minHeight: 36
-  }
+  match: { borderRadius: 14, borderWidth: 2 }
 })

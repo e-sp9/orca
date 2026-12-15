@@ -1,6 +1,7 @@
 import { cardJa } from '../locales/pod-bot-card-ja'
 import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
 import { podShownPreview } from '../core/pod-transcript-noise'
+import { demoElsewhereThreads } from './mock-pod-chat-demo-threads'
 import { demoJa } from '../locales/pod-demo-ja'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import { demoProposalAsk, demoComparison } from './mock-pod-chat-demo-proposals'
@@ -55,10 +56,85 @@ export function demoItemAsks(now: number): Record<string, PodItemAskMessage[]> {
   }
 }
 
-/** Which demo chat each demo item sits in. */
-export const DEMO_ITEM_CHATS: Readonly<Record<string, string>> = {
-  'demo-item-18': 'research:home',
-  'demo-item-12': 'release:home'
+export function demoElsewhereItems(now: number) {
+  const item = (
+    number: number,
+    chat: string,
+    title: string,
+    body: string,
+    question: string,
+    labels: string[],
+    age: number
+  ) =>
+    podItemAskMessage(
+      { uid: `demo-item-${number}`, number, title, chat: { id: `release:${chat}` } },
+      {
+        askId: `e${number}`,
+        askedAt: now - age * 60000,
+        open: [0],
+        shape: {
+          body,
+          decisions: [
+            { question, replies: labels.map((label, i) => ({ label, recommended: i === 1 })) }
+          ]
+        }
+      }
+    )
+  return [
+    item(
+      21,
+      'gone-1',
+      '見積もりの比較',
+      '3 社の見積もりを比べました。B 社は初期費用が低く、C 社は 2 年目から安くなります。',
+      'どの会社で進めますか？',
+      ['A 社', 'B 社', 'C 社'],
+      1
+    ),
+    item(
+      14,
+      'hotfix',
+      '修正版の公開',
+      '修正版のテストが終わりました。',
+      '公開しますか？',
+      ['公開する', '保留する'],
+      2
+    ),
+    item(
+      9,
+      'home-old',
+      '公開手順',
+      '以前の手順書が残っています。',
+      '手順書を更新しますか？',
+      ['更新する', 'そのままにする'],
+      4
+    ),
+    item(23, 'home-old', '担当者の確認', '当日の連絡担当者を教えてください。', '', [], 5)
+  ]
+}
+
+export function demoNeedsRows(bot: MockBot, items: readonly PodItemAskMessage[]) {
+  return items.flatMap((item) => {
+    if (item.state !== 'pending' || !item.chatId) {
+      return []
+    }
+    const thread = bot.chats.find((chat) => chat.thread.itemsChatId === item.chatId)?.thread
+    const gist = item.questions[0]?.question || null
+    return [
+      {
+        itemUid: item.itemUid,
+        itemTitle: item.itemTitle,
+        itemNumber: item.itemNumber,
+        chat: {
+          id: item.chatId,
+          title: thread?.title ?? (item.chatId === 'release:gone-1' ? '見積もり比較' : null),
+          gone: !thread
+        },
+        gist,
+        hasLines: !!gist,
+        lastActivityAt: item.at ?? 0
+      }
+    ]
+  })
 }
 
 export const demoReadVisual: PodChatFacade['readVisual'] = async (_chatId, file, _signal, source) =>
@@ -183,4 +259,21 @@ export const demoBotCards: PodChatFacade['botCards'] = {
 
 export function mockPreview(text: string | null): string | null {
   return podShownPreview(text ? botChatPreviewText(text) : null)
+}
+
+export function demoHostData(now: number, options: { needs?: 'elsewhere'; demoAlerts?: boolean }) {
+  const bots = demoHostBots(now, options.demoAlerts)
+  for (const { bot, chats } of bots) {
+    bot.preview = mockPreview(bot.preview)
+    for (const { thread } of chats) {
+      thread.preview = mockPreview(thread.preview)
+    }
+  }
+  const itemAsks = demoItemAsks(now)
+  const release = bots.find((each) => each.bot.id === 'release')
+  if (options.needs && release) {
+    release.chats.push(...demoElsewhereThreads(now))
+    itemAsks.release.push(...demoElsewhereItems(now))
+  }
+  return { bots, itemAsks, release }
 }

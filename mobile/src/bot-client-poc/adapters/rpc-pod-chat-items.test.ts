@@ -8,9 +8,9 @@ import {
 } from '../../../../src/shared/bot-runtime-capabilities'
 import { podTapPick } from '../core/pod-ask-answer'
 import type { PodMessage, PodItemAskMessage } from '../core/pod-chat-model'
-import { fakeRpcClient } from './pod-fake-rpc-client.test-fixture'
+import { FakePodRefusal, fakeRpcClient } from './pod-fake-rpc-client.test-fixture'
 import { createRpcPodChat } from './rpc-pod-chat'
-import { readPodNeedsYouByChat } from './rpc-pod-chat-items'
+import { readPodNeedsYou } from './rpc-pod-chat-items'
 
 const ask = {
   context: 'Staging rehearsal passed.',
@@ -99,7 +99,7 @@ async function firstAsk(facade: ReturnType<typeof pod>['pod']): Promise<PodItemA
 
 describe('Bot item asks over the official item operations', () => {
   it('counts every visible Needs you item by chat even when the chat has no live prompt', async () => {
-    const idleChat = { id: 'idle', kind: 'chat', title: null }
+    const idleChat = { id: 'idle', kind: 'chat', title: 'Gone', gone: true }
     const { client } = fakeRpcClient({
       'bots.items.owner.list': () => ({
         ...listed,
@@ -107,18 +107,77 @@ describe('Bot item asks over the official item operations', () => {
           item('needs_you'),
           item('needs_you', { uid: 'item-2', chat: idleChat, question: null }),
           item('needs_you', { uid: 'item-3', chat: idleChat }),
+          item('done', { uid: 'closed', chat: idleChat }),
           item('working', { uid: 'item-4', chat: idleChat }),
           item('needs_you', { uid: 'item-5', chat: idleChat, snoozedUntil: 4_000 })
         ]
       })
     })
-    await expect(readPodNeedsYouByChat(client, 'b1', null, 3_000, {})).resolves.toEqual(
-      new Map([
-        ['home-1', 1],
-        ['idle', 2]
-      ])
-    )
+    const rows = await readPodNeedsYou(client, 'b1', null, 3000, {})
+    expect(rows.map((row) => row.itemUid)).toEqual(['item-1', 'item-2', 'item-3'])
+    expect(rows[1]).toMatchObject({
+      chat: { id: 'idle', gone: true, title: 'Gone' },
+      hasLines: false
+    })
   })
+
+  it('retains the host refusal when a deleted chat item changes during the write', async () => {
+    const gone = item('needs_you', {
+      chat: { id: 'home-1', kind: 'chat', title: 'Gone', gone: true }
+    })
+    const { pod: facade, calls } = pod(
+      {
+        'bots.items.owner.list': () => ({ ...listed, items: [gone] }),
+        'bots.items.owner.show': () => ({ item: gone, events: [questionEvent] }),
+        'bots.items.owner.comment': () =>
+          new FakePodRefusal('item_changed', 'この項目は回答前に変わりました')
+      },
+      ALL_CAPABILITIES
+    )
+    const card = await firstAsk(facade)
+    expect(await facade.answer('home-1', card, podTapPick(card, '0'))).toEqual({
+      status: 'rejected',
+      message: 'この項目は回答前に変わりました'
+    })
+    expect(calls.map((c) => c.method)).toEqual([
+      'bots.items.owner.list',
+      'bots.items.owner.show',
+      'bots.items.owner.show',
+      'bots.items.owner.comment'
+    ])
+    expect(calls.at(-1)?.params).toEqual({
+      item: 'item-1',
+      text: 'Tonight',
+      questionId: 'e41',
+      requestId: 'needs-you:e41:0'
+    })
+  })
+
+  it.each([null, { eventId: 'e41', text: '補足だけ' }])(
+    'sends a free reply without a decision line (%j)',
+    async (question) => {
+      const note = item('needs_you', { question })
+      const { pod: facade, calls } = pod(
+        {
+          'bots.items.owner.list': () => ({ ...listed, items: [note] }),
+          'bots.items.owner.show': () => ({ item: note, events: [] }),
+          'bots.items.owner.comment': () => ({ eventId: 'e42' })
+        },
+        ALL_CAPABILITIES
+      )
+      const card = await firstAsk(facade)
+      expect(card.context).toBe(question?.text ?? null)
+      expect(
+        await facade.answer('home-1', card, { optionIds: {}, freeText: { 0: '了解' } })
+      ).toEqual({ status: 'accepted' })
+      expect(calls.at(-1)?.params).toEqual({
+        item: 'item-1',
+        text: '了解',
+        requestId: expect.any(String),
+        ...(question ? { questionId: 'e41' } : {})
+      })
+    }
+  )
 
   it('keeps proposal comments and --file attachments even when the item has no open question', async () => {
     const working = item('working', { question: null })

@@ -43,7 +43,7 @@ export function podQuickTitle(thread: PodThread): string {
 /**
  * What the chat sheet lists for a filter. Open and past list their own shelf until something is
  * typed; a search then looks through both, so an old run is found without leaving the open chats.
- * Hidden chats show only under their own filter.
+ * Hidden chats also appear under Needs you.
  */
 export function podFilteredThreads(
   shelves: Shelved,
@@ -59,7 +59,7 @@ export function podFilteredThreads(
     filter === 'hidden'
       ? on('hidden')
       : across
-        ? [...on('open'), ...on('past')]
+        ? [...on('open'), ...on('past'), ...(filter === 'needs' ? on('hidden') : [])]
         : on(filter === 'past' ? 'past' : 'open')
   return listed.filter(({ thread }) => {
     if (filter === 'needs' && !podThreadNeeds(thread, counts)) {

@@ -460,11 +460,13 @@ describe('the chat sheet', () => {
 
   it('keeps the sweep unavailable until per-chat needs are confirmed', async () => {
     const mock = createMockPodChat()
-    let finishCounts: ((counts: ReadonlyMap<string, number>) => void) | undefined
+    let finishCounts:
+      | ((counts: Awaited<ReturnType<PodChatFacade['listNeedsYou']>>) => void)
+      | undefined
     await render(
       {
         ...mock,
-        listNeedsYouByChat: () =>
+        listNeedsYou: () =>
           new Promise((resolve) => {
             finishCounts = resolve
           })
@@ -475,7 +477,19 @@ describe('the chat sheet', () => {
     await press('pod-thread-filter-past')
     expect(pressable('pod-thread-triage:run-1')).toBeDefined()
     expect(pressable('pod-thread-sweep')).toBeUndefined()
-    await act(async () => finishCounts?.(new Map([['triage:run-1', 1]])))
+    await act(async () =>
+      finishCounts?.([
+        {
+          itemUid: 'i1',
+          itemNumber: 1,
+          itemTitle: 'test',
+          chat: { id: 'triage:run-1', title: null, gone: false },
+          gist: null,
+          hasLines: false,
+          lastActivityAt: 1
+        }
+      ])
+    )
     expect(pressable('pod-thread-sweep')).toBeDefined()
     await press('pod-thread-sweep')
     expect(texts()).toContain('過去の履歴 12 件を非表示にしました')
@@ -495,4 +509,20 @@ describe('the chat sheet', () => {
     await press('pod-quick-research:run-2', 'long')
     await press('pod-thread-actions-close-tab')
   })
+})
+
+it('explains where the unanswered item goes on hide and delete', async () => {
+  await render(createMockPodChat({ needs: 'elsewhere' }), 'release')
+  await press('pod-quick-release:hotfix', 'long')
+  expect(texts().join('')).toContain('下の「タブにない Needs you」から回答できます')
+  await press('pod-thread-actions-delete')
+  expect(texts().join('')).toContain(
+    '未回答の Needs you が 1 件あります。削除後も回答でき、Bot の続きは Home に届きます'
+  )
+  await press('pod-thread-actions-delete-confirm')
+  expect(pressable('pod-needs-elsewhere')?.props.accessibilityLabel).toContain('4 件')
+  await press('pod-quick-all')
+  await press('pod-thread-filter-needs')
+  await press('pod-history-elsewhere')
+  expect(shown('pod-sheet-needs-elsewhere')).toBe(true)
 })

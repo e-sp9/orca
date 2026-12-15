@@ -10,6 +10,7 @@ import type { usePodChatThreads } from './use-pod-chat-threads'
 import type { PodChatTidy } from './use-pod-chat-tidy'
 import type { usePodChatOverlays } from './use-pod-chat-overlays'
 import type { usePodChatReads } from './use-pod-chat-reads'
+import { usePodNeedsElsewhere } from './use-pod-needs-elsewhere'
 import { usePodAlerts } from './use-pod-alerts'
 
 export function usePodChatNavigation(
@@ -36,6 +37,28 @@ export function usePodChatNavigation(
   const { setSheet, openProfile, prepareSheet, closeMenu } = overlays
   const selectedBotId = bot?.id ?? null
 
+  const elsewhere = usePodNeedsElsewhere({
+    facade,
+    selectedBotId,
+    reads,
+    tidy,
+    threadState,
+    sheet: overlays.sheet,
+    setSheet,
+    showToast,
+    selectBot,
+    refresh: () => {
+      botList.reloadLive(selectedBotId)
+      reloadThreads()
+      reads.reloadItems()
+    }
+  })
+  const onElsewhere = (botId: string) => {
+    if (botId !== selectedBotId) {
+      selectBot(botId)
+    }
+    setSheet({ kind: 'needs-elsewhere', botId })
+  }
   const onCreated = (botId: string, created: string) => {
     reloadBots()
     selectBot(botId)
@@ -110,6 +133,14 @@ export function usePodChatNavigation(
           pickThread(destination.botId, destination.thread, shelf)
         } else {
           selectBot(destination.botId)
+          if (destination.itemUid) {
+            reads.reloadNeedsByChat()
+            setSheet({
+              kind: 'needs-elsewhere',
+              botId: destination.botId,
+              itemUid: destination.itemUid
+            })
+          }
         }
         reads.reloadItems()
         reloadThreads()
@@ -122,6 +153,8 @@ export function usePodChatNavigation(
   })
 
   return {
+    elsewhere,
+    onElsewhere,
     pickThread,
     onCreated,
     showThreads,

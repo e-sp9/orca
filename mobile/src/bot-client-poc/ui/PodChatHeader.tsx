@@ -48,7 +48,7 @@ export function PodChatHeader(props: {
         >
           {sidebar ? <SidebarIcon color={theme.ink} /> : <BackIcon color={theme.ink} />}
           {count > 0 ? (
-            <View style={styles.leadBadge} testID="pod-needs-elsewhere">
+            <View style={styles.leadBadge} testID="pod-back-needs-count">
               <Text allowFontScaling={false} style={styles.leadBadgeText}>
                 {count > 99 ? '99+' : String(count)}
               </Text>

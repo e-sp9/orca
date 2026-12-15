@@ -8,8 +8,9 @@ export const threadsJa = {
   reopen: '再表示する',
   hide: '一覧から非表示',
   deleteChat: 'チャットを削除',
-  confirmDelete: (name: string, notice?: string | null) =>
-    `${notice ? `${notice}。` : ''}${name} のこのチャットをホストからも削除します。元に戻せません。`,
+  hideNeeds: '未回答の Needs you は、下の「タブにない Needs you」から回答できます',
+  confirmDelete: (name: string, notice?: string | null, needs = 0) =>
+    `${notice ? `${notice}。` : ''}${name} のこのチャットをホストからも削除します。元に戻せません。${needs ? `未回答の Needs you が ${needs} 件あります。削除後も回答でき、Bot の続きは Home に届きます` : ''}`,
   cancel: 'キャンセル',
   deleting: '削除しています…',
   confirm: '削除を確定する',

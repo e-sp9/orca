@@ -2,6 +2,9 @@
 // sheets (a bot's menu, avatar, sections) or the chat sheets (a bot's chats, the host, the
 // viewers), and over any of them the tidy-up sheet a long press on a chat opened, so closing it
 // goes back to the sheet it was opened from.
+import { PodToast, type PodToastAction } from './PodToast'
+import { PodNeedsElsewhereSheet } from './PodNeedsElsewhereSheet'
+import type { PodElsewhereData } from './use-pod-needs-elsewhere'
 import type { PodNotifyControls } from './use-pod-alerts'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot, PodHostLink, PodThread } from '../core/pod-chat-model'
@@ -30,8 +33,12 @@ export function PodChatShellSheets(props: {
   /** The open bot. */
   bot: PodBot | null
   /** The open bot's chats as the shell read them, and the chat shown (null when none is). */
-  history: Omit<PodThreadHistoryData, 'counts' | 'countsReady'>
-  threadCounts: Pick<PodThreadHistoryData, 'counts' | 'countsReady'>
+  toast: string | null
+  toastAction: PodToastAction | null
+  elsewhere: PodElsewhereData
+  onElsewhere: (botId: string) => void
+  history: Omit<PodThreadHistoryData, 'counts' | 'countsReady' | 'rows'>
+  threadCounts: Pick<PodThreadHistoryData, 'counts' | 'countsReady' | 'rows'>
   visibleChatId: string | null
   now: number
   creatingThread: boolean
@@ -65,7 +72,26 @@ export function PodChatShellSheets(props: {
   const open = sheetBot !== null && sheetBot.id === props.bot?.id
   return (
     <>
-      {sheet === null ? null : isPodNewSheet(sheet) ? (
+      {sheet === null ? null : sheet.kind === 'needs-elsewhere' ? (
+        props.bot && sheet.botId === props.bot.id ? (
+          <PodNeedsElsewhereSheet
+            key={JSON.stringify([sheet.botId, sheet.itemUid])}
+            {...insets}
+            origin={props.origin}
+            itemUid={sheet.itemUid}
+            bot={props.bot}
+            facade={props.facade}
+            onSheet={props.onSheet}
+            data={props.elsewhere}
+            footer={
+              props.toast ? (
+                <PodToast docked message={props.toast} action={props.toastAction} bottom={0} />
+              ) : null
+            }
+            onPickThread={props.onPickThread}
+          />
+        ) : null
+      ) : isPodNewSheet(sheet) ? (
         sheet.kind === 'new' ? (
           <PodNewSheet
             {...insets}
@@ -107,6 +133,8 @@ export function PodChatShellSheets(props: {
         />
       ) : (
         <PodChatSheets
+          onElsewhere={props.onElsewhere}
+          onBackNeeds={props.onSheet}
           notifications={props.notifications}
           onRetryVisual={() => {
             if (sheet.kind === 'visual') {
@@ -121,7 +149,12 @@ export function PodChatShellSheets(props: {
           bot={sheetBot}
           sharedThreads={
             open
-              ? { ...history, counts: threadCounts.counts, countsReady: threadCounts.countsReady }
+              ? {
+                  ...history,
+                  rows: threadCounts.rows,
+                  counts: threadCounts.counts,
+                  countsReady: threadCounts.countsReady
+                }
               : undefined
           }
           readThreads={tidy.readThreads}
@@ -136,8 +169,8 @@ export function PodChatShellSheets(props: {
             sheetBot && props.onPickThread(sheetBot.id, picked, shelf)
           }
           onNewThread={() => sheetBot && props.onNewThread(sheetBot.id)}
-          onThreadActions={(picked, _shelf, origin) =>
-            sheetBot && tidy.open(sheetBot.id, picked, origin)
+          onThreadActions={(picked, _shelf, origin, counts) =>
+            sheetBot && tidy.open(sheetBot.id, picked, origin, counts)
           }
           onHideMany={(threads) => sheetBot && tidy.tools.hideMany(sheetBot.id, threads)}
           onTheme={props.onTheme}

@@ -9,7 +9,7 @@ import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { PodChatApp } from './PodChatApp'
 import { PodChatPane } from './PodChatPane'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { AccessibilityInfo, Pressable, ScrollView, View } from 'react-native'
+import { AccessibilityInfo, Pressable, ScrollView, Text, View } from 'react-native'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { PodTimelineView } from './PodMessageViews'
@@ -439,3 +439,50 @@ it.each([
     }
   }
 })
+
+it.each([390, 760])(
+  'answers a missing item from Home and refreshes both panes at %i',
+  async (width) => {
+    dimensions.width = width
+    const mock = createMockPodChat({ needs: 'elsewhere', streamDelayMs: 0 })
+    const facade: PodChatFacade = {
+      ...mock,
+      listNeedsYou: async (...args) =>
+        (await mock.listNeedsYou(...args)).filter(
+          (row) => row.itemNumber === 12 || row.itemNumber === 21
+        ),
+      listBots: async () =>
+        (await mock.listBots()).map((b) =>
+          b.id === 'release' ? { ...b, needsYou: b.needsYou - 3 } : b
+        )
+    }
+    let tree!: ReactTestRenderer
+    const button = (id: string) =>
+      tree.root.findAllByType(Pressable).find((n) => n.props.testID === id)
+    const press = async (id: string) =>
+      act(async () => {
+        button(id)!.props.onPress({ nativeEvent: {} })
+      })
+    const labels = () =>
+      tree.root.findAllByType(Text).map((n) => [n.props.children].flat().join(''))
+    try {
+      await act(async () => {
+        tree = create(chatShell(facade, 'release'))
+      })
+      if (width === 760) {
+        expect(labels()).toContain('Needs you 2')
+      }
+      await press('pod-needs-elsewhere')
+      await press('pod-choice-item:demo-item-21:e21-A')
+      expect(button('pod-needs-elsewhere')).toBeUndefined()
+      expect(button('pod-sheet-needs-elsewhere-close')).toBeUndefined()
+      expect(labels()).toContain('タブにない Needs you はすべて回答しました')
+      if (width === 390) {
+        await press('pod-back')
+      }
+      expect(labels()).toContain('Needs you 1')
+    } finally {
+      await act(async () => tree.unmount())
+    }
+  }
+)

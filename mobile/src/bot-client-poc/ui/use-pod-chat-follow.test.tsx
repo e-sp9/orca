@@ -262,3 +262,20 @@ it('clears the touch hold when jumping to the latest row and follows the next ro
   expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: false })
   expect(onJumpVisibility).toHaveBeenLastCalledWith(false)
 })
+
+it.each([500, 1300])(
+  'resumes after folding only when the viewport reaches the end from %i',
+  (y) => {
+    const { follow, at, scrollToEnd } = mountAtEnd()
+    follow.scrollProps.onScrollBeginDrag()
+    at(y, 2000)
+    follow.scrollProps.onScrollEndDrag()
+    follow.scrollProps.onMomentumScrollEnd()
+    vi.advanceTimersByTime(1000)
+    scrollToEnd.mockClear()
+    follow.scrollProps.onContentSizeChange(0, 1700)
+    at(Math.min(y, 1100), 1700)
+    follow.scrollProps.onContentSizeChange(0, 2000)
+    expect(scrollToEnd.mock.calls.length > 0).toBe(y === 1300)
+  }
+)

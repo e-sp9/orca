@@ -29,7 +29,7 @@ import { podAnswerRequest } from '../core/pod-ask-answer'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodConnectionPath, PodHostLink, PodWriteOutcome } from '../core/pod-chat-model'
 
-import { answerPodItemAsk, createPodItemReader, readPodNeedsYouByChat } from './rpc-pod-chat-items'
+import { answerPodItemAsk, createPodItemReader, readPodNeedsYou } from './rpc-pod-chat-items'
 import {
   createRpcPodChatLists,
   rememberPodTranscriptPreview,
@@ -302,8 +302,8 @@ export function createRpcPodChat(deps: {
         })
       )
     },
-    listNeedsYouByChat: (botId, staleDays, signal) =>
-      readPodNeedsYouByChat(client, botId, staleDays, Date.now(), { signal, delaysMs }),
+    listNeedsYou: (botId, staleDays, signal) =>
+      readPodNeedsYou(client, botId, staleDays, Date.now(), { signal, delaysMs }),
     listItemAsks: createPodItemReader(client, delaysMs),
     ...createPodMediaReader(client, delaysMs)
   }

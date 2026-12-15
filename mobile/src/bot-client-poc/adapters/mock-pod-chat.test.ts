@@ -173,3 +173,25 @@ describe('createMockPodChat', () => {
     await expect(pod.readBotAvatar?.('release')).resolves.toBeNull()
   })
 })
+
+it('preserves deleted items and routes a reply to Home', async () => {
+  const pod = createMockPodChat({ needs: 'elsewhere', streamDelayMs: 0 })
+  const count = async () => (await pod.listBots()).find((bot) => bot.id === 'release')?.needsYou
+  const views: PodTranscript[] = []
+  pod.openTranscript(
+    'release:home',
+    (v) => views.push(v),
+    () => {}
+  )
+  expect(await count()).toBe(5)
+  await pod.deleteThread?.('release:hotfix')
+  expect(await count()).toBe(5)
+  const rows = await pod.listNeedsYou('release', null)
+  expect(rows.filter((r) => r.chat.gone).map((r) => r.itemNumber)).toEqual([21, 14])
+  const item = (await pod.listItemAsks('release', null)).find((ask) => ask.itemNumber === 21)!
+  expect(await pod.answer('release:gone-1', item, podTapPick(item, '1'))).toEqual({
+    status: 'accepted'
+  })
+  expect(views.at(-1)?.messages.at(-1)).toMatchObject({ text: expect.stringContaining('#21') })
+  expect(await count()).toBe(4)
+})

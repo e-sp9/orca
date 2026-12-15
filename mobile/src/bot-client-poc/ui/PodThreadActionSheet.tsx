@@ -41,6 +41,7 @@ export function PodThreadActionSheet(props: {
   bot: PodBot
   target: PodThreadActionTarget
   needs: number
+  itemNeeds?: number
   now: number
   /** Whether the host takes a delete now; null where it never does (no delete is offered). */
   deletion: PodThreadDeletion | null
@@ -198,7 +199,8 @@ export function PodThreadActionSheet(props: {
               testID="pod-thread-actions-hide"
               icon={(color) => <HideIcon color={color} size={18} />}
               label={threadsJa.hide}
-              detail="この端末だけで隠します。あとで戻せます"
+              multiline
+              detail={props.needs ? threadsJa.hideNeeds : 'この端末だけで隠します。あとで戻せます'}
               disabled={busy}
               onPress={props.onHide}
             />
@@ -231,7 +233,12 @@ export function PodThreadActionSheet(props: {
           {offersDelete && confirming ? (
             <View style={styles.confirmBox} testID="pod-thread-actions-confirm">
               <Text style={styles.confirmText}>
-                {deletionProblem ?? threadsJa.confirmDelete(props.bot.name, workerNotice)}
+                {deletionProblem ??
+                  threadsJa.confirmDelete(
+                    props.bot.name,
+                    workerNotice,
+                    props.itemNeeds ?? props.needs
+                  )}
               </Text>
               <View style={styles.confirmRow}>
                 <Pressable

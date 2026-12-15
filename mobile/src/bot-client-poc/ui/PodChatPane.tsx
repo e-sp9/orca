@@ -36,7 +36,7 @@ import { usePodChatFollow } from './use-pod-chat-follow'
 import { usePodChatSearch } from './use-pod-chat-search'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
 import { usePodKeyboardHeight } from './use-pod-keyboard'
-import { PodWaitingDock } from './PodWaitingDock'
+import { PodWaitingDock, type PodElsewhereLink } from './PodWaitingDock'
 import { PodOverlayBackground, podPressOrigin, type PodFocusTarget } from './PodOverlay'
 import { podChatPaneStyles } from './pod-chat-pane-styles'
 import { PodWorking, usePodReplyMotion } from './PodWorking'
@@ -54,6 +54,7 @@ export type PodChatPaneProps = {
   sidebar: { open: boolean; onToggle: () => void } | null
   /** What waits on the person outside this chat; the back button carries the count. */
   needsElsewhere: number
+  elsewhere?: PodElsewhereLink
   /** The quick bar's open chats and counts, and what a tap or a long press on a tab does (a long
    *  press opens the chat's tidy-up sheet, the … menu's too). */
   quick: Pick<PodQuickThreadsProps, 'threads' | 'pastCount' | 'counts' | 'onPick' | 'onActions'>
@@ -190,7 +191,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const searchTop = workerTop + workerDock.height
   const chromeBottom = searchTop + (search.open ? SEARCH_BAND : 0)
   const coveredTop = chromeBottom + 8
-  const dockHeight = DOCK_TOP + (waiting.length ? waitingHeight : 0) + composerHeight + dockBottom
+  const elsewhere = keyboardLift > 0 ? undefined : props.elsewhere
+  const showWaiting = waiting.length > 0 || !!elsewhere
+  const dockHeight = DOCK_TOP + (showWaiting ? waitingHeight : 0) + composerHeight + dockBottom
   const available = height - dockBottom - composerHeight - workerTop - DOCK_TOP
   const room = available - workerDock.height - (search.open ? SEARCH_BAND : 0)
   const limit =
@@ -353,8 +356,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
             dockWas.current = layout.height
           }}
         >
-          {waiting.length ? (
+          {showWaiting ? (
             <PodWaitingDock
+              elsewhere={elsewhere}
               messages={waiting}
               maxHeight={limit}
               onHeight={setWaitingHeight}

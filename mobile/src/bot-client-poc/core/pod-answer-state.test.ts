@@ -219,3 +219,20 @@ describe('a card answered here', () => {
     )
   })
 })
+
+it('reconciles uncertain sheet writes only on a fresh read covering the item', () => {
+  const local = podAnswerSettled(
+    podAnswerSubmitting(empty, card, pick),
+    card.id,
+    { status: 'unknown' },
+    4
+  )
+  const read = { startedSeq: 5, messages: [] }
+  expect(podReopenUnlanded(local, { ...read, itemsChatId: 'other' }).answers).toBe(local)
+  expect(podReopenUnlanded(local, { ...read, allItems: true }).answers.get(card.id)?.phase).toBe(
+    'ended-unknown'
+  )
+  expect(podReopenUnlanded(local, { ...read, messages: [card], allItems: true }).reopened).toEqual([
+    card.id
+  ])
+})

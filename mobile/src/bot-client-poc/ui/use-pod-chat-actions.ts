@@ -2,32 +2,16 @@
 // its way, kept apart: see core/pod-outbox), sending, and answering a card (core/pod-answer-state).
 // State lives in refs updated synchronously, so an answer that comes back late always applies to the
 // latest draft and answers, never to a copy from the render that started the send.
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore
-} from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type {
   PodPickedImages,
   PodPickerState,
   PodPromptMessage,
-  PodPromptPick,
   PodWriteOutcome
 } from '../core/pod-chat-model'
-import {
-  nextPodSequence,
-  podAnswerBlocked,
-  podAnswerSettled,
-  podAnswerSubmitting,
-  podReopenUnlanded,
-  type PodHostCardRead,
-  type PodLocalAnswers
-} from '../core/pod-answer-state'
+import type { PodHostCardRead } from '../core/pod-answer-state'
+import { usePodCardAnswers } from './use-pod-card-answers'
 import {
   POD_IMAGE_MAX_COUNT,
   PodImageCountError,
@@ -48,7 +32,6 @@ import {
   type PodDraft
 } from '../core/pod-outbox'
 
-const EMPTY_ANSWERS: PodLocalAnswers = new Map()
 let pickerScope: string | null = null
 const pickerListeners = new Set<() => void>()
 
@@ -78,7 +61,7 @@ export function usePodChatActions(args: {
   transcriptRead: PodHostCardRead | null
   itemsRead: PodHostCardRead | null
 }) {
-  const { facade, chatId, scope, showToast, transcriptRead, itemsRead } = args
+  const { facade, chatId, scope, showToast } = args
   const [outbox] = useState(createPodOutbox)
   const { read, update, subscribe } = useMemo(() => outbox(scope), [outbox, scope])
   const draftText = useMemo(
@@ -87,28 +70,10 @@ export function usePodChatActions(args: {
   )
   const images = useSyncExternalStore(subscribe, () => read().draft.images)
   const pending = useSyncExternalStore(subscribe, () => read().outbox)
-  const answersRef = useRef(new Map<string, PodLocalAnswers>())
-  const active = useRef<typeof args | null>(null)
+  const { answers, answer } = usePodCardAnswers(args)
   const pickingScope = useSyncExternalStore(subscribePicker, readPickerScope, readPickerScope)
   const picker: PodPickerState =
     pickingScope === null ? 'idle' : pickingScope === scope ? 'attaching' : 'other-chat'
-  const [, repaint] = useState(0)
-  const answers = answersRef.current.get(scope) ?? EMPTY_ANSWERS
-
-  useLayoutEffect(() => {
-    active.current = args
-    return () => {
-      active.current = null
-    }
-  }, [args])
-
-  const setLocalAnswers = useCallback((target: string, next: PodLocalAnswers) => {
-    if (next !== answersRef.current.get(target)) {
-      answersRef.current.set(target, next)
-      repaint((count) => count + 1)
-    }
-  }, [])
-
   const canCompose = chatId !== null
   const editDraft = (edit: (draft: PodDraft) => PodDraft) => {
     if (canCompose) {
@@ -189,47 +154,6 @@ export function usePodChatActions(args: {
       update(outcome.status === 'unknown' ? podComposeUnknown : podComposeSent)
     }
   }
-
-  const answer = async (prompt: PodPromptMessage, pick: PodPromptPick) => {
-    const local = answersRef.current.get(scope) ?? EMPTY_ANSWERS
-    if (!chatId || podAnswerBlocked(local, prompt.id)) {
-      return
-    }
-    setLocalAnswers(scope, podAnswerSubmitting(local, prompt, pick))
-    let outcome: PodWriteOutcome
-    try {
-      outcome = await facade.answer(chatId, prompt, pick)
-    } catch {
-      outcome = { status: 'unknown' }
-    }
-    const latest = answersRef.current.get(scope) ?? EMPTY_ANSWERS
-    setLocalAnswers(scope, podAnswerSettled(latest, prompt.id, outcome, nextPodSequence()))
-    const current = active.current
-    if (current?.scope !== scope || current.facade !== facade) {
-      return
-    }
-    if (outcome.status === 'rejected') {
-      return
-    }
-    current.onAnswered(prompt, outcome.status === 'unknown')
-  }
-
-  useEffect(() => {
-    const local = answersRef.current.get(scope)
-    if (!local) {
-      return
-    }
-    let current = local
-    for (const read of [transcriptRead, itemsRead]) {
-      if (read) {
-        const checked = podReopenUnlanded(current, read)
-        current = checked.answers
-      }
-    }
-    if (current !== local) {
-      setLocalAnswers(scope, current)
-    }
-  }, [scope, transcriptRead, itemsRead, answers, setLocalAnswers])
 
   const attach = async () => {
     if (!canCompose || pickerScope !== null) {

@@ -45,6 +45,7 @@ export function PodChatRoute() {
   const params = useLocalSearchParams<{
     demo?: string
     conn?: string
+    needs?: string
     usage?: string
     alerts?: string
   }>()
@@ -60,13 +61,20 @@ export function PodChatRoute() {
     <PodAlertRoute
       conn={params.conn}
       demo={mode === 'demo'}
+      needs={params.needs}
       usage={params.usage}
       alerts={params.alerts === '1'}
     />
   )
 }
 
-function PodAlertRoute(params: { conn?: string; demo: boolean; usage?: string; alerts: boolean }) {
+function PodAlertRoute(params: {
+  conn?: string
+  demo: boolean
+  needs?: string
+  usage?: string
+  alerts: boolean
+}) {
   const [target, setTarget] = useState<PodAlertTarget | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   useFocusEffect(
@@ -86,9 +94,10 @@ function PodAlertRoute(params: { conn?: string; demo: boolean; usage?: string; a
   const usage = demo ? podDemoUsageScenario(params.usage) : null
   return (
     <PodChatScreen
-      key={JSON.stringify([demo, usage])}
+      key={JSON.stringify([demo, usage, params.needs])}
       conn={params.conn}
       demo={demo}
+      needs={params.needs === 'elsewhere' ? 'elsewhere' : undefined}
       usage={usage}
       selected={selected}
       target={target}
@@ -101,6 +110,7 @@ function PodAlertRoute(params: { conn?: string; demo: boolean; usage?: string; a
 function PodChatScreen({
   conn,
   demo,
+  needs,
   usage,
   selected,
   target,
@@ -113,6 +123,7 @@ function PodChatScreen({
   onHandled: () => void
   demoAlerts: boolean
   demo: boolean
+  needs?: 'elsewhere'
   usage: ReturnType<typeof podDemoUsageScenario> | null
 }) {
   const router = useRouter()
@@ -149,8 +160,8 @@ function PodChatScreen({
     ? 'available'
     : podThreadDeletion(verifiedCapabilities, podHostState(state))
   const mock = useMemo(
-    () => (demo ? createMockPodChat({ conn, demoAlerts, usage: usage ?? undefined }) : null),
-    [demo, usage, demoAlerts, conn]
+    () => (demo ? createMockPodChat({ conn, demoAlerts, needs, usage: usage ?? undefined }) : null),
+    [demo, usage, demoAlerts, conn, needs]
   )
   const id = host?.id
   const name = host?.personalName ?? host?.name
