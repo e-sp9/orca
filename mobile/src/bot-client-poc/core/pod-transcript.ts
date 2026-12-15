@@ -21,6 +21,7 @@ import type {
   PodAskOption,
   PodMessage,
   PodPromptState,
+  PodTextMessage,
   PodTranscript
 } from './pod-chat-model'
 
@@ -175,6 +176,87 @@ function approvalMessage(
   }
 }
 
+// Batches replace journal items, including equal-revision corrections. Reuse only the same object.
+const byItem = new WeakMap<AgentJournalRenderItem, PodMessage[]>()
+const settled = new WeakMap<PodTextMessage, PodTextMessage | null>()
+const streaming = new WeakMap<PodTextMessage, PodTextMessage | null>()
+
+function itemRows(item: AgentJournalRenderItem): PodMessage[] {
+  const cached = byItem.get(item)
+  if (cached) {
+    return cached
+  }
+  const rows: PodMessage[] = []
+  const body = item.body
+  switch (body.kind) {
+    case 'message': {
+      const generated = body.blocks.some(isGeneratedImageOperation)
+      if (body.role !== 'user' && body.role !== 'assistant' && !generated) {
+        break
+      }
+      const role = body.role === 'user' ? 'user' : 'assistant'
+      const shown = role === 'user' ? podPersonBlocks(body) : body.blocks
+      shown.forEach((block, blockIndex) => {
+        if (block === null) {
+          return
+        }
+        if (block.type === 'text' && role === body.role && !isGeneratedImageOperation(block)) {
+          const drawn = textAndVisuals(item, role, blockIndex, block.text)
+          rows.push(...drawn)
+        } else if (block.type === 'image-ref') {
+          const media = podMediaTarget(block.path || block.url || '')
+          if (media?.kind === 'html') {
+            rows.push({
+              kind: 'visual',
+              id: `${item.itemId}:${blockIndex}`,
+              at: item.observedAt,
+              file: media.label,
+              title: block.alt ?? null,
+              source: { kind: 'file', path: media.path }
+            })
+            return
+          }
+          rows.push({
+            kind: 'image',
+            id: `${item.itemId}:${blockIndex}`,
+            role,
+            ...podImageSource(block.path, block.url),
+            at: item.observedAt
+          })
+        }
+      })
+      break
+    }
+    case 'question':
+      rows.push(askMessage(item, body))
+      break
+    case 'approval':
+      rows.push(approvalMessage(item, body))
+      break
+    default:
+      break
+  }
+  byItem.set(item, rows)
+  return rows
+}
+
+function botReply(row: PodTextMessage, writing: boolean): PodTextMessage | null {
+  const cache = writing ? streaming : settled
+  const cached = cache.get(row)
+  if (cached !== undefined) {
+    return cached
+  }
+  const words = podBotWords(row.text, writing)
+  const message =
+    words === null
+      ? null
+      : words === row.text && !writing
+        ? row
+        : { ...row, text: words, streaming: writing }
+  cache.set(row, message)
+  return message
+}
+
 export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRenderItem>): {
   messages: PodMessage[]
   replying: boolean
@@ -195,80 +277,29 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
     if (item.agentId !== undefined) {
       continue
     }
-    const body = item.body
-    switch (body.kind) {
-      case 'message': {
-        const generated = body.blocks.some(isGeneratedImageOperation)
-        if (body.role !== 'user' && body.role !== 'assistant' && !generated) {
-          break
+    if (item.body.kind === 'message' && item.body.role === 'user') {
+      legacyWriting = -1
+    }
+    for (const row of itemRows(item)) {
+      if (runningTurn && row.kind === 'text' && row.role === 'assistant') {
+        const scope = item.turnScope
+        if (scope?.kind === 'turn' && scope.turnItemId === runningTurn.itemId) {
+          writing = rows.length
+        } else if ((!scope || scope.kind === 'unknown') && item.sequence >= runningTurn.sequence) {
+          legacyWriting = rows.length
         }
-        const role = body.role === 'user' ? 'user' : 'assistant'
-        if (role === 'user') {
-          legacyWriting = -1
-        }
-        const shown = role === 'user' ? podPersonBlocks(body) : body.blocks
-        shown.forEach((block, blockIndex) => {
-          if (block === null) {
-            return
-          }
-          if (block.type === 'text' && role === body.role && !isGeneratedImageOperation(block)) {
-            const drawn = textAndVisuals(item, role, blockIndex, block.text)
-            if (runningTurn && role === 'assistant' && drawn[0]?.kind === 'text') {
-              const scope = item.turnScope
-              const legacy = !scope || scope.kind === 'unknown'
-              if (scope?.kind === 'turn' && scope.turnItemId === runningTurn.itemId) {
-                writing = rows.length
-              } else if (legacy && item.sequence >= runningTurn.sequence) {
-                legacyWriting = rows.length
-              }
-            }
-            rows.push(...drawn)
-          } else if (block.type === 'image-ref') {
-            const media = podMediaTarget(block.path || block.url || '')
-            if (media?.kind === 'html') {
-              rows.push({
-                kind: 'visual',
-                id: `${item.itemId}:${blockIndex}`,
-                at: item.observedAt,
-                file: media.label,
-                title: block.alt ?? null,
-                source: { kind: 'file', path: media.path }
-              })
-              return
-            }
-            rows.push({
-              kind: 'image',
-              id: `${item.itemId}:${blockIndex}`,
-              role,
-              ...podImageSource(block.path, block.url),
-              at: item.observedAt
-            })
-          }
-        })
-        break
       }
-      case 'question':
-        rows.push(askMessage(item, body))
-        break
-      case 'approval':
-        rows.push(approvalMessage(item, body))
-        break
-      default:
-        break
+      rows.push(row)
     }
   }
-  const messages = rows.flatMap((row, index): PodMessage[] => {
-    if (row.kind !== 'text' || row.role !== 'assistant') {
-      return [row]
+  const active = writing === -1 ? legacyWriting : writing
+  const messages: PodMessage[] = []
+  rows.forEach((row, index) => {
+    const visible =
+      row.kind === 'text' && row.role === 'assistant' ? botReply(row, index === active) : row
+    if (visible) {
+      messages.push(visible)
     }
-    const streaming = index === (writing === -1 ? legacyWriting : writing)
-    const words = podBotWords(row.text, streaming)
-    if (words === null) {
-      return []
-    }
-    return [
-      words === row.text && row.streaming === streaming ? row : { ...row, text: words, streaming }
-    ]
   })
   return { messages, replying: runningTurn !== null }
 }

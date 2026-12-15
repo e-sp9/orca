@@ -440,3 +440,29 @@ it('decodes legacy history and favors current attachment-only answers over the l
     [{ text: '添付: answer.png', markdown: false }]
   ])
 })
+
+it('reuses unchanged history but rechecks the streaming tail and same-revision replacements', () => {
+  const initial = run(
+    snapshot([
+      item('photo', 1, {
+        kind: 'message',
+        role: 'user',
+        blocks: [{ type: 'image-ref', path: '/demo/photo.png' }]
+      }),
+      item('t1', 2, turn('running')),
+      item('reply', 3, say('assistant', 'first'))
+    ])
+  )
+  const before = podTranscriptView(initial)
+  expect(before.messages[1]).toMatchObject({ text: 'first', streaming: true })
+  const done = reducePodTranscript(initial, batch([item('t1', 2, turn('completed'), 2)]))
+  const after = podTranscriptView(done)
+  expect(after.messages[0]).toBe(before.messages[0])
+  expect(after.messages[1]).toMatchObject({ text: 'first', streaming: false })
+  const edited = reducePodTranscript(done, batch([item('reply', 3, say('assistant', 'corrected'))]))
+  expect(podTranscriptView(edited).messages[1]).toMatchObject({
+    text: 'corrected',
+    streaming: false
+  })
+  expect(podTranscriptView(initial).messages[1]).toMatchObject({ text: 'first', streaming: true })
+})

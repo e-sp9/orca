@@ -163,3 +163,11 @@ describe('moving between hits', () => {
     expect(podSearchCount(-1, 0)).toBe('0 / 0')
   })
 })
+
+it('refreshes the search terms when a streaming update replaces a row with the same id', () => {
+  const draft = text('same', 'assistant', '**古い**見出し')
+  const revised = text('same', 'assistant', '新しい見出し')
+  expect(podChatSearchHits([draft], '古い見出し')).toEqual(['same'])
+  expect(podChatSearchHits([revised], '古い')).toEqual([])
+  expect(podChatSearchHits([revised], '新しい')).toEqual(['same'])
+})

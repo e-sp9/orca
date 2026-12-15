@@ -155,3 +155,28 @@ export function podComposeEdit(
 ): PodCompose {
   return { ...compose, draft: edit(compose.draft) }
 }
+
+/** Drafts survive tab switches. Each subscriber reads just its field from the same outbox. */
+export function createPodOutbox() {
+  const chats = new Map<string, PodCompose>()
+  const listeners = new Set<() => void>()
+  return (scope: string) => {
+    const read = () => chats.get(scope) ?? POD_EMPTY_COMPOSE
+    return {
+      read,
+      update(change: (current: PodCompose) => PodCompose) {
+        const before = read()
+        const after = change(before)
+        if (after !== before) {
+          chats.set(scope, after)
+          listeners.forEach((listener) => listener())
+        }
+        return after
+      },
+      subscribe(listener: () => void) {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      }
+    }
+  }
+}

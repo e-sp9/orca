@@ -16,13 +16,18 @@ export function usePodChatSearch(
   jumpTo: (id: string | null) => void
 ) {
   const [open, setOpen] = useState(false)
-  const [query, setQuery] = useState('')
+  const [search, setSearch] = useState<{
+    query: string
+    messages: readonly PodMessage[]
+    hits: string[]
+  } | null>(null)
+  const query = search?.query ?? ''
   // The hit the reader is on, kept while it still matches; a new query starts at the newest hit.
   const [wanted, setWanted] = useState<string | null>(null)
   const [jumps, setJumps] = useState(0)
   const hits = useMemo(
-    () => (open ? podChatSearchHits(messages, query) : []),
-    [open, messages, query]
+    () => (search?.messages === messages ? search.hits : podChatSearchHits(messages, query)),
+    [search, messages, query]
   )
   const index = podSearchIndex(hits, wanted)
   const currentId = index >= 0 ? (hits[index] ?? null) : null
@@ -37,9 +42,9 @@ export function usePodChatSearch(
 
   const change = useCallback(
     (next: string) => {
-      setQuery(next)
       // Pinned at once, so rows arriving while the search is open never move the reader.
       const hits = podChatSearchHits(messages, next)
+      setSearch({ query: next, messages, hits })
       setWanted(hits[hits.length - 1] ?? null)
     },
     [messages]
@@ -57,7 +62,7 @@ export function usePodChatSearch(
   )
   const close = useCallback(() => {
     setOpen(false)
-    setQuery('')
+    setSearch(null)
     setWanted(null)
   }, [])
 

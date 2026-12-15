@@ -5,7 +5,14 @@
 // cover the chat. A message that failed while a newer one was being written waits above the pill,
 // to send again, put back or drop.
 import type { GestureResponderEvent, TextInputInstance } from 'react-native'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps
+} from 'react'
 import {
   Image,
   Platform,
@@ -54,6 +61,19 @@ export function podAskPlaceholder(name: string): string {
   const letters = [...name]
   const short = letters.length > 16 ? `${letters.slice(0, 15).join('')}…` : name
   return `${short}に聞く`
+}
+
+export type PodDraftText = {
+  current: () => string
+  subscribe: (listener: () => void) => () => void
+}
+
+export function ChatComposer({
+  draftText,
+  ...props
+}: Omit<ComponentProps<typeof PodComposer>, 'draftText'> & { draftText: PodDraftText }) {
+  const text = useSyncExternalStore(draftText.subscribe, draftText.current, draftText.current)
+  return <PodComposer {...props} draftText={text} />
 }
 
 export function PodComposer(props: {

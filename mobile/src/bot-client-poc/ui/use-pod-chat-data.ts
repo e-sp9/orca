@@ -77,16 +77,31 @@ export function usePodTranscript(
       chatId,
       (transcript, snapshot) => {
         if (target.request === mine) {
-          setState((previous) => ({
-            target,
-            transcript,
-            read: snapshot
-              ? { startedSeq, messages: transcript.messages }
-              : previous?.target === target
-                ? previous.read
-                : null,
-            error: null
-          }))
+          setState((previous) => {
+            const prior = previous?.target === target ? previous : null
+            const last = prior?.transcript
+            if (
+              !snapshot &&
+              prior &&
+              !prior.error &&
+              last &&
+              last.fence === transcript.fence &&
+              last.ended === transcript.ended &&
+              last.replying === transcript.replying &&
+              last.messages.length === transcript.messages.length &&
+              last.messages.every((message, index) => message === transcript.messages[index])
+            ) {
+              return previous
+            }
+            return {
+              target,
+              transcript,
+              read: snapshot
+                ? { startedSeq, messages: transcript.messages }
+                : (prior?.read ?? null),
+              error: null
+            }
+          })
         }
       },
       (error) => {

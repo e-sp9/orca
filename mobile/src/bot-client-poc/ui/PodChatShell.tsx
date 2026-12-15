@@ -130,7 +130,7 @@ export function PodChatShell(
       setSheet({ kind: 'attach' })
     },
     onAnswered: (prompt, unknown) => {
-      reloadBots()
+      botList.reloadLive(selectedBotId)
       reloadThreads()
       reads.reloadItems()
       reads.reloadNeedsByChat()
@@ -160,7 +160,7 @@ export function PodChatShell(
 
   // Counts, previews and items follow what the open chat shows.
   usePodConversationReload(reads.transcript, scope, () => {
-    reloadBots()
+    botList.reloadLive(selectedBotId)
     reloadThreads()
     reads.reloadItems()
   })

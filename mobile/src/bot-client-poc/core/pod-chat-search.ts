@@ -45,6 +45,8 @@ export function podSearchableText(message: PodMessage): string {
   }
 }
 
+const foldedText = new WeakMap<PodMessage, string>()
+
 /** The ids of the rows holding `query`, top to bottom; none for an empty query. */
 export function podChatSearchHits(messages: readonly PodMessage[], query: string): string[] {
   const needle = fold(query).trim()
@@ -53,7 +55,12 @@ export function podChatSearchHits(messages: readonly PodMessage[], query: string
   }
   const hits: string[] = []
   for (const message of messages) {
-    if (fold(podSearchableText(message)).includes(needle)) {
+    let text = foldedText.get(message)
+    if (text === undefined) {
+      text = fold(podSearchableText(message))
+      foldedText.set(message, text)
+    }
+    if (text.includes(needle)) {
       hits.push(message.id)
     }
   }

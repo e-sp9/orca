@@ -20,7 +20,7 @@ export function usePodNeedsYou(options: {
   const { counts, countsReady, reload } = usePodThreadCounts(facade, botId, staleDays)
   useEffect(() => {
     reload()
-  }, [reload, bots])
+  }, [reload, bot])
   useEffect(() => {
     if (!botId || !connected || facade.source === 'mock') {
       return

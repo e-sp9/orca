@@ -3,7 +3,7 @@ import type { GestureResponderEvent } from 'react-native'
 // and your own on the right (close together within a run, apart where the turn passes; a short line
 // as a compact pill), and the cards the bot asks through (A/B/C choices, an approval, an HTML
 // document) right inside the conversation.
-import { useMemo } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { Text, View } from 'react-native'
 import { podIsPillReply, podIsPillText } from '../core/pod-bubble-shape'
 import { podParseMarkdown } from '../core/pod-markdown'
@@ -45,53 +45,98 @@ export function PodTimelineView({
   onRowLayout?: (id: string, top: number, height: number, waiting: boolean) => void
 }) {
   const styles = usePodMessageStyles()
-  const gapStyle: Record<PodTimelineGap, object> = {
-    none: styles.gapNone,
-    group: styles.gapGroup,
-    turn: styles.gapTurn
-  }
-  return (
-    <PodMediaContext.Provider value={handlers}>
-      {entries.map((entry) =>
-        entry.kind === 'time' ? (
-          <Text key={entry.id} style={styles.timeLabel} accessibilityRole="header">
-            {entry.label}
-          </Text>
-        ) : (
-          <View
-            key={entry.message.id}
-            style={gapStyle[entry.gap]}
-            onLayout={
-              onRowLayout
-                ? (event) =>
-                    onRowLayout(
-                      entry.message.id,
-                      event.nativeEvent.layout.y,
-                      event.nativeEvent.layout.height,
-                      podIsWaiting(entry.message)
-                    )
-                : undefined
-            }
-          >
-            {entry.message.id === highlightId ? (
-              <View
-                testID={`pod-search-hit-${entry.message.id}`}
-                pointerEvents="none"
-                style={styles.searchHit}
-              />
-            ) : null}
-            {'itemHeading' in entry.message && entry.message.itemHeading ? (
-              <Text style={styles.itemHeading} accessibilityRole="header">
-                {entry.message.itemHeading}
-              </Text>
-            ) : null}
-            <PodMessageView message={entry.message} handlers={handlers} />
-          </View>
-        )
-      )}
-    </PodMediaContext.Provider>
+  const latest = useRef({ handlers, onRowLayout })
+  useLayoutEffect(() => {
+    latest.current = { handlers, onRowLayout }
+  })
+  // A different loader invalidates host images, while opening media always uses the latest sheet.
+  const { loadImage, answers } = handlers
+  const actions = useMemo<PodMessageHandlers>(
+    () => ({
+      loadImage,
+      onOpenVisual: (...args) => latest.current.handlers.onOpenVisual(...args),
+      onOpenImage: (...args) => latest.current.handlers.onOpenImage(...args),
+      onAnswer: (...args) => latest.current.handlers.onAnswer(...args),
+      onToggleDetail: () => latest.current.handlers.onToggleDetail?.()
+    }),
+    [loadImage]
+  )
+  const prompts = useMemo(() => ({ ...actions, answers }), [actions, answers])
+  const layout = useCallback(
+    (id: string, top: number, height: number, waiting: boolean) =>
+      latest.current.onRowLayout?.(id, top, height, waiting),
+    []
+  )
+  return useMemo(
+    () => (
+      <PodMediaContext.Provider value={actions}>
+        {entries.map((entry) =>
+          entry.kind === 'time' ? (
+            <Text key={entry.id} style={styles.timeLabel} accessibilityRole="header">
+              {entry.label}
+            </Text>
+          ) : (
+            <MessageRow
+              key={entry.message.id}
+              message={entry.message}
+              gap={entry.gap}
+              highlight={entry.message.id === highlightId}
+              handlers={
+                entry.message.kind === 'ask' ||
+                entry.message.kind === 'item-ask' ||
+                entry.message.kind === 'approval'
+                  ? prompts
+                  : actions
+              }
+              onRowLayout={layout}
+            />
+          )
+        )}
+      </PodMediaContext.Provider>
+    ),
+    [actions, entries, highlightId, layout, prompts, styles]
   )
 }
+
+const MessageRow = memo(function MessageRow({
+  message,
+  gap,
+  highlight,
+  handlers,
+  onRowLayout
+}: {
+  message: PodMessage
+  gap: PodTimelineGap
+  highlight: boolean
+  handlers: PodMessageHandlers
+  onRowLayout: (id: string, top: number, height: number, waiting: boolean) => void
+}) {
+  const styles = usePodMessageStyles()
+  const gapStyle =
+    gap === 'none' ? styles.gapNone : gap === 'group' ? styles.gapGroup : styles.gapTurn
+  return (
+    <View
+      style={gapStyle}
+      onLayout={({ nativeEvent: { layout } }) =>
+        onRowLayout(message.id, layout.y, layout.height, podIsWaiting(message))
+      }
+    >
+      {highlight ? (
+        <View
+          testID={`pod-search-hit-${message.id}`}
+          pointerEvents="none"
+          style={styles.searchHit}
+        />
+      ) : null}
+      {'itemHeading' in message && message.itemHeading ? (
+        <Text style={styles.itemHeading} accessibilityRole="header">
+          {message.itemHeading}
+        </Text>
+      ) : null}
+      <PodMessageView message={message} handlers={handlers} />
+    </View>
+  )
+})
 
 export function PodMessageView({
   message,

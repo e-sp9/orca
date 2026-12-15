@@ -32,7 +32,7 @@ import { PodQuickThreads, POD_QUICK_HEIGHT, type PodQuickThreadsProps } from './
 import { PodChatMenu } from './PodChatMenu'
 import { POD_CHAT_SEARCH_ROW, PodChatSearchBar } from './PodChatSearchBar'
 import { PodFade, podFadeStops } from './PodFade'
-import { PodComposer, type PodFailedSend } from './PodComposer'
+import { ChatComposer, type PodDraftText, type PodFailedSend } from './PodComposer'
 import { PodTimelineView, type PodMessageHandlers } from './PodMessageViews'
 import { POD_LIST_PANE_WIDTH, PodThemeContext, podChatTheme, usePodTheme } from './pod-theme'
 import { usePodChatFollow } from './use-pod-chat-follow'
@@ -72,7 +72,7 @@ export type PodChatPaneProps = {
   onCloseMenu: () => void
   creatingThread: boolean
   onSearchOpen: (open: boolean) => void
-  draftText: string
+  draftText: PodDraftText
   draftImages: readonly PodImageDraft[]
   sending: boolean
   canCompose: boolean
@@ -383,7 +383,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           ) : null}
           {workerDock.shown ? <PodWorkerBar dock={workerDock} now={props.now} /> : null}
           <View onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}>
-            <PodComposer
+            <ChatComposer
               botName={props.bot.name}
               draftText={props.draftText}
               draftImages={props.draftImages}

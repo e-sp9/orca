@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PodImageDraft } from './pod-chat-model'
 import {
   POD_EMPTY_COMPOSE,
+  createPodOutbox,
   podComposeDiscard,
   podComposeEdit,
   podComposeFailed,
@@ -169,4 +170,17 @@ it('keeps the two drafts when combining would exceed the count or byte budget', 
     expect(podComposeSend(failed, 'draft')?.payload.images).toEqual(images)
     expect(podComposeSend(typed('too many', [...images, ...images]), 'draft')).toBeNull()
   }
+})
+
+it('keeps edits and a late send failure in the original chat after a switch', () => {
+  const chat = createPodOutbox()
+  const original = chat('a')
+  original.update(() => sendFrom(typed('first')).compose)
+  original.update((current) => podComposeEdit(current, (draft) => ({ ...draft, text: 'later' })))
+  const other = chat('b')
+  other.update(() => typed('other thread'))
+  original.update((current) => podComposeFailed(current, 'offline'))
+  expect(chat('a').read().outbox?.payload.text).toBe('first')
+  expect(chat('a').update(podComposeRestore).draft.text).toBe('first\nlater')
+  expect(other.read().draft.text).toBe('other thread')
 })

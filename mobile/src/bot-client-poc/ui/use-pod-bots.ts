@@ -28,7 +28,7 @@ export type PodBotsRead = {
   error: PodReadFailure | null
   /** Reads again quietly after an answer or a conversation update. */
   reload: () => void
-  reloadLive: (selectedBotId: string | null, canRead: () => boolean) => void
+  reloadLive: (selectedBotId: string | null, canRead?: () => boolean) => void
   readThreads: PodChatFacade['listThreads']
   threadsByBot: ReadonlyMap<string, PodTreeRead>
   /** Reads just these bots' chats again (what a host notice named): their counts, replies and
@@ -194,7 +194,7 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
   )
   const reload = useCallback(() => readBots('quiet'), [readBots])
   const reloadLive = useCallback(
-    (selectedBotId: string | null, canRead: () => boolean) =>
+    (selectedBotId: string | null, canRead?: () => boolean) =>
       readBots('quiet', selectedBotId ?? undefined, canRead),
     [readBots]
   )
