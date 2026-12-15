@@ -2,7 +2,7 @@
 // 再試行 where there are no bots to show (never beside "no bots"), or a slim row above a list it
 // couldn't refresh. Monochrome like the rest of the list; each 再試行 is a full 44pt target.
 import { connectionJa } from '../locales/pod-connection-ja'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { PodHostLink } from '../core/pod-chat-model'
 import { type GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { PodReadFailure } from '../core/pod-read-recovery'
@@ -10,12 +10,23 @@ import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
 
 type Props = { failure: PodReadFailure; onRetry: () => void }
 
+function PendingConnection({ children }: { children: ReactNode }) {
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(true), 1500)
+    return () => clearTimeout(timer)
+  }, [])
+  return visible ? children : null
+}
+
 export function PodConnectionNotice({
+  compact,
   host,
   failed,
   onRetry,
   onOpenHost
 }: {
+  compact?: boolean
   host: PodHostLink
   failed: boolean
   onRetry: () => void
@@ -23,35 +34,81 @@ export function PodConnectionNotice({
 }) {
   const auth = host.connectionDetail === 'auth-failed'
   const unavailable = host.state === 'disconnected' || failed
+  const labels = compact ? connectionJa.compact : connectionJa
   const title = auth
-    ? connectionJa.authFailed
+    ? labels.authFailed
     : unavailable
-      ? connectionJa.unavailable
+      ? labels.unavailable
       : host.connectionDetail === 'reconnecting'
-        ? connectionJa.reconnecting
-        : connectionJa.connecting
+        ? labels.reconnecting
+        : labels.connecting
   const reason = auth ? connectionJa.checkPairing : unavailable ? connectionJa.checkNetwork : null
-  return (
+  const notice = (
     <PodBotsFailure
+      compact={compact}
       title={title}
       failure={{ reason, detail: null }}
       onRetry={onRetry}
       onOpenHost={onOpenHost}
     />
   )
+  return host.state === 'connecting' && !host.connectionDetail && !failed ? (
+    <PendingConnection>{notice}</PendingConnection>
+  ) : (
+    notice
+  )
 }
 
 export function PodBotsFailure({
+  compact,
   failure,
   onRetry,
   title,
   onOpenHost
 }: Props & {
+  compact?: boolean
   title?: string
   onOpenHost?: (event: GestureResponderEvent) => void
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
+  const actions = (
+    <>
+      <Pressable
+        testID="pod-bots-retry"
+        accessibilityRole="button"
+        accessibilityLabel={onOpenHost ? connectionJa.retryConnection : connectionJa.retryList}
+        onPress={onRetry}
+        style={({ pressed }) => [
+          compact ? styles.compactAction : styles.retry,
+          pressed && styles.pressed
+        ]}
+      >
+        <Text style={compact ? styles.staleRetryText : styles.retryText}>{connectionJa.retry}</Text>
+      </Pressable>
+      {onOpenHost ? (
+        <Pressable
+          testID="pod-bots-settings"
+          accessibilityRole="button"
+          onPress={onOpenHost}
+          style={({ pressed }) => [
+            compact ? styles.compactAction : styles.staleRetry,
+            pressed && styles.pressed
+          ]}
+        >
+          <Text style={styles.staleRetryText}>{connectionJa.settings}</Text>
+        </Pressable>
+      ) : null}
+    </>
+  )
+  if (compact) {
+    return (
+      <View testID="pod-connection-bar" style={styles.bar}>
+        <Text style={styles.staleText}>{title}</Text>
+        {actions}
+      </View>
+    )
+  }
   return (
     <View testID="pod-bots-failure" style={styles.failure}>
       <Text style={styles.failureTitle}>{title ?? connectionJa.listFailed}</Text>
@@ -61,26 +118,7 @@ export function PodBotsFailure({
           {failure.detail}
         </Text>
       ) : null}
-      <View style={styles.actions}>
-        <Pressable
-          testID="pod-bots-retry"
-          accessibilityRole="button"
-          accessibilityLabel={onOpenHost ? connectionJa.retryConnection : connectionJa.retryList}
-          onPress={onRetry}
-          style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
-        >
-          <Text style={styles.retryText}>{connectionJa.retry}</Text>
-        </Pressable>
-        {onOpenHost ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={onOpenHost}
-            style={({ pressed }) => [styles.staleRetry, pressed && styles.pressed]}
-          >
-            <Text style={styles.staleRetryText}>{connectionJa.settings}</Text>
-          </Pressable>
-        ) : null}
-      </View>
+      <View style={styles.actions}>{actions}</View>
     </View>
   )
 }
@@ -140,6 +178,20 @@ function createStyles(theme: PodTheme) {
     },
     retryText: { fontSize: 14, fontWeight: '600', color: theme.pillButtonText },
     pressed: { opacity: 0.72 },
+    bar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginHorizontal: 12,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderColor: theme.border
+    },
+    compactAction: {
+      minHeight: POD_TOUCH,
+      minWidth: POD_TOUCH,
+      paddingHorizontal: 6,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
     staleRow: {
       flexDirection: 'row',
       alignItems: 'center',

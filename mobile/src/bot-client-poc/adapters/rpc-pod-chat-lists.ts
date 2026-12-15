@@ -1,4 +1,4 @@
-import { podReadOptions } from './pod-read-options'
+import { podRead } from './pod-read-options'
 // The bot list and a bot's chats over the official read operations. A read a connection switch
 // interrupts goes again (as the official quick commands and capability probes do); writes never
 // come here. A list that still fails rejects with a PodReadError worded for the list's failure card.
@@ -243,7 +243,8 @@ export function createRpcPodChatLists(
     }
     const answer = readHostMethodReply(
       await retryRead(
-        () => botChatTreeRead.request(client, { botId }, podReadOptions(signal)),
+        () =>
+          podRead(client, signal, (options) => botChatTreeRead.request(client, { botId }, options)),
         signal
       ),
       botChatTreeRead.interpret
@@ -261,7 +262,7 @@ export function createRpcPodChatLists(
     options?: PodBotListReadOptions
   ): Promise<PodBot[]> => {
     const reply = await retryRead(
-      () => botsListRead.request(client, undefined, podReadOptions(signal)),
+      () => podRead(client, signal, (options) => botsListRead.request(client, undefined, options)),
       signal
     ).catch((error: unknown) => {
       throw listFailure(error)
@@ -313,7 +314,8 @@ export function createRpcPodChatLists(
   ): Promise<string | null | undefined> => {
     const answer = readHostMethodReply(
       await retryRead(
-        () => botAvatarRead.request(client, { botId }, podReadOptions(signal)),
+        () =>
+          podRead(client, signal, (options) => botAvatarRead.request(client, { botId }, options)),
         signal
       ),
       botAvatarRead.interpret

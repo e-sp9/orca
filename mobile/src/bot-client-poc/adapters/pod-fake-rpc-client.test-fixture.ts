@@ -1,6 +1,7 @@
 // A fake RpcClient for adapter tests: canned replies by method (a reply that throws rejects the
 // request), a record of every call, the subscribe listeners so a test can push stream frames, and
 // the connection epoch a switch moves.
+import { withTimeoutResult } from '../../../../src/shared/concurrency/promise-timeout-fallback'
 import { folderIdOfSelector } from '../../../../src/shared/workspace/identity/workspace-scope'
 import type { RpcClientConnectionState } from '../../transport/rpc/rpc-client-connection-state'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -41,6 +42,13 @@ export function fakeRpcClient(
         }
       }
       const reply = replies[method]
+      if (connection && reply && options?.timeoutMs) {
+        const response = await withTimeoutResult(Promise.resolve(reply(params)), options.timeoutMs)
+        if (!response.ok) {
+          throw new Error('Request timed out')
+        }
+        return { id: String(next), ok: true as const, result: response.value }
+      }
       return reply
         ? { id: String(next), ok: true as const, result: await reply(params) }
         : {
@@ -58,7 +66,8 @@ export function fakeRpcClient(
     getActivePath: () => 'relay' as const,
     getGeneration: () => generation,
     getLastConnectedAt: () => 1,
-    onStateChange: () => () => {}
+    onStateChange: (listener: Parameters<RpcClient['onStateChange']>[0]) =>
+      connection?.addListener(listener) ?? (() => {})
   }
   return {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the adapter uses only these members.

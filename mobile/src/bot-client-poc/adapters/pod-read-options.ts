@@ -1,6 +1,28 @@
-// Allow one 12s relay opening attempt, sharing the rest with the reply.
-export const POD_READ_TIMEOUT_MS = 15_000
+import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
+import { waitForRpcClientReconnected } from '../../transport/rpc/rpc-client-reconnect-wait'
 
-export function podReadOptions(signal?: AbortSignal) {
-  return { signal, timeoutMs: POD_READ_TIMEOUT_MS, budgetSpansConnect: true }
+const CONNECT_TIMEOUT_MS = 15_000
+
+export async function podRead<T>(
+  client: RpcClient,
+  signal: AbortSignal | undefined,
+  request: (options: {
+    signal?: AbortSignal
+    timeoutMs: number
+    failWhenDisconnected: true
+  }) => Promise<T>
+): Promise<T> {
+  if (
+    client.getState() !== 'connected' &&
+    !(await waitForRpcClientReconnected(client, CONNECT_TIMEOUT_MS, signal))
+  ) {
+    if (signal?.aborted) {
+      throw new Error('Read cancelled')
+    }
+    throw new Error(
+      client.getState() === 'auth-failed' ? 'Authentication failed' : 'Timed out while connecting'
+    )
+  }
+  // A disconnect between the wait and frame admission must not start another connect wait.
+  return request({ signal, timeoutMs: 30_000, failWhenDisconnected: true })
 }

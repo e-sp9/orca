@@ -253,12 +253,8 @@ export function PodChatShell(
     />
   )
 
-  const paneInsets = {
-    topInset: props.insets.top,
-    bottomInset: props.insets.bottom,
-    leftInset: wide && showSidebar ? 0 : (props.insets.left ?? 0),
-    rightInset: props.insets.right ?? 0
-  }
+  const { top, bottom, left = 0, right = 0 } = props.insets
+  const paneLeft = wide && showSidebar ? 0 : left
   const chat = (
     <PodChatPane
       key={scope}
@@ -270,6 +266,7 @@ export function PodChatShell(
       connectionNotice={
         host.state !== 'connected' && (!wide || !showSidebar) ? (
           <PodConnectionNotice
+            compact
             host={host}
             failed={!!botList.error}
             onRetry={refresh}
@@ -288,7 +285,7 @@ export function PodChatShell(
         onActions: (picked, origin) => bot && tidy.open(bot.id, picked, origin)
       }}
       now={now}
-      {...paneInsets}
+      insets={{ top, bottom, left: paneLeft, right }}
       menu={menu?.kind === 'chat' ? menu : null}
       onOpenMenu={(origin) => setMenu({ kind: 'chat', origin })}
       onCloseMenu={closeMenu}
@@ -353,7 +350,10 @@ export function PodChatShell(
               mode: props.mode,
               followingSystem: props.followingSystem,
               demo,
-              ...paneInsets,
+              topInset: top,
+              bottomInset: bottom,
+              leftInset: paneLeft,
+              rightInset: right,
               origin: overlays.profileOrigin.current,
               menu: menu?.kind === 'profile' ? menu : null,
               onOpenMenu: (origin) => setMenu({ kind: 'profile', origin }),

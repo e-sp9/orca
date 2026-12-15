@@ -627,3 +627,30 @@ it('releases the shared media read after a timeout so the same version can load 
     vi.useRealTimers()
   }
 })
+
+it('allows a twenty-second reply after ten seconds spent connecting', async () => {
+  vi.useFakeTimers()
+  try {
+    const link = pendingLink()
+    const reply = Promise.withResolvers<void>()
+    const { client } = fakeRpcClient(
+      {
+        'bots.list': async () => {
+          await reply.promise
+          return { bots: [], botsEnabled: true, hideBotCreatedWorkspaces: false, needsYou: {} }
+        }
+      },
+      undefined,
+      link
+    )
+    const facade = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+    const result = facade.listBots()
+    await vi.advanceTimersByTimeAsync(10_000)
+    link.publish('connected')
+    await vi.advanceTimersByTimeAsync(20_000)
+    reply.resolve()
+    await expect(result).resolves.toEqual([])
+  } finally {
+    vi.useRealTimers()
+  }
+})

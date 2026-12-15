@@ -1,4 +1,4 @@
-import { podReadOptions } from './pod-read-options'
+import { podRead } from './pod-read-options'
 import { terminalArtifactPathResolve } from '../../files/preview/mobile-file-preview-operations'
 import { structuredOpenLocation } from '../../session/native-chat/agent-session/mobile-structured-session-open-rpc'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -9,16 +9,17 @@ export type PodMediaContext = {
   chatId?: string
   signal: AbortSignal
 }
-export const mediaOptions = ({ signal }: PodMediaContext) => podReadOptions(signal)
 
 export async function withWorkspace<T extends PodMediaContext>(ctx: T): Promise<T> {
   if (ctx.workspaceId || !ctx.chatId || ctx.signal.aborted) {
     return ctx
   }
-  const reply = await structuredOpenLocation.request(
-    ctx.client,
-    { address: `orca_session_id:${ctx.chatId}` },
-    mediaOptions(ctx)
+  const reply = await podRead(ctx.client, ctx.signal, (options) =>
+    structuredOpenLocation.request(
+      ctx.client,
+      { address: `orca_session_id:${ctx.chatId}` },
+      options
+    )
   )
   const location = reply.ok ? structuredOpenLocation.interpret(reply).location : null
   return location?.kind === 'chat' && location.sessionId === ctx.chatId
@@ -31,14 +32,16 @@ export async function resolveFile(ctx: PodMediaContext, pathText: string) {
     return null
   }
   const reply = terminalArtifactPathResolve.interpret(
-    await terminalArtifactPathResolve.request(
-      ctx.client,
-      {
-        worktree: `id:${ctx.workspaceId}`,
-        pathText,
-        crossWorkspace: true
-      },
-      mediaOptions(ctx)
+    await podRead(ctx.client, ctx.signal, (options) =>
+      terminalArtifactPathResolve.request(
+        ctx.client,
+        {
+          worktree: `id:${ctx.workspaceId}`,
+          pathText,
+          crossWorkspace: true
+        },
+        options
+      )
     )
   )
   if (!reply.accepted || !reply.value.exists || reply.value.isDirectory || ctx.signal.aborted) {

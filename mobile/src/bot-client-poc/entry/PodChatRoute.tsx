@@ -1,3 +1,4 @@
+import { usePodHostFacade } from './use-pod-host-facade'
 import { openPodDirectAlerts } from './pod-direct-alerts'
 // Wires PodChat into the official app: the first paired desktop through the shared host client
 // (Direct / Relay, E2EE, reconnect all upstream's), the official pairing screens, and the official
@@ -154,7 +155,7 @@ function PodChatScreen({
   useLayoutEffect(() => {
     latestHost.current = host
   }, [host])
-  const rpc = useMemo(
+  const live = useMemo(
     () =>
       client && id !== undefined && name !== undefined && endpoint !== undefined
         ? {
@@ -163,9 +164,6 @@ function PodChatScreen({
               host: { id, name, endpoint },
               capabilities: () => capabilities.current
             }),
-            reconnect: () => {
-              void forceReconnect?.(id).catch(() => {})
-            },
             openDirectAlerts: () => {
               const selectedHost = latestHost.current
               return selectedHost?.id === id && selectedHost.publicKeyB64 === publicKeyB64
@@ -174,8 +172,14 @@ function PodChatScreen({
             }
           }
         : null,
-    [client, id, name, endpoint, publicKeyB64, forceReconnect]
+    [client, id, name, endpoint, publicKeyB64]
   )
+  const reconnect = useCallback(() => {
+    if (id !== undefined) {
+      void forceReconnect?.(id).catch(() => {})
+    }
+  }, [forceReconnect, id])
+  const rpc = usePodHostFacade(id, live, reconnect)
 
   // The official picker reads each photo; the official fitter's rules shrink it on this screen's
   // own canvas (the official fitter itself draws on a page's canvas, which a native screen lacks).

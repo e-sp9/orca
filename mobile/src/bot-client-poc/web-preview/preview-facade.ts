@@ -1,6 +1,7 @@
 // The demo host as the web preview asks for it in its query (see main.tsx): refused or unknown
 // sends and answers, a failing bot list, many past chats, a host that is away or has no bots, a
 // slow new chat, and the AI usage it reports (`usage=`).
+import { mockPodAlertHost } from '../adapters/mock-pod-alerts'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { podDemoUsageScenario } from '../adapters/mock-pod-chat-demo-usage'
 import type { PodChatFacade } from '../core/pod-chat-facade'
@@ -9,13 +10,17 @@ import { POD_SWITCH_INTERRUPTED, PodReadError } from '../core/pod-read-recovery'
 /** The demo host as the preview asked for it: away, with no bots, or slow to start a chat. */
 export function previewFacade(params: URLSearchParams): PodChatFacade {
   const facade = demoFacade(params)
-  const offline = params.get('host') === 'offline'
+  const host = params.get('host')
+  const link =
+    host === 'reconnecting' || host === 'offline'
+      ? mockPodAlertHost(Date.now, false, host === 'offline' ? 'disconnected' : host)
+      : null
   const slow = params.has('slowStart')
   const botLimit = params.has('bots') ? Number(params.get('bots')) : Number.NaN
   return {
     ...facade,
-    ...(offline
-      ? { getHost: () => ({ ...facade.getHost(), state: 'disconnected' as const }) }
+    ...(link
+      ? { getHost: link.getHost, subscribeHost: link.subscribeHost, reconnect: link.reconnect }
       : {}),
     ...(Number.isInteger(botLimit) && botLimit >= 0
       ? { listBots: async () => (await facade.listBots()).slice(0, botLimit) }

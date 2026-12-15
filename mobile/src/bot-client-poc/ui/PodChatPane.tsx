@@ -64,10 +64,7 @@ export type PodChatPaneProps = {
    *  press opens the chat's tidy-up sheet, the … menu's too). */
   quick: Pick<PodQuickThreadsProps, 'threads' | 'pastCount' | 'counts' | 'onPick' | 'onActions'>
   now: number
-  topInset: number
-  bottomInset: number
-  leftInset: number
-  rightInset: number
+  insets: { top: number; bottom: number; left: number; right: number }
   menu: { origin: PodFocusTarget } | null
   onOpenMenu: (origin: PodFocusTarget) => void
   onCloseMenu: () => void
@@ -155,7 +152,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const { width, fontScale } = useWindowDimensions()
   const paneWidth = width - (props.sidebar?.open ? POD_LIST_PANE_WIDTH : 0)
   const compact = paneWidth < 365 * Math.max(1, fontScale)
-  const headerTop = props.topInset + 8
+  const headerTop = props.insets.top + 8
   const headerBottom = headerTop + POD_CHAT_HEADER_ROW
 
   // Every row's place in the scroll content: waiting cards are jumped back to, search hits too.
@@ -182,7 +179,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   // Home is never closed or deleted, so the menu offers it only for another chat.
   const organizable = props.thread && !props.thread.home ? props.thread : null
   const quickBottom = headerBottom + (quickShown ? POD_QUICK_HEIGHT : 0)
-  const chromeBottom = quickBottom + (search.open ? SEARCH_BAND : 0)
+  const noticeTop = quickBottom + (search.open ? SEARCH_BAND : 0)
+  const [noticeHeight, setNoticeHeight] = useState(0)
+  const chromeBottom = noticeTop + (props.connectionNotice ? noticeHeight : 0)
   // Content under the header and its fade can't be read: a card counts as seen below this line.
   const coveredTop = chromeBottom + 10
   const { latestReply, replyAbove, above, measureAbove } = usePodWaitingJumps(
@@ -200,9 +199,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   // The search row's keyboard is not the composer's: the dock stays put under it.
   const keyboardLift =
     keyboard > 0 && !searchFocused
-      ? keyboard + (Platform.OS === 'android' ? props.bottomInset : 0)
+      ? keyboard + (Platform.OS === 'android' ? props.insets.bottom : 0)
       : 0
-  const dockBottom = keyboardLift > 0 ? keyboardLift + 8 : props.bottomInset + 10
+  const dockBottom = keyboardLift > 0 ? keyboardLift + 8 : props.insets.bottom + 10
   // React Native Web also blurs inputs on programmatic scrolls during search and draft resizing.
   const keyboardDismissMode = Platform.select<ScrollViewProps['keyboardDismissMode']>({
     ios: 'interactive',
@@ -210,7 +209,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
     default: 'on-drag'
   })
   // The chat's workers: a line over the composer while any is out, opened to a list on a tap.
-  const workerDock = usePodWorkerDock(props.thread, keyboardLift + props.topInset)
+  const workerDock = usePodWorkerDock(props.thread, keyboardLift + props.insets.top)
   const chipRow = chipShown ? POD_WAITING_CHIP_ROW : 0
   const dockHeight = DOCK_TOP + chipRow + workerDock.height + composerHeight + dockBottom
 
@@ -285,7 +284,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={keyboardDismissMode}
         >
-          {props.connectionNotice ?? (notice ? <Text style={styles.notice}>{notice}</Text> : null)}
+          {!props.connectionNotice && notice ? <Text style={styles.notice}>{notice}</Text> : null}
           {props.transcript && messages.length === 0 && !replying ? (
             <View style={styles.hello} testID="pod-chat-empty">
               <PodBotGlyph glyph={props.glyph} size={64} ringColor={theme.bg} />
@@ -318,6 +317,12 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
         </ScrollView>
 
         <PodFade id="pod-fade-chat-top" color={theme.bg} edge="top" stops={topStops} />
+        <View
+          style={{ position: 'absolute', top: noticeTop, left: 0, right: 0 }}
+          onLayout={(event) => setNoticeHeight(event.nativeEvent.layout.height)}
+        >
+          {props.connectionNotice}
+        </View>
         <PodChatHeader
           compact={compact}
           top={headerTop}
@@ -412,12 +417,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
       {props.menu ? (
         <PodChatMenu
           top={headerBottom + 8}
-          insets={{
-            top: props.topInset,
-            left: props.leftInset,
-            right: props.rightInset,
-            bottom: props.bottomInset
-          }}
+          insets={props.insets}
           origin={props.menu.origin}
           onClose={props.onCloseMenu}
           onOpenProfile={() => props.onOpenProfile(props.menu?.origin ?? null)}

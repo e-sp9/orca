@@ -1,7 +1,6 @@
 // PodChat over the official phone transport. Every call goes through an operation or helper the
 // official app already uses (typed RPC operations, the structured-session mutation envelope, the
 // attachment uploader, the visual reader), so Direct / Relay, E2EE and reconnect stay upstream's.
-import { POD_READ_TIMEOUT_MS } from './pod-read-options'
 import { rpcPodAlerts } from './rpc-pod-alerts'
 import { agentSessionAttachmentUploadIdOfPath } from '../../../../src/shared/agent-session/agent-session-attachments'
 import type { AgentSessionSendResult } from '../../../../src/shared/agent-session/agent-session-wire'
@@ -109,7 +108,7 @@ export function createRpcPodChat(deps: {
   capabilities?: () => readonly string[]
   /** The waits before a read interrupted by a connection switch goes again (tests pass zeros). */
   retryDelaysMs?: readonly number[]
-}): PodChatFacade {
+}): Required<Omit<PodChatFacade, 'openDirectAlerts' | 'reconnect'>> {
   const { client, host } = deps
   const capabilities = deps.capabilities ?? (() => [])
   // The latest state of each open chat: writes need its runtime fence.
@@ -164,12 +163,7 @@ export function createRpcPodChat(deps: {
     closeThreadTab: sessions.closeThreadTab,
     openTranscript(chatId, listener, onError) {
       const holderId = structuredAgentSessionHolderId('pod-chat')
-      const held = callAgentSession(
-        client,
-        'agentSession.hold',
-        { sessionId: chatId, holderId },
-        POD_READ_TIMEOUT_MS
-      )
+      const held = callAgentSession(client, 'agentSession.hold', { sessionId: chatId, holderId })
       let ended = false
       let unsubscribe: () => void = () => {}
       let state = emptyPodTranscriptState(chatId)

@@ -19,7 +19,7 @@ import {
 } from '../../../../src/shared/bots/bot-item-schema'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
 import { rpcResultVariant } from '../../transport/rpc/rpc-operation-result-reader'
-import { podReadOptions } from './pod-read-options'
+import { podRead } from './pod-read-options'
 import { commentOnBotItem } from '../../bots/items/bot-item-operations'
 
 import { isLogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
@@ -58,10 +58,8 @@ const itemShow = bindDeferredRpcOperation(
 
 async function readBotItem(client: RpcClient, uid: string, signal?: AbortSignal, before?: string) {
   try {
-    const reply = await itemShow.request(
-      client,
-      { item: uid, newest: true, ...(before ? { before } : {}) },
-      podReadOptions(signal)
+    const reply = await podRead(client, signal, (options) =>
+      itemShow.request(client, { item: uid, newest: true, ...(before ? { before } : {}) }, options)
     )
     if (!reply.ok) {
       return { kind: 'failed' as const, notFound: reply.error.code === 'not_found' }
@@ -80,10 +78,8 @@ async function readPodItems(
 ): Promise<BotItem[]> {
   const listed = await podRetryRead(
     async () => {
-      const reply = await itemsList.request(
-        client,
-        itemsChatId ? { botId, chatId: itemsChatId } : { botId },
-        podReadOptions(repeat.signal)
+      const reply = await podRead(client, repeat.signal, (options) =>
+        itemsList.request(client, itemsChatId ? { botId, chatId: itemsChatId } : { botId }, options)
       )
       return itemsList.interpret(reply)
     },
