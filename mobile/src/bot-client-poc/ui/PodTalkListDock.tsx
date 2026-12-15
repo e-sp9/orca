@@ -130,7 +130,7 @@ function createStyles(theme: PodTheme) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 3,
-      paddingHorizontal: 6,
+      paddingHorizontal: 14,
       paddingTop: 8,
       borderTopWidth: 1,
       borderColor: theme.border,

@@ -79,7 +79,11 @@ export function PodTalkDragOverlay(props: {
       <Animated.View
         style={[
           overlayStyles.float,
-          { width: size.width, height: size.height },
+          {
+            left: POD_DRAG_OVERLAY_INSET,
+            width: Math.max(0, size.width - 2 * POD_DRAG_OVERLAY_INSET),
+            height: size.height
+          },
           { transform: [{ translateY: drag.position.y }] }
         ]}
       >

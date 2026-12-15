@@ -299,11 +299,19 @@ function createStyles(theme: PodTheme) {
     failedBody: { flex: 1, minWidth: 0, paddingVertical: 5 },
     failedTitle: { fontSize: 12, fontWeight: '600', color: theme.accent },
     failedText: { fontSize: 12.5, color: theme.ink2 },
-    failedAction: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 14 },
+    failedAction: {
+      minHeight: POD_MIN_TAP_TARGET,
+      minWidth: POD_MIN_TAP_TARGET,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: 9,
+      paddingVertical: 7,
+      borderRadius: 14
+    },
     failedActionText: { fontSize: 12.5, fontWeight: '600', color: theme.ink },
     failedClose: {
-      width: 28,
-      height: 28,
+      width: POD_MIN_TAP_TARGET,
+      height: POD_MIN_TAP_TARGET,
       borderRadius: 14,
       alignItems: 'center',
       justifyContent: 'center'

@@ -220,7 +220,7 @@ export function PodChatShell(
   const unread = usePodUnread(
     host,
     demo,
-    countedBots,
+    botList,
     (wide || !showMobileList) && shownTranscript ? selectedBotId : null
   )
   const list = (

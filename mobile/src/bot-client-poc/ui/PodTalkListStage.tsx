@@ -121,7 +121,7 @@ export function PodTalkListStage(props: {
 const stageStyles = StyleSheet.create({
   stage: { width: '100%' },
   heading: {
-    height: POD_STAGE_PAD_TOP,
+    minHeight: POD_STAGE_PAD_TOP,
     lineHeight: POD_STAGE_PAD_TOP,
     fontSize: 13,
     fontWeight: '600',

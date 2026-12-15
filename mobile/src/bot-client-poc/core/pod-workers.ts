@@ -201,7 +201,7 @@ function waitingWord(rows: readonly PodThreadWorker[]): string {
 }
 
 export type PodWorkerHeadline = {
-  /** "ワーカー実行中", "ワーカー 2件が実行中", "ワーカー確認待ち". */
+  /** "ワーカー実行中", "ワーカー 2 件実行中", "ワーカー確認待ち". */
   head: string
   /** The lead worker's task; null when no row was read. */
   task: string | null
@@ -216,7 +216,7 @@ export function podWorkerHeadline(workers: PodThreadWorkers): PodWorkerHeadline 
   const task = workers.lead?.title ?? null
   if (workers.active > 0) {
     return {
-      head: workers.active === 1 ? 'ワーカー実行中' : `ワーカー ${workers.active}件が実行中`,
+      head: workers.active === 1 ? 'ワーカー実行中' : chatJa.activeWorkers(workers.active),
       task,
       tone: 'active'
     }
@@ -224,7 +224,7 @@ export function podWorkerHeadline(workers: PodThreadWorkers): PodWorkerHeadline 
   const word = workers.rows.length > 0 ? waitingWord(workers.rows) : '未完了'
   const needs = workers.rows.length > 0 && workers.rows.every((row) => row.state === 'needs-you')
   return {
-    head: workers.unsettled === 1 ? `ワーカー${word}` : `ワーカー ${workers.unsettled}件が${word}`,
+    head: workers.unsettled === 1 ? `ワーカー${word}` : `ワーカー ${workers.unsettled} 件が${word}`,
     task,
     tone: needs ? 'needs' : 'quiet'
   }
@@ -240,7 +240,7 @@ export function podWorkerSpoken(workers: PodThreadWorkers, now: number): string 
   if (line.task) {
     parts.push(line.task)
   }
-  if (workers.active === 1 && workers.lead) {
+  if (workers.unsettled === 1 && workers.lead) {
     const elapsed = podWorkerElapsed(workers.lead.startedAt, now)
     if (elapsed) {
       parts.push(`経過 ${elapsed}`)
@@ -255,11 +255,7 @@ export function podWorkerSpoken(workers: PodThreadWorkers, now: number): string 
 
 /** A chat's worker mark, as a tab and a history row say it; null without workers. */
 export function podThreadWorkerMark(workers: PodThreadWorkers): string | null {
-  if (workers.active > 0) {
-    return workers.active === 1 ? 'ワーカー実行中' : `ワーカー実行中（${workers.active}件）`
-  }
-  const line = podWorkerHeadline(workers)
-  return line ? line.head : null
+  return podWorkerHeadline(workers)?.head ?? null
 }
 
 export function podBotWorkerLine(
@@ -267,11 +263,11 @@ export function podBotWorkerLine(
 ): { status: string; task: string | null } | null {
   const running = bot.runningWorkerCount ?? 0
   if (running > 0) {
-    const status = running === 1 ? 'ワーカー実行中' : `ワーカー ${running}件実行中`
+    const status = running === 1 ? 'ワーカー実行中' : chatJa.activeWorkers(running)
     return { status, task: bot.runningWorkerTitle ?? null }
   }
   const waiting = bot.unsettledWorkerCount ?? 0
-  return waiting > 0 ? { status: `未完了のワーカー ${waiting}件`, task: null } : null
+  return waiting > 0 ? { status: `未完了のワーカー ${waiting} 件`, task: null } : null
 }
 
 /** The bot's workers in words for a screen reader and the sheets: "ワーカー 2 件実行中". */
@@ -280,7 +276,7 @@ export function podBotWorkerSpoken(
 ): string | null {
   const running = bot.runningWorkerCount ?? 0
   if (running > 0) {
-    return `ワーカー ${running} 件実行中`
+    return chatJa.activeWorkers(running)
   }
   const waiting = bot.unsettledWorkerCount ?? 0
   return waiting > 0 ? `未完了のワーカー ${waiting} 件` : null

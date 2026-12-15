@@ -1,5 +1,5 @@
 import { chatJa } from '../locales/pod-chat-ja'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Platform,
   ScrollView,
@@ -127,7 +127,6 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const [awayFromLatest, setAwayFromLatest] = useState(false)
   const menuOpen = props.menu !== null
   const [searchFocused, setSearchFocused] = useState(false)
-  const [webComposerFocused, setWebComposerFocused] = useState(false)
   const [searchOrigin, setSearchOrigin] = useState<PodFocusTarget>(null)
   const messages = useMemo(() => props.transcript?.messages ?? [], [props.transcript])
   const { waiting, entries } = useMemo(
@@ -153,12 +152,10 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const scrollY = useRef(0)
   const pendingSearchJump = useRef<string | null>(null)
   const jumpToRow = useRef<(id: string) => boolean>(() => false)
-  const search = usePodChatSearch(
-    messages,
-    useCallback((id: string | null) => {
-      pendingSearchJump.current = id !== null && !jumpToRow.current(id) ? id : null
-    }, [])
-  )
+  const search = usePodChatSearch(messages, (id) => {
+    const inDock = waiting.some((message) => message.id === id)
+    pendingSearchJump.current = id !== null && !inDock && !jumpToRow.current(id) ? id : null
+  })
   const openSearch = (origin: PodFocusTarget) => {
     setSearchOrigin(() => origin)
     search.openSearch()
@@ -182,10 +179,10 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
       ? keyboard + (Platform.OS === 'android' ? props.bottomInset : 0)
       : 0
   const dockBottom = keyboardLift > 0 ? keyboardLift + 8 : props.bottomInset + 10
-  // React Native Web also blurs inputs on programmatic scrolls during search and draft resizing.
+  // React Native Web also blurs inputs on programmatic scrolls when the dock resizes.
   const keyboardDismissMode = Platform.select<ScrollViewProps['keyboardDismissMode']>({
     ios: 'interactive',
-    web: searchFocused || webComposerFocused ? 'none' : 'on-drag',
+    web: 'none',
     default: 'on-drag'
   })
   const workerDock = usePodWorkerDock(props.thread, keyboardLift + props.topInset)
@@ -194,7 +191,11 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const coveredTop = chromeBottom + 8
   const dockHeight = DOCK_TOP + (waiting.length ? waitingHeight : 0) + composerHeight + dockBottom
   const available = height - dockBottom - composerHeight - quickBottom - DOCK_TOP
-  const limit = Math.max(100, Math.min(height * 0.38, available - (workerDock.shown ? 48 : 0) - 30))
+  const room = available - workerDock.height - (search.open ? SEARCH_BAND : 0)
+  const limit =
+    keyboard > 0
+      ? Math.max(100, Math.min(height * 0.38, room - 30))
+      : Math.max(100, Math.min(height * 0.56, room - 170))
   // Keep the composer in view when its keyboard opens without scrolling away from card inputs.
   useEffect(() => {
     if (keyboard > 0 && composerFocused.current) {
@@ -302,7 +303,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           needsElsewhere={props.needsElsewhere}
           demo={props.demo}
           onHistory={(event) => props.onOpenThreads(podPressOrigin(event))}
-          historyLabel={`チャット履歴（開いているチャット ${props.quick.threads.length} 件、過去の履歴 ${props.quick.pastCount} 件）`}
+          historyLabel={chatJa.historyLabel(props.quick.threads.length, props.quick.pastCount)}
           onSearch={(event) => openSearch(podPressOrigin(event))}
           onBack={props.onBack}
           onOpenProfile={(event) => props.onOpenProfile(podPressOrigin(event))}
@@ -351,7 +352,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
         <View
           style={[styles.dock, { paddingBottom: dockBottom }]}
           onLayout={({ nativeEvent: { layout } }) => {
-            if (layout.height > dockWas.current) {
+            if (layout.height !== dockWas.current) {
               follow.followEnd(true)
             }
             dockWas.current = layout.height
@@ -364,6 +365,8 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               onHeight={setWaitingHeight}
               handlers={props.handlers}
               searchId={search.currentId}
+              searchQuery={search.query}
+              searchStep={search.jumps}
             />
           ) : null}
           <View onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}>
@@ -377,14 +380,12 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               failed={props.failed}
               onFocus={() => {
                 composerFocused.current = true
-                setWebComposerFocused(Platform.OS === 'web')
                 if (keyboard > 0) {
                   scroll.current?.scrollToEnd({ animated: true })
                 }
               }}
               onBlur={() => {
                 composerFocused.current = false
-                setWebComposerFocused(false)
               }}
               onDraftText={props.onDraftText}
               onRemoveImage={props.onRemoveImage}

@@ -158,7 +158,8 @@ export function PodAskCard({
   const { onAnswer } = handlers
   const styles = usePodCardStyles()
   const [showContext, setShowContext] = useState(false)
-  const [pick, setPick] = useState<PodPromptPick>({ optionIds: {} })
+  const draft = handlers.answers?.get(message.id)?.draft
+  const [pick, setPick] = useState<PodPromptPick>(draft ?? { optionIds: {} })
   const { optionIds: picks, freeText = {} } = pick
   const notice = promptNotice(handlers, message.id)
   const oneTap = podAskAnswersOnTap(message)
@@ -199,7 +200,7 @@ export function PodAskCard({
                   accessibilityRole="button"
                   accessibilityState={{ expanded: showContext }}
                   onPress={() => setShowContext((open) => !open)}
-                  style={{ minHeight: 44, justifyContent: 'center' }}
+                  style={styles.actionTarget}
                 >
                   <Text style={styles.contextButton}>
                     {showContext ? chatJa.hideContext : chatJa.showContext}
@@ -218,7 +219,9 @@ export function PodAskCard({
             disabled: notice.locked,
             onPick: (question, optionId) => {
               if (oneTap && !(message.kind === 'item-ask' && (typed || picked))) {
-                onAnswer(message, podTapPick(message, optionId))
+                const answer = podTapPick(message, optionId)
+                setPick(answer)
+                onAnswer(message, answer)
               } else {
                 setPick((draft) => podEditAskDraft(message, draft, question, { optionId }))
               }
@@ -301,8 +304,9 @@ export function PodApprovalCard({
 }: { message: PodApprovalMessage } & PodPromptControls) {
   const styles = usePodCardStyles()
   const theme = usePodTheme()
-  const [declining, setDeclining] = useState(false)
-  const [feedback, setFeedback] = useState('')
+  const draft = controls.answers?.get(message.id)?.draft
+  const [declining, setDeclining] = useState(draft?.feedback !== undefined)
+  const [feedback, setFeedback] = useState(draft?.feedback ?? '')
   const testID = `pod-approval-${message.id}`
   const notice = promptNotice(controls, message.id)
 

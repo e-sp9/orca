@@ -41,6 +41,41 @@ function mountAtEnd() {
   return { follow, at, scrollToEnd }
 }
 
+it.each(['size first', 'scroll first', 'no scroll'])(
+  'follows a short reply after the dock shrinks (%s)',
+  (order) => {
+    const { follow, at, scrollToEnd } = mountAtEnd()
+    follow.followEnd(true)
+    if (order === 'scroll first') {
+      at(1100, 1700)
+    }
+    follow.scrollProps.onContentSizeChange(0, 1700)
+    if (order === 'size first') {
+      at(1100, 1700)
+    }
+    scrollToEnd.mockClear()
+    follow.scrollProps.onContentSizeChange(0, 1740)
+    expect(scrollToEnd).toHaveBeenCalled()
+  }
+)
+
+it('aligns the last line even if a native scroll reported its new height first', () => {
+  const { follow, at, scrollToEnd } = mountAtEnd()
+  at(1100, 1700)
+  at(1123, 1723)
+  scrollToEnd.mockClear()
+  follow.scrollProps.onContentSizeChange(0, 1723)
+  expect(scrollToEnd).toHaveBeenCalled()
+})
+
+it('keeps following when the first layout shifts the scroll anchor before the dock is measured', () => {
+  const { at, scrollToEnd } = mountAtEnd()
+  at(1398, 2046)
+  at(1398, 2338)
+  vi.advanceTimersByTime(500)
+  expect(scrollToEnd).toHaveBeenCalled()
+})
+
 it('holds a slow, long drag for as long as its scroll events keep coming', () => {
   const { follow, at, scrollToEnd } = mountAtEnd()
   follow.scrollProps.onScrollBeginDrag()

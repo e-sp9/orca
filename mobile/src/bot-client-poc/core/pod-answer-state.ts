@@ -5,6 +5,7 @@ import type { PodMessage, PodPromptMessage, PodPromptPick, PodWriteOutcome } fro
 export type PodAnswerPhase = 'submitting' | 'unknown' | 'confirmed' | 'ended-unknown' | 'rejected'
 
 export type PodLocalAnswer = {
+  draft?: PodPromptPick
   phase: PodAnswerPhase
   error?: string
   /** The card as answered here, drawn over the host's waiting copy. */
@@ -40,6 +41,7 @@ export function podAnswerSubmitting(
 ): PodLocalAnswers {
   return new Map(answers).set(prompt.id, {
     phase: 'submitting',
+    draft: pick,
     shown: podPromptAnsweredLocally(prompt, pick),
     settledSeq: null
   })
@@ -62,6 +64,7 @@ export function podAnswerSettled(
   } else {
     next.set(promptId, {
       ...current,
+      draft: outcome.status === 'accepted' ? undefined : current.draft,
       phase: outcome.status === 'accepted' ? 'confirmed' : 'unknown',
       settledSeq: seq
     })
@@ -102,7 +105,7 @@ export function podReopenUnlanded(
         })
       } else if ('state' in message && message.state === 'answered') {
         next ??= new Map(answers)
-        next.set(message.id, { ...local, phase: 'confirmed', shown: message })
+        next.set(message.id, { ...local, phase: 'confirmed', draft: undefined, shown: message })
       }
     }
   }

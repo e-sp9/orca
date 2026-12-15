@@ -60,7 +60,7 @@ export function usePodChatFollow(options: {
   }, [])
 
   const followEnd = useCallback(
-    (dockGrew = false) => {
+    (layoutChanged = false) => {
       if (!following.current || podReaderIsScrolling(readerUntil.current, Date.now())) {
         owed.current = following.current
         updateJump()
@@ -70,8 +70,8 @@ export function usePodChatFollow(options: {
       const metrics = metricsNow()
       const distance = podDistanceFromEnd(metrics)
       cancelEnd()
-      // The new padding can be committed before the scroll view reports its taller content.
-      if (!dockGrew && distance <= POD_SCROLL_ROUNDING) {
+      // The new padding can be committed before the scroll view reports its resized content.
+      if (!layoutChanged && distance <= POD_SCROLL_ROUNDING) {
         updateJump()
         return
       }
@@ -134,8 +134,22 @@ export function usePodChatFollow(options: {
     [cancelEnd, hold, updateJump]
   )
 
+  const clampToEnd = useCallback(
+    (contentHeight: number, viewportHeight: number) => {
+      const maxY = Math.max(0, contentHeight - viewportHeight)
+      offsetY.current = Math.min(offsetY.current, maxY)
+      // Native can report the clamped scroll before or after the new content size.
+      if (pending.current) {
+        pending.current.fromY = Math.min(pending.current.fromY, maxY)
+        pending.current.targetY = Math.min(pending.current.targetY, maxY)
+      }
+    },
+    [offsetY]
+  )
+
   const onScroll = useCallback(
     (metrics: PodScrollMetrics) => {
+      clampToEnd(metrics.contentHeight, metrics.viewportHeight)
       const previousY = offsetY.current
       const end = pending.current
       const movedUp = metrics.offsetY < (end?.fromY ?? previousY) - POD_SCROLL_ROUNDING
@@ -147,14 +161,18 @@ export function usePodChatFollow(options: {
       }
       const now = Date.now()
       const resized =
-        metrics.contentHeight > sizes.current.contentHeight + 1 ||
-        metrics.viewportHeight < sizes.current.viewportHeight
-      offsetY.current = metrics.offsetY
+        Math.abs(metrics.contentHeight - sizes.current.contentHeight) > POD_SCROLL_ROUNDING ||
+        metrics.viewportHeight !== sizes.current.viewportHeight
+      offsetY.current = Math.min(
+        metrics.offsetY,
+        Math.max(0, metrics.contentHeight - metrics.viewportHeight)
+      )
       sizes.current = {
         contentHeight: metrics.contentHeight,
         viewportHeight: metrics.viewportHeight
       }
-      if (movedUp && !podReaderIsScrolling(readerUntil.current, now)) {
+      // A layout pass can shift the scroll anchor upwards even as the content grows.
+      if (movedUp && !resized && !podReaderIsScrolling(readerUntil.current, now)) {
         beginReaderScroll(WHEEL_MS)
       }
       // A layout-only scroll event can still report the old end after a detail toggle.
@@ -170,7 +188,7 @@ export function usePodChatFollow(options: {
       detailOffset.current = null
       const step = podFollowStep(
         following.current,
-        previousY,
+        resized ? Math.min(previousY, metrics.offsetY) : previousY,
         metrics,
         podReaderIsScrolling(readerUntil.current, now),
         pending.current
@@ -186,7 +204,7 @@ export function usePodChatFollow(options: {
       updateJump()
       onMoved?.()
     },
-    [offsetY, beginReaderScroll, cancelEnd, followEnd, hold, updateJump, onMoved]
+    [clampToEnd, offsetY, beginReaderScroll, cancelEnd, followEnd, hold, updateJump, onMoved]
   )
 
   const scrollProps = useMemo(
@@ -218,21 +236,21 @@ export function usePodChatFollow(options: {
         const shouldFollow =
           sizes.current.viewportHeight === 0 || height < sizes.current.viewportHeight
         sizes.current.viewportHeight = height
+        clampToEnd(sizes.current.contentHeight, height)
         if (shouldFollow) {
           followEnd()
         }
         updateJump()
       },
       onContentSizeChange: (_width: number, height: number) => {
-        const grew = height > sizes.current.contentHeight + 1
         sizes.current.contentHeight = height
-        if (grew) {
-          followEnd()
-        }
+        clampToEnd(height, sizes.current.viewportHeight)
+        // Android can report the new height in onScroll before committing the last line.
+        followEnd(true)
         updateJump()
       }
     }),
-    [beginReaderScroll, followEnd, hold, updateJump]
+    [clampToEnd, beginReaderScroll, followEnd, hold, updateJump]
   )
 
   const leave = useCallback(() => {

@@ -107,6 +107,16 @@ describe('the worker bar over the composer', () => {
     expect(shown('pod-worker-bar-list')).toBe(false)
   })
 
+  it('keeps a lone worker waiting for the reader in the bar', async () => {
+    await act(async () => {
+      tree = create(<Bar thread={chat([worker('a', { state: 'needs-you' })])} />)
+    })
+    expect(texts()).toContain('ワーカー確認待ち')
+    expect(pressable('pod-worker-bar-toggle')?.props.accessibilityLabel).toContain(
+      'ワーカー確認待ち'
+    )
+  })
+
   it('counts several, lists each with its state, and names no desktop app', async () => {
     await act(async () => {
       tree = create(
@@ -176,7 +186,7 @@ describe('workers across the demo', () => {
     expect(shown('pod-worker-bar')).toBe(false)
     await press('pod-quick-all')
     expect(shown('pod-thread-workers-release:handoff')).toBe(true)
-    expect(texts()).toContain('ワーカー実行中（2件）')
+    expect(texts()).toContain('ワーカー 2 件実行中')
     await press('pod-thread-release:handoff')
     expect(shown('pod-worker-bar')).toBe(true)
     await press('pod-worker-bar-toggle')

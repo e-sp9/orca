@@ -74,9 +74,12 @@ export const chatJa = {
   back: '戻る',
   brand: 'Sabo',
   needsYou: 'Needs you',
-  nextQuestion: '次の質問に切り替えます',
+  previousQuestion: '前の質問',
+  nextQuestion: '次の質問',
+  historyLabel: (open: number, past: number) =>
+    `チャット履歴（開いているチャット ${open} 件、過去の履歴 ${past} 件）`,
   collapseWorkers: 'ワーカーの一覧を閉じます',
   expandWorkers: 'ワーカーの一覧を開きます',
-  activeWorkers: (count: number) => `ワーカー ${count}件稼働中`,
+  activeWorkers: (count: number) => `ワーカー ${count} 件実行中`,
   otherWorkers: (count: number) => `ほかに ${count} 件（詳細を取得できません）`
 } as const

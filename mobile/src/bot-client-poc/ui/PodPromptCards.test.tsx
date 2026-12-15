@@ -3,11 +3,18 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { create, type ReactTestRenderer } from 'react-test-renderer'
-import { Pressable, Text } from 'react-native'
+import { Pressable, Text, TextInput } from 'react-native'
 import { expect, it, vi } from 'vitest'
 import { podPromptAnsweredLocally } from '../core/pod-ask-answer'
-import type { PodAskMessage, PodAskOption } from '../core/pod-chat-model'
-import { PodAskCard, type PodAskCardHandlers } from './PodPromptCards'
+import type { PodAskMessage, PodAskOption, PodApprovalMessage } from '../core/pod-chat-model'
+import {
+  podAnswerSubmitting,
+  podAnswerSettled,
+  podReopenUnlanded,
+  podAnsweredHere
+} from '../core/pod-answer-state'
+import { podChatRows } from '../core/pod-timeline'
+import { PodApprovalCard, PodAskCard, type PodAskCardHandlers } from './PodPromptCards'
 
 vi.mock('react-native', async () => vi.importActual('react-native-web'))
 vi.mock('react-native-svg', () => import('../web-preview/react-native-svg-preview-shim'))
@@ -141,5 +148,101 @@ it('enables blank submission and shows its receipt both folded and expanded', ()
     expect(emptyLabels()).toHaveLength(1)
   } finally {
     act(() => tree?.unmount())
+  }
+})
+
+it('restores selected options and untrimmed text when an uncertain answer reopens', () => {
+  const question = {
+    header: null,
+    multiSelect: true,
+    allowsFreeText: true,
+    skippable: false,
+    options: [
+      { id: 'a', label: 'First', description: null, recommended: false, intent: 'neutral' as const }
+    ]
+  }
+  const prompt: PodAskMessage = {
+    id: 'ask',
+    kind: 'ask',
+    itemId: 'ask',
+    revision: 1,
+    at: null,
+    state: 'pending',
+    answered: {},
+    questions: [
+      { ...question, id: 'one', question: 'One' },
+      { ...question, id: 'two', question: 'Two' }
+    ]
+  }
+  const sending = podAnswerSubmitting(new Map(), prompt, {
+    optionIds: { one: ['a'] },
+    freeText: { two: '  second answer  ' }
+  })
+  const unknown = podAnswerSettled(sending, prompt.id, { status: 'unknown' }, 2)
+  for (const pending of [sending, unknown]) {
+    const rows = podChatRows([...podAnsweredHere(pending).values()], 0)
+    expect(rows.waiting.map((row) => row.id)).toEqual(['ask'])
+    expect(rows.entries).toEqual([])
+  }
+  const { answers } = podReopenUnlanded(unknown, { startedSeq: 3, messages: [prompt] })
+  const handlers = {
+    answers,
+    onAnswer: () => {},
+    loadImage: async () => null,
+    onOpenImage: () => {}
+  }
+  let tree!: ReactTestRenderer
+  act(() => {
+    tree = create(<PodAskCard message={prompt} handlers={handlers} />)
+  })
+  try {
+    const choice = tree.root
+      .findAllByType(Pressable)
+      .find((button) => button.props.testID === 'pod-choice-ask-A')
+    expect(choice?.props.accessibilityState).toEqual({ checked: true, disabled: false })
+    expect(tree.root.findByType(TextInput).props.value).toBe('  second answer  ')
+  } finally {
+    act(() => tree.unmount())
+  }
+})
+
+it('restores a rejected decline with the original reason ready to edit', () => {
+  const prompt: PodApprovalMessage = {
+    id: 'plan',
+    kind: 'approval',
+    itemId: 'plan',
+    revision: 1,
+    at: null,
+    state: 'pending',
+    title: 'Plan',
+    toolName: null,
+    detail: null,
+    detailProse: true,
+    selectedOptionId: null,
+    declineTakesFeedback: true,
+    options: [{ id: 'no', label: 'Decline', description: null, recommended: false, intent: 'deny' }]
+  }
+  const sending = podAnswerSubmitting(new Map(), prompt, {
+    optionIds: { decision: ['no'] },
+    feedback: '  check again  '
+  })
+  const answers = podAnswerSettled(
+    sending,
+    prompt.id,
+    { status: 'rejected', message: 'Try again' },
+    2
+  )
+  let tree!: ReactTestRenderer
+  act(() => {
+    tree = create(<PodApprovalCard message={prompt} answers={answers} onAnswer={() => {}} />)
+  })
+  try {
+    expect(tree.root.findByType(TextInput).props.value).toBe('  check again  ')
+    expect(tree.root.findByType(TextInput).props.editable).toBe(true)
+    expect(tree.root.findAllByType(Text).some((text) => text.props.children === 'Try again')).toBe(
+      true
+    )
+  } finally {
+    act(() => tree.unmount())
   }
 })

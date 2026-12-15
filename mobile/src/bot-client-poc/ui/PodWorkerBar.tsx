@@ -14,7 +14,7 @@ import {
 } from '../core/pod-workers'
 import { ChevronDownIcon } from './PodIcons'
 import { ChevronUpIcon } from './PodMenuIcons'
-import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
+import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
 
 export type PodWorkerDock = {
   workers: PodThreadWorkers
@@ -36,7 +36,7 @@ export function usePodWorkerDock(thread: PodThread | null, covered: number): Pod
   const workers = useMemo(() => podThreadWorkers(thread), [thread])
   const [expanded, setExpanded] = useState(false)
   const [measured, setMeasured] = useState(0)
-  const shown = workers.active > 0
+  const shown = workers.unsettled > 0
   return {
     workers,
     shown,
@@ -80,7 +80,7 @@ export function PodWorkerBar(props: { dock: PodWorkerDock; now: number }) {
         >
           <Wave color={tone} size={18} />
           <Text numberOfLines={1} style={styles.headText}>
-            <Text style={styles.headStrong}>{chatJa.activeWorkers(workers.active)}</Text>
+            <Text style={[styles.headStrong, { color: tone }]}>{line.head}</Text>
             {line.task ? ` · ${line.task}` : ''}
           </Text>
           {elapsed ? <Text style={styles.elapsed}>{elapsed}</Text> : null}
@@ -160,7 +160,7 @@ function createStyles(theme: PodTheme) {
     column: { width: '100%' },
     card: { backgroundColor: theme.surfaceSoft },
     head: {
-      minHeight: POD_TOUCH,
+      minHeight: POD_MIN_TAP_TARGET,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
@@ -170,7 +170,7 @@ function createStyles(theme: PodTheme) {
     },
     dot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
     headText: { flex: 1, minWidth: 0, fontSize: 13.5, lineHeight: 19, color: theme.ink2 },
-    headStrong: { color: theme.online, fontWeight: '600' },
+    headStrong: { fontWeight: '600' },
     elapsed: {
       flexShrink: 0,
       fontSize: 12.5,

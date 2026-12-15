@@ -84,7 +84,7 @@ export function PodQuickThreads(props: PodQuickThreadsProps) {
             const status = [
               needs ? `Needs you ${needs} 件` : null,
               thread.live === 'replying' ? '実行中' : null,
-              workers > 0 ? `ワーカー ${workers} 件実行中` : null
+              workers > 0 ? chatJa.activeWorkers(workers) : null
             ]
               .filter(Boolean)
               .join('、')

@@ -185,4 +185,4 @@ export const POD_LIST_PANE_WIDTH = 300
 export const POD_CHAT_MAX_WIDTH = 720
 /** The smallest comfortable touch target (Material 48dp, Apple 44pt). */
 export const POD_TOUCH = 44
-export const POD_MIN_TAP_TARGET = 48
+export const POD_MIN_TAP_TARGET = process.env.EXPO_OS === 'ios' ? POD_TOUCH : 48

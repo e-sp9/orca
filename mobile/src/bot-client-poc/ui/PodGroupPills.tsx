@@ -51,7 +51,7 @@ export function PodGroupPills(props: {
   const dropId = target?.zone === 'pill' && props.drag?.drop ? target.groupId : null
   const label = (pill: { name: string; count: number | null; mark: PodGroupPill['mark'] }) => {
     const state =
-      pill.mark === 'needs-you' ? '、Needs youあり' : pill.mark === 'working' ? '、実行中あり' : ''
+      pill.mark === 'needs-you' ? ' Needs you あり' : pill.mark === 'working' ? ' 実行中あり' : ''
     return pill.count === null ? pill.name : `${pill.name}（${pill.count} 件${state}）`
   }
   const face = (pill: { name: string; mark: PodGroupPill['mark'] }, active: boolean) => (

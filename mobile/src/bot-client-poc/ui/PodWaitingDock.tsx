@@ -1,50 +1,97 @@
-import { chatJa } from '../locales/pod-chat-ja'
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { PodMessage } from '../core/pod-chat-model'
+import { podDistanceFromEnd, POD_SCROLL_ROUNDING } from '../core/pod-chat-scroll'
+import { chatJa } from '../locales/pod-chat-ja'
+import { PodFade, podFadeStops } from './PodFade'
 import { PodMessageView, type PodMessageHandlers } from './PodMessageViews'
 import { PodMediaContext } from './PodMediaCards'
+import { ChevronRightIcon } from './PodMenuIcons'
 import { Diamond, Wing } from './PodVector'
-import { POD_CHAT_MAX_WIDTH, usePodTheme } from './pod-theme'
+import { POD_CHAT_MAX_WIDTH, POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
+
+const fade = podFadeStops(0, 32)
+
+function WaitingCard({
+  message,
+  handlers,
+  visible
+}: {
+  message: PodMessage
+  handlers: PodMessageHandlers
+  visible: boolean
+}) {
+  const theme = usePodTheme()
+  const metrics = useRef({ contentHeight: 0, viewportHeight: 0, offsetY: 0 })
+  const [more, setMore] = useState(false)
+  const measure = (change: Partial<typeof metrics.current>) => {
+    const current = Object.assign(metrics.current, change)
+    setMore(current.viewportHeight > 0 && podDistanceFromEnd(current) > POD_SCROLL_ROUNDING)
+  }
+  return (
+    <View style={{ flexShrink: 1, display: visible ? 'flex' : 'none' }}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        nestedScrollEnabled
+        persistentScrollbar
+        style={{ flexGrow: 0 }}
+        contentContainerStyle={{ paddingBottom: 10 }}
+        onLayout={({ nativeEvent }) => measure({ viewportHeight: nativeEvent.layout.height })}
+        onContentSizeChange={(_, contentHeight) => measure({ contentHeight })}
+        scrollEventThrottle={32}
+        onScroll={({ nativeEvent }) => measure({ offsetY: nativeEvent.contentOffset.y })}
+      >
+        <PodMessageView message={message} handlers={handlers} />
+      </ScrollView>
+      {visible && more ? (
+        <PodFade id="pod-fade-waiting" color={theme.accentSoft} stops={fade} edge="bottom" />
+      ) : null}
+    </View>
+  )
+}
 
 export function PodWaitingDock({
   messages,
   handlers,
   maxHeight,
   onHeight,
-  searchId
+  searchId,
+  searchQuery,
+  searchStep
 }: {
   messages: readonly PodMessage[]
   handlers: PodMessageHandlers
   maxHeight: number
   onHeight: (height: number) => void
   searchId: string | null
+  searchQuery: string
+  searchStep: number
 }) {
   const theme = usePodTheme()
   const [chosen, setChosen] = useState<string | null>(null)
-  useEffect(() => {
-    if (searchId) {
-      setChosen(searchId)
+  const hit = messages.find((message) => message.id === searchId)?.id
+  useLayoutEffect(() => {
+    if (hit) {
+      setChosen(hit)
     }
-  }, [searchId])
+  }, [hit, searchQuery, searchStep])
   const index = Math.max(
     0,
     messages.findIndex((message) => message.id === chosen)
   )
   const multiple = messages.length > 1
-  const label = (
-    <>
-      <Diamond color={theme.accent} />
-      <Text
-        accessibilityLiveRegion="polite"
-        style={{ fontWeight: '700', fontSize: 13, color: theme.accent }}
-      >
-        {chatJa.needsYou}
-        {multiple ? `   ${index + 1} / ${messages.length}  ›` : ''}
-      </Text>
-      <View style={{ flex: 1 }} />
-      <Wing width={36} color={theme.accent} />
-    </>
+  const arrow = (by: -1 | 1) => (
+    <Pressable
+      testID={by === -1 ? 'pod-previous-prompt' : 'pod-next-prompt'}
+      accessibilityRole="button"
+      accessibilityLabel={by === -1 ? chatJa.previousQuestion : chatJa.nextQuestion}
+      onPress={() => setChosen(messages[(index + by + messages.length) % messages.length].id)}
+      style={styles.arrow}
+    >
+      <View style={by === -1 ? styles.previous : undefined}>
+        <ChevronRightIcon color={theme.accent} size={18} />
+      </View>
+    </Pressable>
   )
   return (
     <View
@@ -53,35 +100,45 @@ export function PodWaitingDock({
       style={styles.column}
     >
       <View style={[styles.surface, { maxHeight, backgroundColor: theme.accentSoft }]}>
-        {multiple ? (
-          <Pressable
-            testID="pod-next-prompt"
-            accessibilityRole="button"
-            accessibilityHint={chatJa.nextQuestion}
-            onPress={() => setChosen(messages[(index + 1) % messages.length].id)}
-            style={[styles.header, { minHeight: 48 }]}
+        <View style={styles.header}>
+          <Diamond color={theme.accent} />
+          <Text
+            accessibilityRole="header"
+            accessibilityLiveRegion="polite"
+            style={{ fontWeight: '700', fontSize: 13, color: theme.accent }}
           >
-            {label}
-          </Pressable>
-        ) : (
-          <View accessibilityRole="header" style={styles.header}>
-            {label}
-          </View>
-        )}
+            {chatJa.needsYou}
+          </Text>
+          <View style={{ flex: 1 }} />
+          {multiple ? (
+            <>
+              {arrow(-1)}
+              <Text accessibilityLiveRegion="polite" style={{ color: theme.accent, fontSize: 13 }}>
+                {index + 1} / {messages.length}
+              </Text>
+              {arrow(1)}
+            </>
+          ) : (
+            <Wing width={36} color={theme.accent} />
+          )}
+        </View>
         <PodMediaContext.Provider value={handlers}>
-          {/* Keep a draft and its scroll position when switching questions. */}
           {messages.map((message, i) => (
-            <ScrollView
+            <WaitingCard
               key={message.id}
-              keyboardShouldPersistTaps="handled"
-              nestedScrollEnabled
-              style={{ flexGrow: 0, display: i === index ? 'flex' : 'none' }}
-              contentContainerStyle={{ paddingBottom: 10 }}
-            >
-              <PodMessageView message={message} handlers={handlers} />
-            </ScrollView>
+              message={message}
+              handlers={handlers}
+              visible={i === index}
+            />
           ))}
         </PodMediaContext.Provider>
+        {hit && hit === messages[index]?.id ? (
+          <View
+            pointerEvents="none"
+            testID={`pod-search-hit-${hit}`}
+            style={[StyleSheet.absoluteFill, styles.match, { borderColor: theme.accent }]}
+          />
+        ) : null}
       </View>
     </View>
   )
@@ -95,6 +152,14 @@ const styles = StyleSheet.create({
     paddingBottom: 10
   },
   surface: { borderRadius: 14, overflow: 'hidden' },
+  match: { borderRadius: 14, borderWidth: 2 },
+  arrow: {
+    minWidth: POD_MIN_TAP_TARGET,
+    minHeight: POD_MIN_TAP_TARGET,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  previous: { transform: [{ rotate: '180deg' }] },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

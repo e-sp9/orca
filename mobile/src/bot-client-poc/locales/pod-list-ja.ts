@@ -40,7 +40,7 @@ export const listJa = {
   closeSearch: '検索を閉じる',
   onlyNeeds: (total: number) => `Needs you のみ表示（${total} 件）`,
   groupLabel: (name: string, count: number, waiting: boolean, active: boolean) =>
-    `${name}（${count} 件）${waiting ? '、Needs you' : ''}${active ? '、稼働中' : ''}`,
+    `${name}（${count} 件）${waiting ? '、Needs you' : ''}${active ? '、実行中' : ''}`,
   hostSettings: (name: string) => `接続先 ${name} と設定`,
   notifications: '通知設定',
   all: 'すべて',

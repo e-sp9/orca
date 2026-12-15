@@ -70,6 +70,7 @@ export function usePodChatSearch(
     open,
     query,
     currentId,
+    jumps,
     count: podSearchCount(index, hits.length),
     canStep: hits.length > 0,
     openSearch: useCallback(() => setOpen(true), []),
