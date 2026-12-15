@@ -25,6 +25,8 @@ export function createPodCardStyles(theme: PodTheme) {
       backgroundColor: theme.accentSoft,
       overflow: 'hidden'
     },
+    botCard: { paddingHorizontal: 14, paddingVertical: 12, borderRadius: 18, gap: 4 },
+    botAction: { alignSelf: 'flex-start', minHeight: 48, marginTop: 6 },
     /** The A/B/C card's own padding; its rows carry the room below the last one. */
     askBody: { paddingHorizontal: 14, paddingTop: 0, paddingBottom: 2 },
     /** A Bot item's number and title: one quiet line above its question. */

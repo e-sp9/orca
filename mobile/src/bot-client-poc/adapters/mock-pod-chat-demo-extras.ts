@@ -1,3 +1,6 @@
+import { cardJa } from '../locales/pod-bot-card-ja'
+import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
+import { podShownPreview } from '../core/pod-transcript-noise'
 import { demoJa } from '../locales/pod-demo-ja'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import { demoProposalAsk, demoComparison } from './mock-pod-chat-demo-proposals'
@@ -156,4 +159,28 @@ export function demoNeedsYouByChat(
     }
   }
   return counts
+}
+
+export const demoBotCards: PodChatFacade['botCards'] = {
+  async webhook(botId, hookId, copy) {
+    if (botId !== 'research' || hookId !== 'wh_DemoCardOnly0001') {
+      return { status: 'gone' }
+    }
+    if (!copy) {
+      return { status: 'ready', name: cardJa.demoName }
+    }
+    return {
+      status:
+        copy.wanted() && (await copy.write('https://example.invalid/webhook/demo-only'))
+          ? 'copied'
+          : 'clipboard'
+    }
+  },
+  async create() {
+    throw new Error('Demo only')
+  }
+}
+
+export function mockPreview(text: string | null): string | null {
+  return podShownPreview(text ? botChatPreviewText(text) : null)
 }

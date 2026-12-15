@@ -65,6 +65,7 @@ export function podBotFromListing(
 ): PodBot {
   return {
     id: bot.id,
+    ...(!bot.shareViewer ? { offerAgent: bot.agent, acceptedOffers: bot.acceptedOffers } : {}),
     name: bot.name,
     homeChatId: bot.chatSessionId ?? null,
     needsYou: needsYou[bot.id] ?? 0,

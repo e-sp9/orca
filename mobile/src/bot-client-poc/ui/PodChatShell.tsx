@@ -25,6 +25,7 @@ import { PodChatShellSheets } from './PodChatShellSheets'
 import { podPressOrigin } from './PodOverlay'
 import { PodTalkList } from './PodTalkList'
 import { usePodToast } from './PodToast'
+import { PodBotCardContext, usePodCardScope } from './PodBotCardView'
 import { podCopyText } from './pod-clipboard'
 import { podNewFlowOpen } from './pod-new-sheet'
 import { POD_TWO_PANE_MIN_WIDTH, type PodThemeMode } from './pod-theme'
@@ -340,6 +341,7 @@ export function PodChatShell(
     />
   )
 
+  const cardScope = usePodCardScope(bot, bots, facade.botCards, chatId, host.epoch)
   const chatArea = (
     <PodChatArea
       profile={
@@ -414,7 +416,7 @@ export function PodChatShell(
       {...{ wide, showSidebar, showMobileList, list, toastAction }}
       topInset={props.insets.top}
       bottomInset={props.insets.bottom}
-      chat={chatArea}
+      chat={<PodBotCardContext.Provider value={cardScope}>{chatArea}</PodBotCardContext.Provider>}
       toast={profileShown ? null : toast}
       onCloseMenu={menu ? closeMenu : null}
       sheet={sheet === null && tidy.shown === null ? null : sheets}

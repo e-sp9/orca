@@ -30,6 +30,8 @@ export function podSearchableText(message: PodMessage): string {
     case 'text':
       // Your own words are drawn as typed, so they are searched as typed.
       return message.role === 'user' ? message.text : plain(message.text)
+    case 'bot-card':
+      return [message.heading, message.title, message.detail].join('\n')
     case 'visual':
       return [message.title ?? '', message.file].join('\n')
     case 'image':

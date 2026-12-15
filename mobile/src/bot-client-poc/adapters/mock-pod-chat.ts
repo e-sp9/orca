@@ -2,7 +2,6 @@
 // reply so the UI's streaming path is exercised without a desktop. Demo data is generic on purpose.
 import { demoJa } from '../locales/pod-demo-ja'
 import { mockPodAlertHost } from './mock-pod-alerts'
-import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
 import type { PodChatFacade, PodTranscriptListener } from '../core/pod-chat-facade'
 import {
   POD_APPROVAL_DECISION,
@@ -12,7 +11,6 @@ import {
 import type { PodTranscript } from '../core/pod-chat-model'
 import type { MockBot, MockChat } from './mock-pod-chat-demo-data'
 import { podImageFormat } from '../core/pod-image-fit'
-import { podShownPreview } from '../core/pod-transcript-noise'
 import { demoReadBotAvatar } from './mock-pod-chat-demo-avatars'
 import { DEMO_HOST_IMAGES } from './mock-pod-chat-demo-images'
 import { demoNewThread } from './mock-pod-chat-demo-threads'
@@ -21,6 +19,8 @@ import { mockListedBots } from './mock-pod-chat-lists'
 import { mockPodChatTidy } from './mock-pod-chat-tidy'
 import {
   DEMO_ITEM_CHATS,
+  demoBotCards,
+  mockPreview,
   demoReadVisual,
   demoHostBots,
   demoItemAsks,
@@ -36,10 +36,6 @@ export type MockPodChatOptions = {
   schedule?: (run: () => void, ms: number) => void
   /** The AI usage the demo host reports (`normal` without it). */
   usage?: PodDemoUsageScenario
-}
-
-function mockPreview(text: string | null): string | null {
-  return podShownPreview(text ? botChatPreviewText(text) : null)
 }
 
 export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFacade {
@@ -153,6 +149,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
   const link = mockPodAlertHost(now, options.demoAlerts, cached ? 'reconnecting' : options.conn)
   return {
     source: 'mock',
+    botCards: demoBotCards,
     ...link,
     async listBots() {
       const connected = link.getHost().state === 'connected'

@@ -1,3 +1,4 @@
+import { podBotCard } from './pod-bot-card'
 import { textAndVisuals } from './pod-transcript-visuals'
 import { isGeneratedImageOperation } from '../../../../src/shared/native-chat/transcript/images/native-chat-generated-image'
 import { podImageSource, podMediaTarget } from './pod-media'
@@ -186,8 +187,11 @@ function itemRows(item: AgentJournalRenderItem): PodMessage[] {
   if (cached) {
     return cached
   }
-  const rows: PodMessage[] = []
   const body = item.body
+  const card = podBotCard(body)
+  const rows: PodMessage[] = card
+    ? [{ kind: 'bot-card', id: item.itemId, at: item.observedAt, ...card }]
+    : []
   switch (body.kind) {
     case 'message': {
       const generated = body.blocks.some(isGeneratedImageOperation)
@@ -201,8 +205,7 @@ function itemRows(item: AgentJournalRenderItem): PodMessage[] {
           return
         }
         if (block.type === 'text' && role === body.role && !isGeneratedImageOperation(block)) {
-          const drawn = textAndVisuals(item, role, blockIndex, block.text)
-          rows.push(...drawn)
+          rows.push(...textAndVisuals(item, role, blockIndex, block.text))
         } else if (block.type === 'image-ref') {
           const media = podMediaTarget(block.path || block.url || '')
           if (media?.kind === 'html') {

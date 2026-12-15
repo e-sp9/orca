@@ -1,3 +1,4 @@
+import { cardJa } from '../locales/pod-bot-card-ja'
 import { demoJa } from '../locales/pod-demo-ja'
 import { demoProposals } from './mock-pod-chat-demo-proposals'
 // The demo host's bots and chats. Generic on purpose: no real people, projects or products.
@@ -216,7 +217,23 @@ export function demoBots(now: number): MockBot[] {
           replying: false,
           messages: [
             text('s1', 'user', 'ホスティング 3 社の月額を比較して。', 60 * 9 + 5),
-            ...demoProposals(at(60 * 9))
+            ...demoProposals(at(60 * 9)),
+            text('pricing', 'user', '料金が変わったら知らせて。', 60 * 9),
+            text(
+              'notify',
+              'assistant',
+              '料金の変更を受け取る Webhook を用意しました。コピーした URL を通知先に設定してください。',
+              60 * 9
+            ),
+            {
+              kind: 'bot-card',
+              id: 'pricing-hook',
+              at: at(60 * 9),
+              heading: cardJa.saved,
+              title: cardJa.demoName,
+              detail: cardJa.webhook,
+              hookId: 'wh_DemoCardOnly0001'
+            }
           ]
         },
         // Only history besides Home: the list shows no chat count for this bot.

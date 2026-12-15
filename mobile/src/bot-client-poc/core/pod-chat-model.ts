@@ -1,3 +1,4 @@
+import type { PodBotCardMessage } from './pod-bot-card'
 // PodChat's own view of bots and chats. The UI reads only these types, so it never depends on the
 // host's wire shapes; adapters translate the official RPC replies into them.
 
@@ -36,6 +37,8 @@ export type PodGlyph = {
 }
 
 export type PodBot = {
+  offerAgent?: string
+  acceptedOffers?: { offerId: string; botId: string }[]
   id: string
   name: string
   /** The Home Chat's session; null until the host has made one. */
@@ -291,7 +294,12 @@ export type PodItemAskMessage = {
 
 export type PodPromptMessage = PodAskMessage | PodApprovalMessage | PodItemAskMessage
 
-export type PodMessage = PodTextMessage | PodImageMessage | PodVisualMessage | PodPromptMessage
+export type PodMessage =
+  | PodBotCardMessage
+  | PodTextMessage
+  | PodImageMessage
+  | PodVisualMessage
+  | PodPromptMessage
 
 export type PodTranscript = {
   chatId: string

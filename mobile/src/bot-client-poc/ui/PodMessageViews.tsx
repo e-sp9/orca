@@ -1,6 +1,7 @@
 import type { GestureResponderEvent } from 'react-native'
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { Text, View } from 'react-native'
+import { PodBotCardView } from './PodBotCardView'
 import { PodBotGlyph } from './PodBotGlyph'
 
 import { usePodTheme } from './pod-theme'
@@ -176,6 +177,8 @@ export function PodMessageView({
       return <TextBubble message={message} />
     case 'image':
       return <ImageBubble message={message} handlers={handlers} />
+    case 'bot-card':
+      return <PodBotCardView message={message} />
     case 'visual':
       return <VisualCard message={message} onOpen={handlers.onOpenVisual} />
     case 'ask':

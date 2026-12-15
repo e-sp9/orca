@@ -6,6 +6,10 @@
 // them is read as text, by the shapes the host writes (see `src/main/bots` and the mailbox's
 // `message-formatting.ts`). Pure, so every rule is unit-tested.
 import {
+  withoutPendingNativeChatVisualDirectiveTail,
+  withoutNativeChatVisualDirectiveLines
+} from '../../../../src/shared/native-chat/visuals/native-chat-visual-directive'
+import {
   isQuietBotResult,
   quietBotAnswer,
   quietBotResultText
@@ -329,7 +333,8 @@ export function podBotWords(text: string, streaming: boolean): string | null {
   if (answer.quiet || !answer.words.trim()) {
     return null
   }
-  return answer.words === text ? text : answer.words.trim()
+  const visible = answer.words === text ? text : answer.words.trim()
+  return (streaming ? withoutPendingNativeChatVisualDirectiveTail(visible) : visible) || null
 }
 
 /**
@@ -342,7 +347,7 @@ export function podShownPreview(preview: string | null | undefined): string | nu
   if (!words || ORCA_PREVIEW.test(words) || isKnownHarnessInjectedUserTurnText(words)) {
     return null
   }
-  return words
+  return withoutNativeChatVisualDirectiveLines(words).trim() || null
 }
 
 function trimJapaneseQuietEnd(text: string): string {

@@ -1,3 +1,4 @@
+import type { PodCardActions } from './pod-bot-card'
 // The one seam between PodChat's UI and a host. `rpc-pod-chat` implements it over the official
 // transport (Direct / Relay, E2EE, reconnect); `mock-pod-chat` implements it in memory for
 // previews and tests. Keeping the UI on this interface is what lets upstream transport changes
@@ -47,6 +48,7 @@ export type PodBotListReadOptions = {
 
 export interface PodChatFacade {
   readonly source: 'rpc' | 'mock'
+  readonly botCards?: PodCardActions
   readonly alerts?: PodAlertSource
   /** A socket with no Relay fallback, owned only while the screen's transport is gone. */
   openDirectAlerts?(): { facade: PodChatFacade; release(): void } | null

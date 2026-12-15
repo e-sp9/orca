@@ -2,6 +2,7 @@
 // official app already uses (typed RPC operations, the structured-session mutation envelope, the
 // attachment uploader, the visual reader), so Direct / Relay, E2EE and reconnect stay upstream's.
 import { chatJa } from '../locales/pod-chat-ja'
+import { rpcPodBotCards } from './rpc-pod-bot-cards'
 import { rpcPodAlerts } from './rpc-pod-alerts'
 import { agentSessionAttachmentUploadIdOfPath } from '../../../../src/shared/agent-session/agent-session-attachments'
 import type { AgentSessionSendResult } from '../../../../src/shared/agent-session/agent-session-wire'
@@ -122,6 +123,7 @@ export function createRpcPodChat(deps: {
 
   return {
     source: 'rpc',
+    botCards: rpcPodBotCards(client),
     alerts: rpcPodAlerts(client),
     newSendOperationId: structuredSessionOperationId,
     getHost() {

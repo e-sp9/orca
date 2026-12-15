@@ -101,6 +101,23 @@ function hostSession(hostId: string | undefined) {
     subscribeHost: subscribe,
     reconnect: () => retry?.(),
     openDirectAlerts: () => current?.openDirectAlerts?.() ?? null,
+    botCards: {
+      webhook: async (botId, hookId, copy) => {
+        const host = current
+        if (!host) {
+          return { status: 'offline' }
+        }
+        return host.botCards.webhook(
+          botId,
+          hookId,
+          copy && { ...copy, wanted: () => host === current && copy.wanted() }
+        )
+      },
+      create: async (offer, agent, wanted) => {
+        const host = live()
+        return host.botCards.create(offer, agent, () => host === current && wanted())
+      }
+    },
     alerts: {
       subscribe: (listener) => follow((next) => next.alerts.subscribe(listener)),
       missed: (since, signal) => read(signal, (source) => source.alerts.missed(since, signal))
