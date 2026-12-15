@@ -7,9 +7,11 @@ import { connect } from '../../transport/rpc/direct-rpc-connect'
 import { createStableLogicalRpcClient } from '../../transport/connection/stable-logical-rpc-client'
 import { fakeRpcClient } from '../adapters/pod-fake-rpc-client.test-fixture'
 import { createRpcPodChat } from '../adapters/rpc-pod-chat'
+import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodAlertPresenter } from '../core/pod-notify-model'
 import { usePodAlerts } from '../ui/use-pod-alerts'
 import { openPodDirectAlerts } from './pod-direct-alerts'
+import { usePodHostFacade } from './use-pod-host-facade'
 
 const listeners = new Set<(state: string) => void>()
 vi.mock('react-native', () => ({
@@ -60,7 +62,12 @@ function desktop() {
   return socket
 }
 
-it('hands off before parent passive cleanup and delivers each live question once over direct only', async () => {
+it('hands off before parent passive cleanup and delivers each live question once over direct only', () =>
+  checkHandoff(false))
+
+it('keeps the host facade live through child alert cleanup on unmount', () => checkHandoff(true))
+
+async function checkHandoff(withSession: boolean) {
   vi.mocked(peekHosts).mockReturnValue([{ ...host }])
   const screen = desktop()
   const background = desktop()
@@ -70,7 +77,7 @@ it('hands off before parent passive cleanup and delivers each live question once
     order.push(endpoint)
     return background.client
   })
-  const facade = {
+  const live = {
     ...createRpcPodChat({ client, host }),
     openDirectAlerts: () => openPodDirectAlerts(host, client)
   }
@@ -91,7 +98,7 @@ it('hands off before parent passive cleanup and delivers each live question once
       shown.push(alert.title)
     }
   }
-  function Screen() {
+  function Screen({ facade }: { facade: PodChatFacade }) {
     usePodAlerts({
       facade,
       bots: [],
@@ -106,6 +113,10 @@ it('hands off before parent passive cleanup and delivers each live question once
     })
     return null
   }
+  function Host() {
+    const facade = usePodHostFacade(host.id, live, () => {})
+    return facade ? <Screen facade={facade} /> : null
+  }
   function Provider() {
     useEffect(
       () => () => {
@@ -114,7 +125,7 @@ it('hands off before parent passive cleanup and delivers each live question once
       },
       []
     )
-    return <Screen />
+    return withSession ? <Host /> : <Screen facade={live} />
   }
   const ready = { type: 'ready', epoch: 'a', subscriptionId: 'sub' }
   const question = (seq: number) => ({
@@ -147,7 +158,7 @@ it('hands off before parent passive cleanup and delivers each live question once
   background.streams[0](question(2))
   await vi.waitFor(() => expect(shown).toEqual(['1', '2']))
   end()
-})
+}
 
 it('never dials for an active or pending relay, a relay address or a replaced key', () => {
   const previous = desktop().client
@@ -169,4 +180,47 @@ it('never dials for an active or pending relay, a relay address or a replaced ke
   vi.mocked(peekHosts).mockReturnValue([{ ...host, publicKeyB64: 'replacement' }])
   expect(openPodDirectAlerts(host, previous)).toBeNull()
   expect(connect).not.toHaveBeenCalled()
+})
+
+it('resumes reads on the replacement host client and cancels pending reads on teardown', async () => {
+  const first = createRpcPodChat({ client: desktop().client, host })
+  const next = desktop()
+  const second = createRpcPodChat({ client: next.client, host })
+  const ready = Promise.withResolvers<PodChatFacade>()
+  function Provider({ live }: { live: typeof first | null }) {
+    const facade = usePodHostFacade(host.id, live, () => {})
+    useEffect(() => {
+      if (facade) {
+        ready.resolve(facade)
+      }
+    }, [facade])
+    return null
+  }
+  let tree!: ReactTestRenderer
+  await act(async () => {
+    tree = create(<Provider live={first} />)
+  })
+  const facade = await ready.promise
+  await act(async () => tree.update(<Provider live={null} />))
+  const resumed = expect(facade.listBots()).resolves.toEqual([])
+  await act(async () => tree.update(<Provider live={second} />))
+  await resumed
+  expect(next.calls.some((call) => call.method === 'bots.list')).toBe(true)
+
+  await act(async () => tree.update(<Provider live={null} />))
+  vi.useFakeTimers()
+  try {
+    const timedOut = expect(facade.listBots()).rejects.toThrow('Timed out while connecting')
+    await vi.advanceTimersByTimeAsync(15_000)
+    await timedOut
+  } finally {
+    vi.useRealTimers()
+  }
+  const controller = new AbortController()
+  const aborted = expect(facade.listBots(controller.signal)).rejects.toThrow('Read cancelled')
+  controller.abort()
+  await aborted
+  const disposed = expect(facade.listBots()).rejects.toThrow('Read cancelled')
+  await act(async () => tree.unmount())
+  await disposed
 })

@@ -1,7 +1,7 @@
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { waitForRpcClientReconnected } from '../../transport/rpc/rpc-client-reconnect-wait'
 
-const CONNECT_TIMEOUT_MS = 15_000
+export const CONNECT_TIMEOUT_MS = 15_000
 
 export async function podRead<T>(
   client: RpcClient,

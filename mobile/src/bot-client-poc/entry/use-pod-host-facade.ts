@@ -1,8 +1,9 @@
-import { useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useSyncExternalStore } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodHostLink } from '../core/pod-chat-model'
 
 import { structuredSessionOperationId } from '../../session/native-chat/agent-session/structured-session-operation-id'
+import { CONNECT_TIMEOUT_MS } from '../adapters/pod-read-options'
 import type { createRpcPodChat } from '../adapters/rpc-pod-chat'
 
 type LiveHost = ReturnType<typeof createRpcPodChat> & Pick<PodChatFacade, 'openDirectAlerts'>
@@ -14,6 +15,7 @@ function hostSession(hostId: string | undefined) {
   let offset = 0
   let retry: (() => void) | undefined
   const listeners = new Set<() => void>()
+  const pendingReads = new Set<() => void>()
   const streams = new Set<() => void>()
   const notify = () => listeners.forEach((listener) => listener())
   const subscribe = (listener: () => void) => {
@@ -41,6 +43,43 @@ function hostSession(hostId: string | undefined) {
     }
     return current
   }
+  async function read<T>(
+    signal: AbortSignal | undefined,
+    request: (source: LiveHost) => Promise<T>
+  ) {
+    if (!current) {
+      await waitForReplacement(signal)
+    }
+    return request(live())
+  }
+  function waitForReplacement(signal?: AbortSignal): Promise<void> {
+    if (!retry || signal?.aborted) {
+      return Promise.reject(new Error('Read cancelled'))
+    }
+    return new Promise((resolve, reject) => {
+      const cancel = () => finish('Read cancelled')
+      const timer = setTimeout(() => finish('Timed out while connecting'), CONNECT_TIMEOUT_MS)
+      const unsubscribe = subscribe(() => {
+        const link = current?.getHost()
+        if (link?.state === 'connected' || link?.connectionDetail === 'auth-failed') {
+          finish()
+        }
+      })
+      signal?.addEventListener('abort', cancel)
+      pendingReads.add(cancel)
+      function finish(error?: string) {
+        clearTimeout(timer)
+        unsubscribe()
+        signal?.removeEventListener('abort', cancel)
+        pendingReads.delete(cancel)
+        if (error) {
+          reject(new Error(error))
+        } else {
+          resolve()
+        }
+      }
+    })
+  }
   function getHost(): PodHostLink {
     if (!current) {
       return {
@@ -64,22 +103,24 @@ function hostSession(hostId: string | undefined) {
     openDirectAlerts: () => current?.openDirectAlerts?.() ?? null,
     alerts: {
       subscribe: (listener) => follow((next) => next.alerts.subscribe(listener)),
-      missed: async (...args) => live().alerts.missed(...args)
+      missed: (since, signal) => read(signal, (source) => source.alerts.missed(since, signal))
     },
     subscribeBotChanges: (...args) => follow((next) => next.subscribeBotChanges(...args)),
     subscribeUsage: (listener) => follow((next) => next.subscribeUsage(listener)),
     openTranscript: (...args) => follow((next) => next.openTranscript(...args)),
-    async listBots(...args) {
-      const source = live()
-      const bots = await source.listBots(...args)
-      if (source !== current) {
-        throw new Error('Host changed')
-      }
-      return bots
-    },
-    listThreads: async (...args) => live().listThreads(...args),
-    listNeedsYouByChat: async (...args) => live().listNeedsYouByChat(...args),
-    listItemAsks: async (...args) => live().listItemAsks(...args),
+    listBots: (signal, options) =>
+      read(signal, async (source) => {
+        const bots = await source.listBots(signal, options)
+        if (source !== current) {
+          throw new Error('Host changed')
+        }
+        return bots
+      }),
+    listThreads: (botId, signal) => read(signal, (source) => source.listThreads(botId, signal)),
+    listNeedsYouByChat: (botId, staleDays, signal) =>
+      read(signal, (source) => source.listNeedsYouByChat(botId, staleDays, signal)),
+    listItemAsks: (botId, chatId, signal, onMedia) =>
+      read(signal, (source) => source.listItemAsks(botId, chatId, signal, onMedia)),
     readBotAvatar: async (...args) => current?.readBotAvatar(...args),
     readImage: async (...args) => current?.readImage(...args) ?? null,
     readVisual: async (...args) =>
@@ -119,6 +160,8 @@ function hostSession(hostId: string | undefined) {
       stopHost?.()
       stopHost = undefined
       current = null
+      retry = undefined
+      pendingReads.forEach((cancel) => cancel())
     }
   }
 }
@@ -129,7 +172,8 @@ export function usePodHostFacade(
   reconnect: () => void
 ) {
   const session = useMemo(() => hostSession(hostId), [hostId])
-  useLayoutEffect(() => () => session.dispose(), [session])
   useLayoutEffect(() => session.bind(live, reconnect), [session, live, reconnect])
+  // Child layout cleanup needs the live client to hand alerts off before passive disposal.
+  useEffect(() => () => session.dispose(), [session])
   return useSyncExternalStore(session.subscribe, session.snapshot)
 }
