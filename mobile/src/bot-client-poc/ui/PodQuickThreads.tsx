@@ -15,6 +15,7 @@ import { podPressOrigin, type PodFocusTarget } from './PodOverlay'
 import { podContextMenu } from './pod-context-menu'
 import { PodFade, podFadeStops } from './PodFade'
 import { PlusIcon } from './PodIcons'
+import { podTabSpace } from './pod-tab-space'
 import { usePodTheme, POD_MIN_TAP_TARGET } from './pod-theme'
 
 export const POD_QUICK_HEIGHT = POD_MIN_TAP_TARGET
@@ -88,6 +89,7 @@ export function PodQuickThreads(props: PodQuickThreadsProps) {
             ]
               .filter(Boolean)
               .join('、')
+            const pick = () => props.onPick(thread)
             const actions = (origin: PodFocusTarget) => props.onActions(thread, origin)
             return (
               <Pressable
@@ -104,10 +106,11 @@ export function PodQuickThreads(props: PodQuickThreadsProps) {
                     actions(null)
                   }
                 }}
-                onPress={() => props.onPick(thread)}
+                onPress={pick}
                 delayLongPress={380}
                 onLongPress={(event) => actions(podPressOrigin(event))}
                 {...podContextMenu(actions, true)}
+                {...podTabSpace(pick)}
                 style={styles.target}
               >
                 <View
