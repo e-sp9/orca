@@ -58,9 +58,28 @@ export function podHostState(state: ConnectionState): PodHostLink['state'] {
   }
 }
 
-export function podConnectionPath(client: Pick<RpcClient, 'getActivePath'>): PodConnectionPath {
+export function podConnectionPath(
+  client: Pick<RpcClient, 'getActivePath' | 'getPendingPath'>,
+  endpoint?: string
+): PodConnectionPath {
   const path = client.getActivePath?.()
-  return path === 'relay' ? 'relay' : path === 'lan' || path === 'tailscale' ? 'direct' : 'unknown'
+  if (path === 'relay' || client.getPendingPath?.() === 'relay') {
+    return 'relay'
+  }
+  if (endpoint !== undefined) {
+    try {
+      const url = new URL(endpoint)
+      if (/(^|\.)relay\.onorca\.dev\.?$/i.test(url.hostname)) {
+        return 'relay'
+      }
+      if (url.protocol !== 'ws:' && url.protocol !== 'wss:') {
+        return 'unknown'
+      }
+    } catch {
+      return 'unknown'
+    }
+  }
+  return path === 'lan' || path === 'tailscale' ? 'direct' : 'unknown'
 }
 
 function writeOutcome(
@@ -84,7 +103,7 @@ const NOT_OPEN: PodWriteOutcome = {
 
 export function createRpcPodChat(deps: {
   client: RpcClient
-  host: { id: string; name: string }
+  host: { id: string; name: string; endpoint?: string }
   /** The host's runtime capabilities (`useHostStatusGates`), read at each write. */
   capabilities?: () => readonly string[]
   /** The waits before a read interrupted by a connection switch goes again (tests pass zeros). */
@@ -109,7 +128,7 @@ export function createRpcPodChat(deps: {
       return {
         hostId: host.id,
         name: host.name,
-        path: podConnectionPath(client),
+        path: podConnectionPath(client, host.endpoint),
         state: podHostState(client.getState()),
         ...(epoch === undefined ? {} : { epoch })
       }

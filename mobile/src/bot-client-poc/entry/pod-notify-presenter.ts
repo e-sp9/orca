@@ -1,3 +1,4 @@
+import { startPodKeepAlive } from './pod-keepalive'
 import { notifyJa } from '../locales/pod-notify-ja'
 import { Linking, Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
@@ -33,6 +34,7 @@ function ensureChannels() {
 }
 
 export const podNotifyPresenter: PodAlertPresenter = {
+  startKeepAlive: startPodKeepAlive,
   async checkPermission() {
     return (await getNotificationPermissionState()).granted
   },

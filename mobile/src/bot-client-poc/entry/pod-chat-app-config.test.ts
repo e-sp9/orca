@@ -207,8 +207,10 @@ describe('app.config.js', () => {
     expect(JSON.stringify(podChat)).not.toContain('PodChat')
     expect(podChat.android).not.toHaveProperty('googleServicesFile')
     expect(podChat).not.toHaveProperty('extra.eas.projectId')
-    // Everything else (plugins, entitlements) stays the official app's.
-    expect(withoutPodChatOptions(podChat.plugins)).toEqual(withoutPodChatOptions(official.plugins))
+    expect(withoutPodChatOptions(podChat.plugins)).toEqual([
+      ...withoutPodChatOptions(official.plugins),
+      './src/bot-client-poc/entry/with-sabo-keepalive.cjs'
+    ])
     expect(podChat.ios?.entitlements).toEqual(official.ios?.entitlements)
   })
 

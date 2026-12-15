@@ -58,6 +58,14 @@ describe('host link', () => {
     expect(podConnectionPath({ getActivePath: () => 'relay' })).toBe('relay')
     expect(podConnectionPath({})).toBe('unknown')
   })
+
+  it('does not keep a nominal LAN connection on a relay endpoint or a pending relay migration', () => {
+    const lan = { getActivePath: () => 'lan' as const }
+    expect(podConnectionPath(lan, 'ws://192.168.1.10:6768')).toBe('direct')
+    expect(podConnectionPath(lan, 'wss://relay.onorca.dev/')).toBe('relay')
+    expect(podConnectionPath(lan, 'orca-relay:unavailable')).toBe('unknown')
+    expect(podConnectionPath({ ...lan, getPendingPath: () => 'relay' })).toBe('relay')
+  })
 })
 
 describe('createRpcPodChat', () => {

@@ -5,6 +5,7 @@ import { podWatermark } from './pod-notify-model'
 const settings = z.object({
   enabledAt: z.number().optional(),
   enabled: z.boolean().default(false),
+  keepAlive: z.boolean().default(false),
   replies: z.boolean().default(true),
   questions: z.boolean().default(true),
   awayOnly: z.boolean().default(true)

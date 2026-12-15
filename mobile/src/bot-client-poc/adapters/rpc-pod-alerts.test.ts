@@ -95,3 +95,30 @@ it.each(['end', 'error'])(
     }
   }
 )
+
+it('backs off across accepted but empty streams until a valid live event arrives', () => {
+  vi.useFakeTimers()
+  const { client, streams } = fakeRpcClient({})
+  const close = rpcPodAlerts(client).subscribe(() => {})
+  try {
+    for (const delay of [1000, 2000, 5000, 15_000, 30_000, 30_000]) {
+      const count = streams.length
+      const receive = streams[count - 1]
+      receive(ready)
+      receive({ type: 'error' })
+      vi.advanceTimersByTime(delay - 1)
+      expect(streams).toHaveLength(count)
+      vi.advanceTimersByTime(1)
+      expect(streams).toHaveLength(count + 1)
+    }
+    const live = streams[6]
+    live(ready)
+    live(event)
+    live({ type: 'end' })
+    vi.advanceTimersByTime(1000)
+    expect(streams).toHaveLength(8)
+  } finally {
+    close()
+    vi.useRealTimers()
+  }
+})

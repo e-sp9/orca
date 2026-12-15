@@ -1,6 +1,6 @@
 // An in-memory host for previews and tests: same interface as the RPC adapter, with a streamed
 // reply so the UI's streaming path is exercised without a desktop. Demo data is generic on purpose.
-import { mockPodAlerts } from './mock-pod-alerts'
+import { mockPodAlertHost } from './mock-pod-alerts'
 import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
 import type { PodChatFacade, PodTranscriptListener } from '../core/pod-chat-facade'
 import {
@@ -8,7 +8,7 @@ import {
   podAnswerRequest,
   podPromptAnsweredLocally
 } from '../core/pod-ask-answer'
-import type { PodHostLink, PodTranscript } from '../core/pod-chat-model'
+import type { PodTranscript } from '../core/pod-chat-model'
 import type { MockBot, MockChat } from './mock-pod-chat-demo-data'
 import { podImageFormat } from '../core/pod-image-fit'
 import { podShownPreview } from '../core/pod-transcript-noise'
@@ -63,13 +63,6 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
   const listeners = new Map<string, Set<PodTranscriptListener>>()
   const uploads = new Map<string, string>()
   let nextId = 1
-
-  const host: PodHostLink = {
-    hostId: 'mock',
-    name: 'demo-desktop',
-    path: 'mock',
-    state: 'connected'
-  }
 
   const findChat = (chatId: string): { bot: MockBot; chat: MockChat } | null => {
     for (const bot of bots) {
@@ -159,9 +152,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
 
   return {
     source: 'mock',
-    alerts: options.demoAlerts ? mockPodAlerts(now) : undefined,
-    getHost: () => host,
-    subscribeHost: () => () => {},
+    ...mockPodAlertHost(now, options.demoAlerts),
     listBots: async () => mockListedBots(bots),
     async listThreads(botId) {
       const bot = bots.find((each) => each.bot.id === botId)

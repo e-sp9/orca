@@ -1,9 +1,36 @@
+import type { PodHostLink } from '../core/pod-chat-model'
 import { notifyJa } from '../locales/pod-notify-ja'
 import { chatPaneKey } from '../../../../src/shared/agent-session/view/chat-pane-address'
 import { botItemPaneKey } from '../../../../src/shared/bots/bot-notification-pane-keys'
 import type { PodAlertEvent, PodAlertFrame, PodAlertSource } from '../core/pod-notify-model'
 
-export function mockPodAlerts(now: () => number): PodAlertSource {
+export function mockPodAlertHost(now: () => number, enabled = false) {
+  const listeners = new Set<() => void>()
+  let host: PodHostLink = {
+    hostId: 'mock',
+    name: 'demo-desktop',
+    path: enabled ? 'direct' : 'mock',
+    state: 'connected'
+  }
+  return {
+    alerts: enabled
+      ? mockPodAlerts(now, (path) => {
+          host = { ...host, path }
+          listeners.forEach((listen) => listen())
+        })
+      : undefined,
+    getHost: () => host,
+    subscribeHost(listener: () => void) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    }
+  }
+}
+
+function mockPodAlerts(
+  now: () => number,
+  route: (path: 'direct' | 'relay') => void
+): PodAlertSource {
   const epoch = `demo-${now()}`
   const history: PodAlertEvent[] = []
   const listeners = new Set<(frame: PodAlertFrame) => void>()
@@ -25,6 +52,17 @@ export function mockPodAlerts(now: () => number): PodAlertSource {
       }
     },
     demo(action, view) {
+      if (action === 'direct' || action === 'relay') {
+        route(action)
+        return
+      }
+      if (action === 'delayed') {
+        setTimeout(() => {
+          this.demo?.('reply', null)
+          this.demo?.('item', null)
+        }, 12_000)
+        return
+      }
       const itemId = 'bot-item-ask:demo-item-12:e41'
       const next = () => ({ notificationEpoch: epoch, notificationSeq: ++seq })
       const add = (event: PodAlertEvent) => {

@@ -1,6 +1,11 @@
 export const notifyJa = {
   section: '通知',
   enabled: '通知を受け取る',
+  keepAlive: '接続を保って通知を受け取る',
+  direct:
+    'オンにすると、LAN または Tailscale で直接接続中はほかのアプリを使っていても通知が届きます。電池の消費が増えます。',
+  relay: 'Relay 接続中は常駐しません。LAN または Tailscale で直接接続すると使えます。',
+  unsupported: '接続を保つ機能は Android アプリで使えます。',
   replies: '返信の完了',
   questions: '確認と質問',
   awayOnly: 'Mac を使っている間は通知しない',
@@ -18,6 +23,9 @@ export const notifyJa = {
   readFailure: 'チャットを読み込めなかったため、Home を開きました',
   demo: {
     section: '通知のデモ',
+    delayed: '12秒後に返信と質問を通知',
+    direct: '直接接続に切り替える',
+    relay: 'Relay に切り替える',
     reply: '別チャットの返信',
     item: 'Bot の質問',
     dismiss: '質問を取り消す',

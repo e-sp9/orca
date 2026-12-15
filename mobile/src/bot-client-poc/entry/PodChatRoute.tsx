@@ -1,3 +1,4 @@
+import { openPodDirectAlerts } from './pod-direct-alerts'
 // Wires PodChat into the official app: the first paired desktop through the shared host client
 // (Direct / Relay, E2EE, reconnect all upstream's), the official pairing screens, and the official
 // photo picker. Only a PodChat build has this route (any other goes home), and `?demo=1` runs the
@@ -75,7 +76,7 @@ function PodAlertRoute(params: { demo: boolean; usage?: string; alerts: boolean 
       selected={selected}
       target={target}
       onHandled={() => setTarget(null)}
-      demoAlerts={params.alerts}
+      demoAlerts={params.alerts || selected === 'mock'}
     />
   )
 }
@@ -134,11 +135,14 @@ function PodChatScreen({
   const rpc = useMemo(
     () =>
       client && host
-        ? createRpcPodChat({
-            client,
-            host: { id: host.id, name: host.personalName ?? host.name },
-            capabilities: () => capabilities.current
-          })
+        ? {
+            ...createRpcPodChat({
+              client,
+              host: { id: host.id, name: host.personalName ?? host.name, endpoint: host.endpoint },
+              capabilities: () => capabilities.current
+            }),
+            openDirectAlerts: () => openPodDirectAlerts(host, client)
+          }
         : null,
     [client, host]
   )

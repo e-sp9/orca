@@ -35,7 +35,15 @@ export type PodWatermark = z.infer<typeof podWatermark>
 export type PodAlertTarget = z.infer<typeof podAlertData>['sabo']
 export type PodAlertEvent = z.infer<typeof podAlertEvent>
 export type PodAlertFrame = z.infer<typeof podAlertReady> | PodAlertEvent
-export type PodDemoAlert = 'reply' | 'item' | 'dismiss' | 'current' | 'catchup'
+export type PodDemoAlert =
+  | 'reply'
+  | 'item'
+  | 'dismiss'
+  | 'current'
+  | 'catchup'
+  | 'delayed'
+  | 'relay'
+  | 'direct'
 export type PodAlertSource = {
   demo?(action: PodDemoAlert, view: PodAlertView | null): void
   subscribe(listener: (frame: PodAlertFrame) => void): () => void
@@ -58,6 +66,7 @@ export type PodAlert = {
   data: z.infer<typeof podAlertData>
 }
 export type PodAlertPresenter = {
+  startKeepAlive?(stopped: () => void): () => void
   checkPermission(): Promise<boolean>
   requestPermission(): Promise<boolean>
   openSettings(): Promise<void>

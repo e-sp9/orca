@@ -1,3 +1,4 @@
+import { podNotifyBackoff } from './pod-notify-backoff'
 import type {
   PodAlertEvent,
   PodAlertPresenter,
@@ -14,6 +15,7 @@ export function startPodAlerts(
   current: () => PodAlertContext
 ) {
   const stop = new AbortController()
+  const retry = podNotifyBackoff()
   let mark: PodWatermark | null | undefined
   let liveSeq: number | undefined
   const concurrent = new Map<string, number>()
@@ -79,6 +81,7 @@ export function startPodAlerts(
   }
 
   async function catchUp(activeEpoch: string) {
+    retry.cancel()
     sync?.abort()
     const read = new AbortController()
     sync = read
@@ -119,6 +122,9 @@ export function startPodAlerts(
       }
       concurrent.clear()
       liveSeq = undefined
+      retry.reset()
+    } else {
+      retry.schedule(() => void catchUp(activeEpoch))
     }
     sync = undefined
   }
@@ -154,7 +160,9 @@ export function startPodAlerts(
     close() {
       stop.abort()
       sync?.abort()
+      retry.cancel()
       unsubscribe()
+      return ordered
     }
   }
 }

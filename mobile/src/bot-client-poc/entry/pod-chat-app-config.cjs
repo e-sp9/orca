@@ -116,7 +116,7 @@ function withPodChatAppConfig(config, env = process.env) {
       : {}),
     android,
     ios,
-    plugins
+    plugins: [...(plugins ?? []), './src/bot-client-poc/entry/with-sabo-keepalive.cjs']
   }
 }
 

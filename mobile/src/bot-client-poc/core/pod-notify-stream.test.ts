@@ -197,3 +197,31 @@ it('saves a live delivery that finishes after close without delivering later que
   await vi.waitFor(async () => expect(await store.load()).toEqual({ epoch: 'e', seq: 1 }))
   expect(presenter.show).toHaveBeenCalledOnce()
 })
+
+it('repairs a failed replay while still connected without displaying the live overlap twice', async () => {
+  vi.useFakeTimers()
+  const gap = { ...alert(2), notificationId: 'gap' }
+  let attempt = 0
+  const { stream, store, presenter, emit } = connect(
+    async () => {
+      if (++attempt < 3) {
+        throw new Error('temporarily unavailable')
+      }
+      return { epoch: 'e', notifications: [gap, alert(3)] }
+    },
+    { epoch: 'e', seq: 1 }
+  )
+  try {
+    emit(ready)
+    emit(alert(3))
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(await store.load()).toEqual({ epoch: 'e', seq: 1 })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await store.load()).toEqual({ epoch: 'e', seq: 3 })
+    expect(presenter.show).toHaveBeenCalledTimes(2)
+    expect(presenter.show).toHaveBeenLastCalledWith(expect.objectContaining({ body: '2' }))
+  } finally {
+    stream.close()
+    vi.useRealTimers()
+  }
+})

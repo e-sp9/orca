@@ -1,7 +1,7 @@
 import { notifyJa } from '../locales/pod-notify-ja'
 import { PodGroup, PodGroupHeading, PodGroupNote, PodGroupRow, PodSwitch } from './PodSettingsGroup'
 import { DesktopIcon, CheckIcon } from './PodIcons'
-import { ChatIcon, PulseIcon, RefreshIcon, SettingsIcon } from './PodMenuIcons'
+import { ChatIcon, PinIcon, PulseIcon, RefreshIcon, SettingsIcon } from './PodMenuIcons'
 import type { PodNotifyControls } from './use-pod-alerts'
 import type { PodDemoAlert } from '../core/pod-notify-model'
 
@@ -9,10 +9,20 @@ const rows = [
   { key: 'enabled', Icon: PulseIcon },
   { key: 'replies', Icon: CheckIcon },
   { key: 'questions', Icon: ChatIcon },
-  { key: 'awayOnly', Icon: DesktopIcon }
+  { key: 'awayOnly', Icon: DesktopIcon },
+  { key: 'keepAlive', Icon: PinIcon }
 ] as const
 
-const actions: PodDemoAlert[] = ['reply', 'item', 'dismiss', 'current', 'catchup']
+const actions: PodDemoAlert[] = [
+  'delayed',
+  'relay',
+  'direct',
+  'reply',
+  'item',
+  'dismiss',
+  'current',
+  'catchup'
+]
 
 export function PodNotifySettings({
   controls,
@@ -21,7 +31,9 @@ export function PodNotifySettings({
   controls: PodNotifyControls
   onClose: () => void
 }) {
-  const { settings, permission, demo } = controls
+  const { settings, permission, demo, keepAliveSupported, path } = controls
+  const note =
+    path === 'relay' ? notifyJa.relay : !keepAliveSupported ? notifyJa.unsupported : notifyJa.direct
   return (
     <>
       <PodGroupHeading>{notifyJa.section}</PodGroupHeading>
@@ -36,7 +48,7 @@ export function PodNotifySettings({
               accessibilityLabel={notifyJa[key]}
               accessibilityRole="switch"
               accessibilityState={{ checked: settings[key] }}
-              disabled={controls.disabled}
+              disabled={controls.disabled || (key === 'keepAlive' && !keepAliveSupported)}
               onPress={() => controls.toggle(key)}
               control={<PodSwitch on={settings[key]} />}
               testID={`pod-notify-${key}`}
@@ -64,7 +76,9 @@ export function PodNotifySettings({
           ? settings.enabled
             ? notifyJa.revoked
             : notifyJa.denied
-          : notifyJa.delivery}
+          : settings.enabled
+            ? note
+            : notifyJa.delivery}
       </PodGroupNote>
       {demo && settings.enabled ? (
         <>
@@ -73,11 +87,13 @@ export function PodNotifySettings({
             {actions.map((key) => (
               <PodGroupRow
                 key={key}
-                first={key === 'reply'}
+                first={key === 'delayed'}
                 label={notifyJa.demo[key]}
                 icon={(color) => <ChatIcon color={color} size={18} />}
                 onPress={() => {
-                  onClose()
+                  if (key !== 'direct' && key !== 'relay') {
+                    onClose()
+                  }
                   demo(key)
                 }}
               />

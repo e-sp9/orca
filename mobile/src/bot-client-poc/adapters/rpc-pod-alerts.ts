@@ -1,3 +1,4 @@
+import { podNotifyBackoff } from '../core/pod-notify-backoff'
 import * as z from 'zod'
 import { salvagingArray } from '../../../../src/shared/validation/zod-salvage'
 import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
@@ -33,10 +34,10 @@ export function rpcPodAlerts(client: RpcClient): PodAlertSource {
       let closed = false
       type Wire = { stop?: () => void; ready: boolean }
       let wire: Wire | undefined
-      let retry: ReturnType<typeof setTimeout> | undefined
+      const retry = podNotifyBackoff()
 
       function open() {
-        if (closed || wire || retry) {
+        if (closed || wire || retry.pending()) {
           return
         }
         const current: Wire = { ready: false }
@@ -55,16 +56,15 @@ export function rpcPodAlerts(client: RpcClient): PodAlertSource {
               wire = undefined
               if (current.ready) {
                 // Even a host that immediately ends every accepted stream must not spin.
-                retry = setTimeout(() => {
-                  retry = undefined
-                  open()
-                }, 1000)
+                retry.schedule(open)
               }
               current.stop?.()
               return
             }
             if (data.type === 'ready') {
               current.ready = true
+            } else {
+              retry.reset()
             }
             listener(data)
           })
@@ -86,7 +86,7 @@ export function rpcPodAlerts(client: RpcClient): PodAlertSource {
       return () => {
         closed = true
         unwatch()
-        clearTimeout(retry)
+        retry.cancel()
         const active = wire
         wire = undefined
         active?.stop?.()

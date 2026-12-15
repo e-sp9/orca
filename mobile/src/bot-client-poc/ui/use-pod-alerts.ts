@@ -1,22 +1,23 @@
 import { notifyJa } from '../locales/pod-notify-ja'
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from 'react'
 import { AppState } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodAlertTarget, PodAlertPresenter, PodDemoAlert } from '../core/pod-notify-model'
 import {
   POD_NOTIFY_DEFAULTS,
   podNotifySettings,
-  podNotifyWatermark,
   type PodNotifySettings
 } from '../core/pod-notify-settings'
-import { startPodAlerts } from '../core/pod-notify-stream'
+import { createPodAlertRuntime } from '../core/pod-notify-runtime'
 import {
   podAlertDestination,
   type PodAlertDestination,
   type PodNotifyBot
 } from '../core/pod-notify-target'
 import { usePodStored } from './use-pod-stored'
+
+const runtime = createPodAlertRuntime(AsyncStorage)
 
 type NotifySwitch = Exclude<keyof PodNotifySettings, 'enabledAt'>
 
@@ -35,7 +36,7 @@ export function usePodAlerts(input: {
 }) {
   const { facade, presenter, botId, chatId, itemsChatId, settingsOpen, target, loaded } = input
   const { alerts, source } = facade
-  const { hostId } = facade.getHost()
+  const { hostId, path } = facade.getHost()
   const store = useMemo(() => podNotifySettings(AsyncStorage, source === 'mock'), [source])
   const saved = usePodStored<PodNotifySettings, Partial<PodNotifySettings>>(
     store,
@@ -76,32 +77,24 @@ export function usePodAlerts(input: {
     }
   }, [watchPermission, presenter, settings.enabled, settingsOpen])
 
-  const context = useEffectEvent(() => ({
-    settings,
-    hostId,
-    bots: input.bots,
-    view: AppState.currentState === 'active' ? view : null
-  }))
-  useEffect(() => {
-    if (!presenter || !alerts || !loaded || !settings.enabled) {
+  useLayoutEffect(() => {
+    if (!presenter || !alerts) {
       return
     }
-    const active = startPodAlerts(
-      alerts,
-      podNotifyWatermark(AsyncStorage, hostId, settings.enabledAt),
-      presenter,
-      () => context()
+    runtime.setForeground(AppState.currentState === 'active')
+    const unmount = runtime.mount({ facade, presenter, view: null })
+    const sub = AppState.addEventListener('change', (state) =>
+      runtime.setForeground(state === 'active')
     )
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        active.resume()
-      }
-    })
     return () => {
       sub.remove()
-      active.close()
+      unmount()
     }
-  }, [alerts, presenter, loaded, hostId, settings.enabled, settings.enabledAt])
+  }, [facade, alerts, presenter])
+
+  useLayoutEffect(() => {
+    runtime.setView(facade, botId ? { hostId, botId, chatId, itemsChatId } : null)
+  }, [facade, presenter, botId, hostId, chatId, itemsChatId])
 
   useEffect(() => {
     if (!botId || !presenter) {
@@ -152,7 +145,9 @@ export function usePodAlerts(input: {
     }
     if (key === 'enabled') {
       setPermission('idle')
+      saved.change({ enabled: false, keepAlive: false }, 'loaded')
       void presenter.clearAll().catch(() => {})
+      return
     }
     saved.change((previous) => ({ [key]: !previous[key] }), 'loaded')
   }
@@ -160,6 +155,8 @@ export function usePodAlerts(input: {
   return presenter
     ? {
         settings,
+        path,
+        keepAliveSupported: !!presenter.startKeepAlive,
         permission,
         disabled: saved.status !== 'loaded' || permission === 'asking',
         toggle: (key: NotifySwitch) => void toggle(key),
