@@ -16,7 +16,10 @@ import {
 import type { PodBotNotice } from '../core/pod-chat-facade'
 
 /** What one event says to PodChat's screens; null for events about anything else. */
-export function podBotNoticeOf(event: SharedClientEvent): PodBotNotice | null {
+export function podBotNoticeOf(
+  event: SharedClientEvent,
+  interest?: 'catalog'
+): PodBotNotice | null {
   if (event.type === 'ready') {
     return { kind: 'ready', replayed: 'replayed' in event && event.replayed === true }
   }
@@ -27,18 +30,20 @@ export function podBotNoticeOf(event: SharedClientEvent): PodBotNotice | null {
     return null
   }
   const scope = readBotChangeScope(event)
-  if (!botChangeConcerns(scope, { kinds: BOT_WORK_KINDS })) {
+  const kinds = interest === 'catalog' ? (['bot'] as const) : BOT_WORK_KINDS
+  if (!botChangeConcerns(scope, { kinds })) {
     return null
   }
-  return { kind: 'changed', botIds: botChangeBotIds(scope, BOT_WORK_KINDS) }
+  return { kind: 'changed', botIds: botChangeBotIds(scope, kinds) }
 }
 
 export function subscribeRpcPodBotChanges(
   client: SharedClientEventsClient,
-  listener: (notice: PodBotNotice) => void
+  listener: (notice: PodBotNotice) => void,
+  interest?: 'catalog'
 ): () => void {
   return subscribeSharedClientEvents(client, (event) => {
-    const notice = podBotNoticeOf(event)
+    const notice = podBotNoticeOf(event, interest)
     if (notice) {
       listener(notice)
     }

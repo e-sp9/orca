@@ -143,7 +143,11 @@ export function PodGroupRow({
       disabled={disabled}
       accessibilityState={{ ...accessibilityState, disabled }}
       accessibilityLabel={accessibilityLabel}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: theme.surfaceHover }]}
+      style={({ pressed }) => [
+        styles.row,
+        disabled && styles.disabled,
+        pressed && { backgroundColor: theme.surfaceHover }
+      ]}
     >
       {content}
     </Pressable>
@@ -267,6 +271,7 @@ const styles = StyleSheet.create({
     paddingRight: 14,
     paddingVertical: 8
   },
+  disabled: { opacity: 0.5 },
   switchBody: { flexWrap: 'nowrap' },
   switchLabel: { fontSize: 15 },
   bodyStacked: {

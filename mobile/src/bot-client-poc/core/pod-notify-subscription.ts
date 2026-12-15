@@ -79,7 +79,7 @@ export function subscribePodHost(
     if (notice.kind === 'changed' || (notice.kind === 'ready' && notice.replayed)) {
       void refresh()
     }
-  })
+  }, 'catalog')
   void refresh()
 
   return {

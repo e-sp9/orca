@@ -132,19 +132,32 @@ function PodChatScreen({
     () => (demo ? createMockPodChat({ demoAlerts, usage: usage ?? undefined }) : null),
     [demo, usage, demoAlerts]
   )
+  const id = host?.id
+  const name = host?.personalName ?? host?.name
+  const endpoint = host?.endpoint
+  const publicKeyB64 = host?.publicKeyB64
+  const latestHost = useRef(host)
+  useLayoutEffect(() => {
+    latestHost.current = host
+  }, [host])
   const rpc = useMemo(
     () =>
-      client && host
+      client && id !== undefined && name !== undefined && endpoint !== undefined
         ? {
             ...createRpcPodChat({
               client,
-              host: { id: host.id, name: host.personalName ?? host.name, endpoint: host.endpoint },
+              host: { id, name, endpoint },
               capabilities: () => capabilities.current
             }),
-            openDirectAlerts: () => openPodDirectAlerts(host, client)
+            openDirectAlerts: () => {
+              const selectedHost = latestHost.current
+              return selectedHost?.id === id && selectedHost.publicKeyB64 === publicKeyB64
+                ? openPodDirectAlerts(selectedHost, client)
+                : null
+            }
           }
         : null,
-    [client, host]
+    [client, id, name, endpoint, publicKeyB64]
   )
 
   // The official picker reads each photo; the official fitter's rules shrink it on this screen's

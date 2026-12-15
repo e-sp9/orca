@@ -1,5 +1,5 @@
 import type { PodChatFacade } from './pod-chat-facade'
-import type { PodAlertPresenter, PodAlertView } from './pod-notify-model'
+import type { PodAlertPresenter, PodAlertView, PodKeepAlive } from './pod-notify-model'
 import {
   POD_NOTIFY_DEFAULTS,
   podNotifySettings,
@@ -9,6 +9,8 @@ import {
 import { subscribePodHost } from './pod-notify-subscription'
 import type { PodKeyValueStorage } from './pod-stored'
 import { storedEntry } from './pod-stored-entry'
+
+const RECONNECT_LIMIT_MS = 15 * 60_000
 
 type Screen = {
   facade: PodChatFacade
@@ -21,6 +23,7 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
   let session: ReturnType<typeof attach> | undefined
   let flushed = Promise.resolve()
   let foreground = false
+  let activation = 0
 
   function attach(screen: Screen) {
     const { presenter, facade } = screen
@@ -34,7 +37,9 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
     let closed = false
     let transport = facade
     let release: (() => void) | undefined
-    let stop: (() => void) | undefined
+    let service: PodKeepAlive | undefined
+    let deferredAt: number | undefined
+    let deadline: ReturnType<typeof setTimeout> | undefined
     let stream: ReturnType<typeof subscribePodHost> | undefined
     let unwatch = transport.subscribeHost(sync)
     let unsubscribe: (() => void) | undefined
@@ -47,8 +52,10 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
       }
     }
     function stopService() {
-      stop?.()
-      stop = undefined
+      clearTimeout(deadline)
+      deadline = undefined
+      service?.stop()
+      service = undefined
     }
     function close() {
       if (closed) {
@@ -73,10 +80,33 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
       const direct = host.path === 'direct' && host.hostId === hostId
       if (!settings.enabled || !settings.keepAlive || !direct || host.state === 'disconnected') {
         stopService()
-      } else if (!stop && mounted && foreground && host.state === 'connected') {
-        stop = presenter.startKeepAlive?.(() => saved.change({ keepAlive: false }, 'loaded'))
+      } else if (host.state === 'connecting') {
+        if (service && deadline === undefined) {
+          service.setReconnecting(true)
+          deadline = setTimeout(() => {
+            stopService()
+            if (!mounted) {
+              close()
+            }
+          }, RECONNECT_LIMIT_MS)
+        }
+      } else if (service && deadline !== undefined) {
+        clearTimeout(deadline)
+        deadline = undefined
+        service.setReconnecting(false)
+      } else if (!service && mounted && foreground && deferredAt !== activation) {
+        const attempt = activation
+        service = presenter.startKeepAlive?.((reason) => {
+          stopService()
+          if (reason === 'deferred') {
+            deferredAt = attempt
+            sync()
+          } else {
+            saved.change({ keepAlive: false }, 'loaded')
+          }
+        })
       }
-      if (!mounted && !stop) {
+      if (!mounted && !service) {
         close()
         return
       }
@@ -111,7 +141,7 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
       detach() {
         mounted = false
         screen.view = null
-        if (!stop || foreground) {
+        if (!service || foreground) {
           close()
           return
         }
@@ -153,6 +183,7 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
     setForeground(active: boolean) {
       foreground = active
       if (active) {
+        activation++
         session?.resume()
       }
     },

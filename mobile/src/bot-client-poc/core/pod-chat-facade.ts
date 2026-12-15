@@ -59,7 +59,7 @@ export interface PodChatFacade {
   listThreads(botId: string, signal?: AbortSignal): Promise<PodThread[]>
   /** The host's announcements that its bots changed (chats, replies, workers). Absent where none
    *  come (the demo host). Returns the unsubscribe. */
-  subscribeBotChanges?(listener: (notice: PodBotNotice) => void): () => void
+  subscribeBotChanges?(listener: (notice: PodBotNotice) => void, scope?: 'catalog'): () => void
   /** A new chat with the bot; resolves to its chat id. */
   startThread(botId: string): Promise<string>
   /** Whether `deleteThread` can reach the host now; absent where the host never deletes. */

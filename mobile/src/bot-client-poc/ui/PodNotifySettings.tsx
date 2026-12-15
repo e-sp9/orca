@@ -32,8 +32,11 @@ export function PodNotifySettings({
   onClose: () => void
 }) {
   const { settings, permission, demo, keepAliveSupported, path } = controls
-  const note =
-    path === 'relay' ? notifyJa.relay : !keepAliveSupported ? notifyJa.unsupported : notifyJa.direct
+  const note = !keepAliveSupported
+    ? notifyJa.unsupported
+    : path === 'relay'
+      ? notifyJa.relay
+      : notifyJa.direct
   return (
     <>
       <PodGroupHeading>{notifyJa.section}</PodGroupHeading>
@@ -71,15 +74,11 @@ export function PodNotifySettings({
           />
         ) : null}
       </PodGroup>
-      <PodGroupNote>
-        {permission === 'denied'
-          ? settings.enabled
-            ? notifyJa.revoked
-            : notifyJa.denied
-          : settings.enabled
-            ? note
-            : notifyJa.delivery}
-      </PodGroupNote>
+      {permission === 'denied' ? (
+        <PodGroupNote>{settings.enabled ? notifyJa.revoked : notifyJa.denied}</PodGroupNote>
+      ) : null}
+      <PodGroupNote>{notifyJa.delivery}</PodGroupNote>
+      {settings.enabled ? <PodGroupNote>{note}</PodGroupNote> : null}
       {demo && settings.enabled ? (
         <>
           <PodGroupHeading>{notifyJa.demo.section}</PodGroupHeading>

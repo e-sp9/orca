@@ -3,8 +3,8 @@ export const notifyJa = {
   enabled: '通知を受け取る',
   keepAlive: '接続を保って通知を受け取る',
   direct:
-    'オンにすると、LAN または Tailscale で直接接続中はほかのアプリを使っていても通知が届きます。電池の消費が増えます。',
-  relay: 'Relay 接続中は常駐しません。LAN または Tailscale で直接接続すると使えます。',
+    'LAN または Tailscale で接続を保つと、ほかのアプリを使っている間も通知が届きます。電池の消費が増えます。15分間つながらないと再接続を中断します。',
+  relay: 'Relay では接続を保てません。LAN または Tailscale で直接接続すると使えます。',
   unsupported: '接続を保つ機能は Android アプリで使えます。',
   replies: '返信の完了',
   questions: '確認と質問',
@@ -16,7 +16,7 @@ export const notifyJa = {
   revoked: '端末の設定で Sabo の通知を許可してください。',
   denied: '端末の設定で通知を許可してから、もう一度オンにしてください。',
   delivery:
-    'Sabo を開いている間と、閉じた直後に届きます。届かなかった通知は、Sabo に戻ったときに最大3件まで表示します。',
+    '通常は Sabo を開いている間と、閉じた直後に通知が届きます。届かなかった通知は、Sabo に戻ったときに最大3件まで表示します。',
   missingHost: '接続先が見つからないため、一覧を開きました',
   missingBot: 'Bot が見つからないため、一覧を開きました',
   missingChat: 'チャットが見つからないため、Home を開きました',

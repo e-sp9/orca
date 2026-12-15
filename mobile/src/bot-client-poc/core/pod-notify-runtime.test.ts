@@ -21,8 +21,12 @@ function phone() {
   const runtime = createPodAlertRuntime(storage)
   const desktop = createMockPodChat({ demoAlerts: true })
   const shown: PodAlert[] = []
-  let service: (() => void) | undefined
+  let service: ((reason: 'stopped' | 'deferred') => void) | undefined
   let held = false
+  const reconnecting: boolean[] = []
+  const getHost = desktop.getHost
+  let connecting = false
+  desktop.getHost = () => (connecting ? { ...getHost(), state: 'connecting' } : getHost())
   const facade = {
     ...desktop,
     source: 'rpc' as const,
@@ -42,8 +46,13 @@ function phone() {
         throw new Error('second service')
       }
       service = stop
-      return () => {
-        service = undefined
+      return {
+        stop: () => {
+          service = undefined
+        },
+        setReconnecting: (value) => {
+          reconnecting.push(value)
+        }
       }
     },
     checkPermission: async () => true,
@@ -60,10 +69,15 @@ function phone() {
     facade,
     runtime,
     shown,
+    reconnecting,
+    connect(value: boolean) {
+      connecting = !value
+      desktop.alerts?.demo?.('direct', null)
+    },
     mount: () => runtime.mount({ facade, presenter, view: null }),
     running: () => !!service,
     held: () => held,
-    stop: () => service?.(),
+    stop: () => service?.('stopped'),
     settings: podNotifySettings(storage),
     watermark: podNotifyWatermark(storage, 'mock')
   }
@@ -136,4 +150,35 @@ it('fences queued live frames synchronously when the shared setting is turned of
   expect(app.shown).toEqual([])
   expect((await app.watermark.load())?.seq).toBe(0)
   detach()
+})
+
+it('bounds one continuous outage across handoff without losing opt-in', async () => {
+  const app = phone()
+  app.runtime.setForeground(true)
+  const detach = app.mount()
+  await vi.waitFor(() => expect(app.running()).toBe(true))
+  vi.useFakeTimers()
+  try {
+    app.runtime.setForeground(false)
+    app.connect(false)
+    vi.advanceTimersByTime(14 * 60_000)
+    app.connect(true)
+    app.connect(false)
+    vi.advanceTimersByTime(10 * 60_000)
+    detach()
+    app.connect(false)
+    expect(app.held()).toBe(true)
+    expect(app.reconnecting).toEqual([true, false, true])
+    vi.advanceTimersByTime(5 * 60_000)
+    expect(app.running()).toBe(false)
+    expect(app.held()).toBe(false)
+    expect((await app.settings.load())?.keepAlive).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
+  app.connect(true)
+  const leave = app.mount()
+  app.runtime.setForeground(true)
+  await vi.waitFor(() => expect(app.running()).toBe(true))
+  leave()
 })

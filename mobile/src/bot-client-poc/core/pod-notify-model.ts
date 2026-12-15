@@ -65,8 +65,12 @@ export type PodAlert = {
   body: string
   data: z.infer<typeof podAlertData>
 }
+export type PodKeepAlive = {
+  stop(): void
+  setReconnecting(reconnecting: boolean): void
+}
 export type PodAlertPresenter = {
-  startKeepAlive?(stopped: () => void): () => void
+  startKeepAlive?(ended: (reason: 'stopped' | 'deferred') => void): PodKeepAlive
   checkPermission(): Promise<boolean>
   requestPermission(): Promise<boolean>
   openSettings(): Promise<void>

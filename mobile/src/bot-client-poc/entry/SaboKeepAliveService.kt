@@ -29,7 +29,13 @@ private const val STOP = "dev.esp9.podchat.STOP"
 private const val RUN = "run"
 
 // Owned by the main thread. A late stop must never cancel a newer start.
-private var requested: String? = null
+private class Request(val run: String) {
+  var service: SaboKeepAliveService? = null
+  var reconnecting = false
+}
+
+private var requested: Request? = null
+private var starting = false
 
 class SaboKeepAlivePackage : ReactPackage {
   override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> =
@@ -47,53 +53,66 @@ class SaboKeepAliveModule(private val context: ReactApplicationContext) :
   fun start(run: String, result: Promise) {
     UiThreadUtil.runOnUiThread {
       if (context.lifecycleState != LifecycleState.RESUMED || context.currentActivity == null) {
-        result.resolve(false)
+        result.resolve("deferred")
         return@runOnUiThread
       }
       try {
-        val intent = Intent(context, SaboKeepAliveService::class.java).putExtra(RUN, run)
-        ContextCompat.startForegroundService(context, intent)
-        requested = run
-        result.resolve(true)
+        // A pending start can serve the latest run even after an off/on pair.
+        if (!starting) {
+          val intent = Intent(context, SaboKeepAliveService::class.java)
+          checkNotNull(ContextCompat.startForegroundService(context, intent))
+          starting = true
+        }
+        requested = Request(run)
+        result.resolve("started")
       } catch (_: RuntimeException) {
-        result.resolve(false)
+        result.resolve("rejected")
       }
+    }
+  }
+
+  @ReactMethod
+  fun setReconnecting(run: String, reconnecting: Boolean) {
+    UiThreadUtil.runOnUiThread {
+      val request = requested?.takeIf { it.run == run } ?: return@runOnUiThread
+      request.reconnecting = reconnecting
+      request.service?.updateNotification(reconnecting)
     }
   }
 
   @ReactMethod
   fun stop(run: String) {
     UiThreadUtil.runOnUiThread {
-      if (requested == run) {
-        requested = null
-        context.stopService(Intent(context, SaboKeepAliveService::class.java))
-      }
+      val request = requested?.takeIf { it.run == run } ?: return@runOnUiThread
+      requested = null
+      // Until promotion, cancellation is consumed by onStartCommand.
+      request.service?.shutdown()
     }
   }
 }
 
 class SaboKeepAliveService : Service() {
-  private var running: String? = null
+  private var running: Request? = null
   private val react get() = (application as ReactApplication).reactHost?.currentReactContext
+  private val manager get() = getSystemService(NotificationManager::class.java)
 
   override fun onBind(intent: Intent?) = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    val run = intent?.getStringExtra(RUN)
-    if (run == null || run != requested) {
-      if (requested == null) stopSelf(startId)
+    val request = requested
+    if (intent?.action == STOP) {
+      if (request != null && request.service === this && request.run == intent.getStringExtra(RUN)) {
+        requested = null
+        shutdown()
+      } else if (request == null && !starting) {
+        stopSelf(startId)
+      }
       return START_NOT_STICKY
     }
-    if (intent.action == STOP) {
-      finishRun()
-      stopSelf(startId)
-      return START_NOT_STICKY
-    }
-    if (run == running) return START_NOT_STICKY
-    finishRun()
-    running = run
+
+    starting = false
+    running = request
     try {
-      val manager = getSystemService(NotificationManager::class.java)
       if (Build.VERSION.SDK_INT >= 26) {
         manager.createNotificationChannel(
           NotificationChannel(CHANNEL, "直接接続", NotificationManager.IMPORTANCE_LOW).apply {
@@ -103,41 +122,66 @@ class SaboKeepAliveService : Service() {
           }
         )
       }
-      val stop = PendingIntent.getService(
-        this, 0, Intent(this, SaboKeepAliveService::class.java).setAction(STOP).putExtra(RUN, run),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-      )
-      val notification = NotificationCompat.Builder(this, CHANNEL)
-        .setSmallIcon(R.drawable.notification_icon)
-        .setContentTitle("Sabo")
-        .setContentText("直接接続を保って通知を待機中")
-        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        .setOngoing(true)
-        .setSilent(true)
-        .addAction(0, "停止", stop)
-        .build()
       val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-      ServiceCompat.startForeground(this, 584, notification, type)
+      ServiceCompat.startForeground(this, 584, notification(request?.reconnecting == true), type)
+      if (request == null) {
+        shutdown()
+        return START_NOT_STICKY
+      }
+      request.service = this
       val context = checkNotNull(react)
       check(context.hasActiveReactInstance())
-      val data = Arguments.createMap().apply { putString(RUN, run) }
+      val data = Arguments.createMap().apply { putString(RUN, request.run) }
       // Use the existing JS process without HeadlessJsTaskService's unbounded partial wake lock.
       HeadlessJsTaskContext.getInstance(context).startTask(
         HeadlessJsTaskConfig("SaboKeepAlive", data, 0L, true)
       )
     } catch (_: RuntimeException) {
-      finishRun()
-      stopSelf(startId)
+      shutdown()
     }
     return START_NOT_STICKY
   }
 
-  private fun finishRun() {
-    val run = running ?: return
-    running = null
-    if (run == requested) requested = null
+  private fun notification(reconnecting: Boolean) = NotificationCompat.Builder(this, CHANNEL)
+    .setSmallIcon(R.drawable.notification_icon)
+    .setContentTitle("Sabo")
+    .setContentText(if (reconnecting) "直接接続を再試行中" else "直接接続を保って通知を待機中")
+    .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+    .setOngoing(true)
+    .setSilent(true)
+    .apply {
+      running?.run?.let { run ->
+        val stop = PendingIntent.getService(
+          this@SaboKeepAliveService, run.hashCode(),
+          Intent(this@SaboKeepAliveService, SaboKeepAliveService::class.java)
+            .setAction(STOP).putExtra(RUN, run),
+          PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        addAction(0, "停止", stop)
+      }
+    }
+    .build()
+
+  fun updateNotification(reconnecting: Boolean) {
+    try {
+      manager.notify(584, notification(reconnecting))
+    } catch (_: RuntimeException) {
+      shutdown()
+    }
+  }
+
+  fun shutdown() {
     ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-    react?.takeIf { it.hasActiveReactInstance() }?.emitDeviceEvent("SaboKeepAliveStopped", run)
+    finishRun()
+    stopSelf()
+  }
+
+  private fun finishRun() {
+    val request = running ?: return
+    running = null
+    request.service = null
+    if (request === requested) requested = null
+    react?.takeIf { it.hasActiveReactInstance() }?.emitDeviceEvent("SaboKeepAliveStopped", request.run)
   }
 
   override fun onDestroy() {

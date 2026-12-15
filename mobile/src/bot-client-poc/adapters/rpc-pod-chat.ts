@@ -144,7 +144,7 @@ export function createRpcPodChat(deps: {
     listBots: lists.listBots,
     readBotAvatar: lists.readBotAvatar,
     listThreads: lists.listThreads,
-    subscribeBotChanges: (listener) => subscribeRpcPodBotChanges(client, listener),
+    subscribeBotChanges: (listener, scope) => subscribeRpcPodBotChanges(client, listener, scope),
     subscribeUsage: usage.subscribeUsage,
     refreshUsage: usage.refreshUsage,
     readStaleUsage: usage.readStaleUsage,

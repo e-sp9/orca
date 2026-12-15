@@ -77,6 +77,7 @@ export function usePodAlerts(input: {
     }
   }, [watchPermission, presenter, settings.enabled, settingsOpen])
 
+  // Detach in layout cleanup while the direct path is live, before RpcClientProvider's passive cleanup closes it.
   useLayoutEffect(() => {
     if (!presenter || !alerts) {
       return
