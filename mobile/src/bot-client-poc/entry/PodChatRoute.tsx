@@ -3,6 +3,8 @@
 // photo picker. Only a PodChat build has this route (any other goes home), and `?demo=1` runs the
 // same screens on the in-memory host only where the build allows the demo (`&usage=` picks the AI
 // usage it reports, as the web preview's query does).
+import type { PodAlertTarget } from '../core/pod-notify-model'
+import { listenPodAlert, podNotifyPresenter } from './pod-notify-presenter'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
@@ -33,7 +35,7 @@ const NO_CAPABILITIES: readonly string[] = []
 const NO_HEADER = { headerShown: false } as const
 
 export function PodChatRoute() {
-  const params = useLocalSearchParams<{ demo?: string; usage?: string }>()
+  const params = useLocalSearchParams<{ demo?: string; usage?: string; alerts?: string }>()
   const mode = podChatRouteMode({
     entryEnabled: POD_CHAT_ENTRY_ENABLED,
     demoEnabled: POD_CHAT_DEMO_ENABLED,
@@ -42,14 +44,54 @@ export function PodChatRoute() {
   if (mode === 'home') {
     return <Redirect href="/" />
   }
-  const usage = mode === 'demo' ? podDemoUsageScenario(params.usage) : null
-  return <PodChatScreen key={JSON.stringify([mode, usage])} demo={mode === 'demo'} usage={usage} />
+  return (
+    <PodAlertRoute demo={mode === 'demo'} usage={params.usage} alerts={params.alerts === '1'} />
+  )
+}
+
+function PodAlertRoute(params: { demo: boolean; usage?: string; alerts: boolean }) {
+  const [target, setTarget] = useState<PodAlertTarget | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  useFocusEffect(
+    useCallback(
+      () =>
+        listenPodAlert((next) => {
+          if (next.hostId === 'mock' && !POD_CHAT_DEMO_ENABLED) {
+            return
+          }
+          setTarget(next)
+          setSelected(next.hostId)
+        }),
+      []
+    )
+  )
+  const demo = selected ? selected === 'mock' && POD_CHAT_DEMO_ENABLED : params.demo
+  const usage = demo ? podDemoUsageScenario(params.usage) : null
+  return (
+    <PodChatScreen
+      key={JSON.stringify([demo, usage])}
+      demo={demo}
+      usage={usage}
+      selected={selected}
+      target={target}
+      onHandled={() => setTarget(null)}
+      demoAlerts={params.alerts}
+    />
+  )
 }
 
 function PodChatScreen({
   demo,
-  usage
+  usage,
+  selected,
+  target,
+  onHandled,
+  demoAlerts
 }: {
+  selected: string | null
+  target: PodAlertTarget | null
+  onHandled: () => void
+  demoAlerts: boolean
   demo: boolean
   usage: ReturnType<typeof podDemoUsageScenario> | null
 }) {
@@ -72,7 +114,7 @@ function PodChatScreen({
     }, [])
   )
 
-  const host = hosts?.[0] ?? null
+  const host = hosts?.find((each) => each.id === selected) ?? hosts?.[0] ?? null
   const { client, state } = useHostClient(demo ? undefined : host?.id)
   // The host's capabilities decide which optional fields an item answer may carry.
   const gates = useHostStatusGates({ hostId: host?.id, client, connState: state })
@@ -86,8 +128,8 @@ function PodChatScreen({
     ? 'available'
     : podThreadDeletion(verifiedCapabilities, podHostState(state))
   const mock = useMemo(
-    () => (demo ? createMockPodChat({ usage: usage ?? undefined }) : null),
-    [demo, usage]
+    () => (demo ? createMockPodChat({ demoAlerts, usage: usage ?? undefined }) : null),
+    [demo, usage, demoAlerts]
   )
   const rpc = useMemo(
     () =>
@@ -157,6 +199,9 @@ function PodChatScreen({
       <PodChatApp
         key={JSON.stringify([demo ? 'demo' : 'paired', demo ? null : host?.id])}
         facade={facade}
+        presenter={podNotifyPresenter}
+        alertTarget={target}
+        onAlertHandled={onHandled}
         deleteAvailability={deleteAvailability}
         onPairScan={pairScan}
         onPairPaste={pairPaste}

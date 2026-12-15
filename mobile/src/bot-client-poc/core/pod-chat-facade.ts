@@ -2,6 +2,7 @@
 // transport (Direct / Relay, E2EE, reconnect); `mock-pod-chat` implements it in memory for
 // previews and tests. Keeping the UI on this interface is what lets upstream transport changes
 // land without touching PodChat screens.
+import type { PodAlertSource } from './pod-notify-model'
 import type {
   PodBot,
   PodHostLink,
@@ -46,6 +47,7 @@ export type PodBotListReadOptions = {
 
 export interface PodChatFacade {
   readonly source: 'rpc' | 'mock'
+  readonly alerts?: PodAlertSource
   getHost(): PodHostLink
   subscribeHost(listener: () => void): () => void
   /** Reads (lists, items, images) repeat on their own across a connection switch; `signal` stops

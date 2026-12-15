@@ -3,6 +3,8 @@
 // full-screen viewers for an inline HTML document and a host image. Every row carries a small icon; the chat's own menu is the
 // popover under its … button (PodChatMenu), not a sheet.
 
+import type { PodNotifyControls } from './use-pod-alerts'
+import { PodNotifySettings } from './PodNotifySettings'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type {
   PodBot,
@@ -63,6 +65,7 @@ export type PodUsageSheetData = {
 }
 
 export function PodChatSheets(props: {
+  notifications?: PodNotifyControls
   sheet: PodChatSheet
   bot: PodBot | null
   /** The chat open now, marked in the chat list. */
@@ -104,6 +107,7 @@ export function PodChatSheets(props: {
       {sheet.kind === 'host' ? (
         <PodSheet
           title="接続先と設定"
+          expanded={props.notifications?.settings.enabled}
           onClose={props.onClose}
           bottomInset={bottomInset}
           topInset={props.topInset}
@@ -137,6 +141,9 @@ export function PodChatSheets(props: {
               />
             }
           />
+          {props.notifications ? (
+            <PodNotifySettings controls={props.notifications} onClose={props.onClose} />
+          ) : null}
           <PodSheetRow
             icon={(color) => <RefreshIcon color={color} size={18} />}
             label="一覧を更新"

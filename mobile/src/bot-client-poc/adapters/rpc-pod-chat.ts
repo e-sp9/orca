@@ -1,6 +1,7 @@
 // PodChat over the official phone transport. Every call goes through an operation or helper the
 // official app already uses (typed RPC operations, the structured-session mutation envelope, the
 // attachment uploader, the visual reader), so Direct / Relay, E2EE and reconnect stay upstream's.
+import { rpcPodAlerts } from './rpc-pod-alerts'
 import { agentSessionAttachmentUploadIdOfPath } from '../../../../src/shared/agent-session/agent-session-attachments'
 import type { AgentSessionSendResult } from '../../../../src/shared/agent-session/agent-session-wire'
 import { structuredAgentSessionSendBody } from '../../../../src/shared/agent-session/requests/structured-agent-session-send-mutation'
@@ -101,6 +102,7 @@ export function createRpcPodChat(deps: {
 
   return {
     source: 'rpc',
+    alerts: rpcPodAlerts(client),
     newSendOperationId: structuredSessionOperationId,
     getHost() {
       const epoch = client.getGeneration?.()

@@ -4,6 +4,12 @@ import type { ComponentType } from 'react'
 import { Redirect } from 'expo-router'
 import { POD_CHAT_ENTRY_ENABLED } from './pod-chat-entry-flag'
 
+import { capturePodAlert } from './pod-notify-presenter'
+
+if (POD_CHAT_ENTRY_ENABLED) {
+  capturePodAlert()
+}
+
 export { POD_CHAT_ENTRY_ENABLED }
 
 function PodChatEntryRedirect() {

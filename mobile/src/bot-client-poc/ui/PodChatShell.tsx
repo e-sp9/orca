@@ -6,8 +6,6 @@
 import { useMemo, useState } from 'react'
 import { Keyboard, useWindowDimensions } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodThread } from '../core/pod-chat-model'
-import type { PodThreadShelf } from '../core/pod-thread-shelves'
 import {
   podDefaultBot,
   podSelectedBot,
@@ -20,15 +18,15 @@ import type { PodChatAppProps } from './PodChatApp'
 import { PodChatArea } from './PodChatArea'
 import { PodChatLayout } from './PodChatLayout'
 import { PodChatPane } from './PodChatPane'
-import type { PodChatSheet } from './PodChatSheets'
 import { PodChatShellSheets } from './PodChatShellSheets'
-import { podPressOrigin, type PodFocusTarget } from './PodOverlay'
+import { podPressOrigin } from './PodOverlay'
 import { PodTalkList } from './PodTalkList'
 import { usePodToast } from './PodToast'
 import { podCopyText } from './pod-clipboard'
 import { podNewFlowOpen } from './pod-new-sheet'
 import { POD_TWO_PANE_MIN_WIDTH, type PodThemeMode } from './pod-theme'
 import { usePodChatActions } from './use-pod-chat-actions'
+import { usePodChatNavigation } from './use-pod-chat-navigation'
 import { usePodBots } from './use-pod-bots'
 import { usePodImageLoader } from './use-pod-chat-sheet'
 import { usePodHost } from './use-pod-chat-data'
@@ -59,7 +57,7 @@ export function PodChatShell(
   const wide = width >= POD_TWO_PANE_MIN_WIDTH
   const host = usePodHost(facade)
   const botList = usePodBots(facade)
-  const { bots, reload: reloadBots } = botList
+  const { bots } = botList
   const { toast, toastAction, showToast } = usePodToast()
   // Pins, avatars and groups: what the person arranged, kept per host.
   const organize = usePodOrganize({ facade, host, botList, options: props, showToast })
@@ -76,13 +74,12 @@ export function PodChatShell(
   const [chatSearchScope, setChatSearchScope] = useState<string | null>(null)
   const now = usePodNow()
   const overlays = usePodChatOverlays(facade, setProfileBotId, { host, now, showToast })
-  const { menu, setMenu, closeMenu, sheet, setSheet, openHost, openProfile, prepareSheet, usage } =
-    overlays
+  const { menu, setMenu, closeMenu, sheet, setSheet, openHost, openProfile, usage } = overlays
 
   const bot = podSelectedBot(bots, requestedBotId, wide ? fallbackBot : null)
   const selectedBotId = bot?.id ?? null
   const threadState = usePodChatThreads(facade, bot, botList.readThreads)
-  const { thread, chatId, itemsChatId, resetChoice, pickChoice, addCreated } = threadState
+  const { thread, chatId, itemsChatId, resetChoice } = threadState
   const { reload: reloadThreads } = threadState.history
   const showSidebar = podShowsBotList(sidebarOpen, bot)
   const showMobileList = mobileView === 'list' || !bot
@@ -178,49 +175,43 @@ export function PodChatShell(
     setMobileView('chat')
   }
 
-  const onCreated = (botId: string, created: string) => {
-    reloadBots()
-    selectBot(botId)
-    addCreated(botId, created)
-    // Made here: it stays open as this phone's tab until it is closed, hidden or deleted.
-    tidy.marks.keep(botId, [created])
-    setSheet(null)
-    tidy.close()
-  }
+  const {
+    pickThread,
+    onCreated,
+    showThreads,
+    openThreads,
+    openSheet,
+    openBotProfile,
+    refresh,
+    notifications
+  } = usePodChatNavigation(
+    props,
+    {
+      botList,
+      bot,
+      visible: wide || !showMobileList,
+      threadState,
+      reads,
+      overlays,
+      tidy,
+      showToast
+    },
+    selectBot,
+    () => {
+      setChatSearchScope(null)
+      setSearchOpen(false)
+      setFilter('all')
+      setQuery('')
+    },
+    () => {
+      setProfileBotId(null)
+      backToList()
+    }
+  )
   const { creatingThread, newThread, newBots, showMadeSection } = usePodNewFlow(
     { facade, host, botList, countedBots, organize, selectedBotId, screen },
     { filter, setFilter, reloadThreads, showToast, onCreated }
   )
-
-  const showThreads = (botId: string, origin?: PodFocusTarget) => {
-    if (origin !== undefined) {
-      prepareSheet(origin)
-    }
-    if (botId === selectedBotId) {
-      reloadThreads()
-      reads.reloadNeedsByChat()
-    }
-    setSheet({ kind: 'threads', botId })
-  }
-  const openThreads = (origin: PodFocusTarget) => bot && showThreads(bot.id, origin)
-  const refresh = () => {
-    botList.retry()
-    reloadThreads()
-    reads.retryItems()
-    // A chat that failed to open opens again; a live one keeps its stream.
-    if (reads.transcriptError) {
-      reads.reloadTranscript()
-    }
-  }
-  const openSheet = (next: PodChatSheet, origin: PodFocusTarget) => {
-    prepareSheet(origin)
-    setSheet(next)
-  }
-  const openBotProfile = (botId: string) => {
-    selectBot(botId)
-    setSheet(null)
-    openProfile(botId, overlays.sheetOrigin.current)
-  }
 
   const setTheme = (choice: PodThemeChoice) => props.onMode(choice === 'system' ? null : choice)
 
@@ -261,13 +252,6 @@ export function PodChatShell(
     />
   )
 
-  /** Opens a chat. One from the history or the hidden ones becomes an open tab on this phone. */
-  const pickThread = (botId: string, picked: PodThread, shelf: PodThreadShelf = 'open') => {
-    tidy.markPicked(botId, picked, shelf)
-    selectBot(botId)
-    pickChoice(botId, picked)
-    setSheet(null)
-  }
   const paneInsets = {
     topInset: props.insets.top,
     bottomInset: props.insets.bottom,
@@ -392,6 +376,7 @@ export function PodChatShell(
     <PodChatShellSheets
       {...{ sheet, organize, tidy, facade, host, bot, now, creatingThread, filter, query }}
       {...{ searchOpen, mode: props.mode, followingSystem: props.followingSystem, usage }}
+      notifications={notifications}
       history={threadState.history}
       threadCounts={reads}
       visibleChatId={wide || !showMobileList ? chatId : null}

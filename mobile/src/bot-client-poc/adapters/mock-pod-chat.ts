@@ -1,5 +1,6 @@
 // An in-memory host for previews and tests: same interface as the RPC adapter, with a streamed
 // reply so the UI's streaming path is exercised without a desktop. Demo data is generic on purpose.
+import { mockPodAlerts } from './mock-pod-alerts'
 import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
 import type { PodChatFacade, PodTranscriptListener } from '../core/pod-chat-facade'
 import {
@@ -27,6 +28,7 @@ import {
 
 export type MockPodChatOptions = {
   now?: () => number
+  demoAlerts?: boolean
   /** Delay between streamed reply chunks; 0 streams synchronously (tests). */
   streamDelayMs?: number
   schedule?: (run: () => void, ms: number) => void
@@ -157,6 +159,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
 
   return {
     source: 'mock',
+    alerts: options.demoAlerts ? mockPodAlerts(now) : undefined,
     getHost: () => host,
     subscribeHost: () => () => {},
     listBots: async () => mockListedBots(bots),

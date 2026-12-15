@@ -92,12 +92,20 @@ export function PodGroupRow({
       <View
         style={[
           styles.body,
+          accessibilityRole === 'switch' && styles.switchBody,
           stacked && styles.bodyStacked,
           !first && styles.bodyLined,
           !first && { borderTopColor: theme.groupLine }
         ]}
       >
-        <Text style={[styles.label, stacked && styles.labelStacked, { color: theme.ink }]}>
+        <Text
+          style={[
+            styles.label,
+            accessibilityRole === 'switch' && styles.switchLabel,
+            stacked && styles.labelStacked,
+            { color: theme.ink }
+          ]}
+        >
           {label}
         </Text>
         {value ? (
@@ -143,7 +151,7 @@ export function PodGroupRow({
 }
 
 /** A switch drawn here, so it looks the same on Android, iOS and the web preview: on, the track
- *  takes the open bot's theme colour under a white knob. The row around it is what gets pressed. */
+ *  takes the open bot's theme colour. The row around it is what gets pressed. */
 export function PodSwitch({ on, testID }: { on: boolean; testID?: string }) {
   const theme = usePodTheme()
   return (
@@ -154,7 +162,7 @@ export function PodSwitch({ on, testID }: { on: boolean; testID?: string }) {
       <View
         style={[
           styles.knob,
-          { backgroundColor: theme.switchKnob },
+          { backgroundColor: on ? theme.onTint : theme.switchKnob },
           on ? styles.knobOn : styles.knobOff
         ]}
       />
@@ -259,6 +267,8 @@ const styles = StyleSheet.create({
     paddingRight: 14,
     paddingVertical: 8
   },
+  switchBody: { flexWrap: 'nowrap' },
+  switchLabel: { fontSize: 15 },
   bodyStacked: {
     flexDirection: 'column',
     flexWrap: 'nowrap',

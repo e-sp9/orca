@@ -21,7 +21,7 @@
 // grows, the layout's own reading of the scale stays 1).
 // With any of pins / groups / avatars the three are kept in memory, so a preview never reads or
 // leaves anything in the browser's storage; without them they persist as the app's demo does.
-import { useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { AppRegistry, ScrollView, Text, View } from 'react-native'
 import {
   POD_DEMO_PIN_ORDER,
@@ -46,6 +46,8 @@ import { PodBotGlyph } from '../ui/PodBotGlyph'
 import { PodChatApp } from '../ui/PodChatApp'
 import { podTheme, PodThemeContext } from '../ui/pod-theme'
 import { previewFacade } from './preview-facade'
+import { previewAlerts } from './preview-alerts'
+import type { PodAlertTarget } from '../core/pod-notify-model'
 
 const params = new URLSearchParams(window.location.search)
 const view = params.get('view')
@@ -343,6 +345,8 @@ function previewOrganize() {
 
 function Preview() {
   const facade = useMemo(() => (view === 'welcome' ? null : previewFacade(params)), [])
+  const [target, setTarget] = useState<PodAlertTarget | null>(null)
+  const presenter = useMemo(() => previewAlerts(params, setTarget), [])
   const organize = useMemo(() => previewOrganize(), [])
   const theme = params.get('theme')
   if (view === 'glyphs') {
@@ -351,6 +355,9 @@ function Preview() {
   return (
     <PodChatApp
       facade={facade}
+      presenter={presenter}
+      alertTarget={target}
+      onAlertHandled={() => setTarget(null)}
       onPairScan={() => console.info('[pod-preview] pair-scan')}
       onPairPaste={() => console.info('[pod-preview] pair-paste')}
       pickImages={pickDemoScreenshot}

@@ -2,6 +2,7 @@
 // sheets (a bot's menu, avatar, sections) or the chat sheets (a bot's chats, the host, the
 // viewers), and over any of them the tidy-up sheet a long press on a chat opened, so closing it
 // goes back to the sheet it was opened from.
+import type { PodNotifyControls } from './use-pod-alerts'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot, PodHostLink, PodThread } from '../core/pod-chat-model'
 import type { PodThemeChoice } from '../core/pod-bot-profile'
@@ -20,6 +21,7 @@ import { PodChatTidySheet, type PodChatTidy } from './use-pod-chat-tidy'
 import type { usePodOrganize } from './use-pod-organize'
 
 export function PodChatShellSheets(props: {
+  notifications?: PodNotifyControls
   sheet: PodChatSheet | null
   organize: ReturnType<typeof usePodOrganize>
   tidy: PodChatTidy
@@ -105,6 +107,7 @@ export function PodChatShellSheets(props: {
         />
       ) : (
         <PodChatSheets
+          notifications={props.notifications}
           onRetryVisual={() => {
             if (sheet.kind === 'visual') {
               props.onSheet({ ...sheet, request: sheet.request + 1, read: null })

@@ -33,7 +33,10 @@ export function previewFacade(params: URLSearchParams): PodChatFacade {
 
 /** The demo host, with sends refused after a short wait when the preview asks for it. */
 function demoFacade(params: URLSearchParams): PodChatFacade {
-  const mock = createMockPodChat({ usage: podDemoUsageScenario(params.get('usage')) })
+  const mock = createMockPodChat({
+    demoAlerts: params.get('demo') === '1' && params.get('alerts') === '1',
+    usage: podDemoUsageScenario(params.get('usage'))
+  })
   const many: Partial<PodChatFacade> =
     params.get('threads') === 'many'
       ? {

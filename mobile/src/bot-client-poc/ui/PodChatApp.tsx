@@ -1,6 +1,7 @@
 // PodChat's root. It knows only the facade, so the same screens run against a paired desktop
 // (rpc-pod-chat) or the in-memory demo (mock-pod-chat): the welcome screen until a desktop is
 // paired, then PodChatShell. The theme is the system's Light / Dark until one is picked for PodChat.
+import type { PodAlertPresenter, PodAlertTarget } from '../core/pod-notify-model'
 import { useState } from 'react'
 import { StyleSheet, useColorScheme, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
@@ -15,6 +16,9 @@ import type { PodOrganizeOptions } from './use-pod-organize'
 export type PodChatAppProps = {
   /** Null until a desktop is paired: the welcome screen shows instead. */
   facade: PodChatFacade | null
+  presenter?: PodAlertPresenter
+  alertTarget?: PodAlertTarget | null
+  onAlertHandled?: () => void
   deleteAvailability?: PodThreadDeletion
   onPairScan: () => void
   onPairPaste: () => void

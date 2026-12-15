@@ -54,6 +54,7 @@ export function PodSheet({
   footer,
   toolbar,
   fixedHeight,
+  expanded,
   bottomInset = 0,
   topInset = 0,
   origin,
@@ -70,6 +71,7 @@ export function PodSheet({
   /** Rows kept under the scrolling ones (a sheet's own actions). */
   footer?: ReactNode
   toolbar?: ReactElement | null
+  expanded?: boolean
   fixedHeight?: boolean
   /** A near full-screen card, for the HTML document and image viewers. */
   full?: boolean
@@ -142,6 +144,7 @@ export function PodSheet({
               : centred
                 ? styles.centred
                 : [styles.bottom, { paddingBottom: 14 + safeBottom }],
+            expanded && styles.expanded,
             fixedHeight && (centred ? styles.historyCentred : styles.historyBottom),
             fixedHeight && lift > 0 && styles.historyKeyboard
           ]}
@@ -347,6 +350,7 @@ const styles = StyleSheet.create({
     maxHeight: '82%'
   },
   centred: { maxWidth: SHEET_CENTRED_MAX, borderRadius: 28, paddingBottom: 14, maxHeight: '86%' },
+  expanded: { maxHeight: '96%' },
   full: {
     width: '96%',
     maxWidth: 900,
