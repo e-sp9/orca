@@ -1,3 +1,4 @@
+import { podReadOptions } from './pod-read-options'
 import { terminalArtifactPathResolve } from '../../files/preview/mobile-file-preview-operations'
 import { structuredOpenLocation } from '../../session/native-chat/agent-session/mobile-structured-session-open-rpc'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -8,11 +9,7 @@ export type PodMediaContext = {
   chatId?: string
   signal: AbortSignal
 }
-export const mediaOptions = ({ signal }: PodMediaContext) => ({
-  signal,
-  timeoutMs: 15_000,
-  budgetSpansConnect: true
-})
+export const mediaOptions = ({ signal }: PodMediaContext) => podReadOptions(signal)
 
 export async function withWorkspace<T extends PodMediaContext>(ctx: T): Promise<T> {
   if (ctx.workspaceId || !ctx.chatId || ctx.signal.aborted) {

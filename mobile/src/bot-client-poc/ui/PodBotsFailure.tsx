@@ -1,34 +1,86 @@
 // What the talk list shows when its bot list failed after the transport's own repeats: a card with
 // 再試行 where there are no bots to show (never beside "no bots"), or a slim row above a list it
 // couldn't refresh. Monochrome like the rest of the list; each 再試行 is a full 44pt target.
+import { connectionJa } from '../locales/pod-connection-ja'
 import { useMemo } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import type { PodHostLink } from '../core/pod-chat-model'
+import { type GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { PodReadFailure } from '../core/pod-read-recovery'
 import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
 
 type Props = { failure: PodReadFailure; onRetry: () => void }
 
-export function PodBotsFailure({ failure, onRetry }: Props) {
+export function PodConnectionNotice({
+  host,
+  failed,
+  onRetry,
+  onOpenHost
+}: {
+  host: PodHostLink
+  failed: boolean
+  onRetry: () => void
+  onOpenHost: (event: GestureResponderEvent) => void
+}) {
+  const auth = host.connectionDetail === 'auth-failed'
+  const unavailable = host.state === 'disconnected' || failed
+  const title = auth
+    ? connectionJa.authFailed
+    : unavailable
+      ? connectionJa.unavailable
+      : host.connectionDetail === 'reconnecting'
+        ? connectionJa.reconnecting
+        : connectionJa.connecting
+  const reason = auth ? connectionJa.checkPairing : unavailable ? connectionJa.checkNetwork : null
+  return (
+    <PodBotsFailure
+      title={title}
+      failure={{ reason, detail: null }}
+      onRetry={onRetry}
+      onOpenHost={onOpenHost}
+    />
+  )
+}
+
+export function PodBotsFailure({
+  failure,
+  onRetry,
+  title,
+  onOpenHost
+}: Props & {
+  title?: string
+  onOpenHost?: (event: GestureResponderEvent) => void
+}) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
   return (
     <View testID="pod-bots-failure" style={styles.failure}>
-      <Text style={styles.failureTitle}>Bot 一覧を読み込めませんでした</Text>
+      <Text style={styles.failureTitle}>{title ?? connectionJa.listFailed}</Text>
       {failure.reason ? <Text style={styles.failureReason}>{failure.reason}</Text> : null}
       {failure.detail ? (
         <Text selectable numberOfLines={3} style={styles.failureDetail}>
           {failure.detail}
         </Text>
       ) : null}
-      <Pressable
-        testID="pod-bots-retry"
-        accessibilityRole="button"
-        accessibilityLabel="Bot 一覧を再試行"
-        onPress={onRetry}
-        style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
-      >
-        <Text style={styles.retryText}>再試行</Text>
-      </Pressable>
+      <View style={styles.actions}>
+        <Pressable
+          testID="pod-bots-retry"
+          accessibilityRole="button"
+          accessibilityLabel={onOpenHost ? connectionJa.retryConnection : connectionJa.retryList}
+          onPress={onRetry}
+          style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
+        >
+          <Text style={styles.retryText}>{connectionJa.retry}</Text>
+        </Pressable>
+        {onOpenHost ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onOpenHost}
+            style={({ pressed }) => [styles.staleRetry, pressed && styles.pressed]}
+          >
+            <Text style={styles.staleRetryText}>{connectionJa.settings}</Text>
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   )
 }
@@ -49,11 +101,11 @@ export function PodBotsStaleRow({ failure, onRetry }: Props) {
       <Pressable
         testID="pod-bots-stale-retry"
         accessibilityRole="button"
-        accessibilityLabel="Bot 一覧を再試行"
+        accessibilityLabel={connectionJa.retryList}
         onPress={onRetry}
         style={({ pressed }) => [styles.staleRetry, pressed && styles.pressed]}
       >
-        <Text style={styles.staleRetryText}>再試行</Text>
+        <Text style={styles.staleRetryText}>{connectionJa.retry}</Text>
       </Pressable>
     </View>
   )
@@ -75,11 +127,11 @@ function createStyles(theme: PodTheme) {
     failureTitle: { fontSize: 15, fontWeight: '600', color: theme.ink, letterSpacing: -0.1 },
     failureReason: { fontSize: 13.5, lineHeight: 19, color: theme.ink2 },
     failureDetail: { fontSize: 11.5, lineHeight: 16, color: theme.ink3 },
+    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
     retry: {
       alignSelf: 'flex-start',
       minWidth: 96,
       height: POD_TOUCH,
-      marginTop: 10,
       paddingHorizontal: 22,
       borderRadius: POD_TOUCH / 2,
       alignItems: 'center',

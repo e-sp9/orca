@@ -123,6 +123,9 @@ export function usePodBots(facade: PodChatFacade): PodBotsRead {
       ) {
         return
       }
+      if ((how === 'pull' || how === 'retry') && facade.getHost().state !== 'connected') {
+        facade.reconnect?.()
+      }
       const { mine, signal } = beginPodRead(target)
       const listSeq = ++fresh.seq
       setState((stored) => {

@@ -2,18 +2,26 @@
 // request), a record of every call, the subscribe listeners so a test can push stream frames, and
 // the connection epoch a switch moves.
 import { folderIdOfSelector } from '../../../../src/shared/workspace/identity/workspace-scope'
+import type { RpcClientConnectionState } from '../../transport/rpc/rpc-client-connection-state'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 
 export type FakeRpcCall = { method: string; params: unknown }
 export type FakeRpcReplies = Record<string, (params: unknown) => unknown>
 
-export function fakeRpcClient(replies: FakeRpcReplies, folderId?: string) {
+export function fakeRpcClient(
+  replies: FakeRpcReplies,
+  folderId?: string,
+  connection?: RpcClientConnectionState
+) {
   const calls: FakeRpcCall[] = []
   const streams: Array<(raw: unknown) => void> = []
   let next = 0
   let generation = 1
   const port = {
-    sendRequest: async (method: string, params?: unknown) => {
+    sendRequest: async (method: string, params?: unknown, options?: { timeoutMs?: number }) => {
+      if (connection) {
+        await connection.waitForConnected(options?.timeoutMs)
+      }
       calls.push({ method, params })
       next += 1
       if (
@@ -46,7 +54,7 @@ export function fakeRpcClient(replies: FakeRpcReplies, folderId?: string) {
       streams.push(onData)
       return () => {}
     },
-    getState: () => 'connected' as const,
+    getState: () => connection?.get() ?? 'connected',
     getActivePath: () => 'relay' as const,
     getGeneration: () => generation,
     getLastConnectedAt: () => 1,

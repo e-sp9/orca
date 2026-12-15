@@ -31,6 +31,7 @@ export type MockPodChatOptions = {
   demoAlerts?: boolean
   /** Delay between streamed reply chunks; 0 streams synchronously (tests). */
   streamDelayMs?: number
+  conn?: string
   schedule?: (run: () => void, ms: number) => void
   /** The AI usage the demo host reports (`normal` without it). */
   usage?: PodDemoUsageScenario
@@ -150,10 +151,17 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     schedule(() => step(6), delay)
   }
 
+  const link = mockPodAlertHost(now, options.demoAlerts, options.conn)
   return {
     source: 'mock',
-    ...mockPodAlertHost(now, options.demoAlerts),
-    listBots: async () => mockListedBots(bots),
+    ...link,
+    async listBots() {
+      const connected = link.getHost().state === 'connected'
+      if (!connected && options.conn === 'timeout') {
+        throw new Error('Timed out while connecting')
+      }
+      return connected ? mockListedBots(bots) : []
+    },
     async listThreads(botId) {
       const bot = bots.find((each) => each.bot.id === botId)
       return bot ? bot.chats.map((chat) => ({ ...chat.thread })) : []

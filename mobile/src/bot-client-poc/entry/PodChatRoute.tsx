@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { loadHosts } from '../../host-catalog/host-store'
 import type { HostProfile } from '../../host-catalog/host-profile'
 import { handOffPastedPairingCode } from '../../pairing/pasted-pairing-code'
-import { useHostClient } from '../../transport/connection/host-client-hooks'
+import { useForceReconnect, useHostClient } from '../../transport/connection/host-client-hooks'
 import { useHostStatusGates } from '../../transport/connection/host-status-gates'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { podDemoUsageScenario } from '../adapters/mock-pod-chat-demo-usage'
@@ -36,7 +36,12 @@ const NO_CAPABILITIES: readonly string[] = []
 const NO_HEADER = { headerShown: false } as const
 
 export function PodChatRoute() {
-  const params = useLocalSearchParams<{ demo?: string; usage?: string; alerts?: string }>()
+  const params = useLocalSearchParams<{
+    demo?: string
+    conn?: string
+    usage?: string
+    alerts?: string
+  }>()
   const mode = podChatRouteMode({
     entryEnabled: POD_CHAT_ENTRY_ENABLED,
     demoEnabled: POD_CHAT_DEMO_ENABLED,
@@ -46,11 +51,16 @@ export function PodChatRoute() {
     return <Redirect href="/" />
   }
   return (
-    <PodAlertRoute demo={mode === 'demo'} usage={params.usage} alerts={params.alerts === '1'} />
+    <PodAlertRoute
+      conn={params.conn}
+      demo={mode === 'demo'}
+      usage={params.usage}
+      alerts={params.alerts === '1'}
+    />
   )
 }
 
-function PodAlertRoute(params: { demo: boolean; usage?: string; alerts: boolean }) {
+function PodAlertRoute(params: { conn?: string; demo: boolean; usage?: string; alerts: boolean }) {
   const [target, setTarget] = useState<PodAlertTarget | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   useFocusEffect(
@@ -71,6 +81,7 @@ function PodAlertRoute(params: { demo: boolean; usage?: string; alerts: boolean 
   return (
     <PodChatScreen
       key={JSON.stringify([demo, usage])}
+      conn={params.conn}
       demo={demo}
       usage={usage}
       selected={selected}
@@ -82,6 +93,7 @@ function PodAlertRoute(params: { demo: boolean; usage?: string; alerts: boolean 
 }
 
 function PodChatScreen({
+  conn,
   demo,
   usage,
   selected,
@@ -89,6 +101,7 @@ function PodChatScreen({
   onHandled,
   demoAlerts
 }: {
+  conn?: string
   selected: string | null
   target: PodAlertTarget | null
   onHandled: () => void
@@ -116,6 +129,7 @@ function PodChatScreen({
   )
 
   const host = hosts?.find((each) => each.id === selected) ?? hosts?.[0] ?? null
+  const forceReconnect = useForceReconnect()
   const { client, state } = useHostClient(demo ? undefined : host?.id)
   // The host's capabilities decide which optional fields an item answer may carry.
   const gates = useHostStatusGates({ hostId: host?.id, client, connState: state })
@@ -129,8 +143,8 @@ function PodChatScreen({
     ? 'available'
     : podThreadDeletion(verifiedCapabilities, podHostState(state))
   const mock = useMemo(
-    () => (demo ? createMockPodChat({ demoAlerts, usage: usage ?? undefined }) : null),
-    [demo, usage, demoAlerts]
+    () => (demo ? createMockPodChat({ conn, demoAlerts, usage: usage ?? undefined }) : null),
+    [demo, usage, demoAlerts, conn]
   )
   const id = host?.id
   const name = host?.personalName ?? host?.name
@@ -149,6 +163,9 @@ function PodChatScreen({
               host: { id, name, endpoint },
               capabilities: () => capabilities.current
             }),
+            reconnect: () => {
+              void forceReconnect?.(id).catch(() => {})
+            },
             openDirectAlerts: () => {
               const selectedHost = latestHost.current
               return selectedHost?.id === id && selectedHost.publicKeyB64 === publicKeyB64
@@ -157,7 +174,7 @@ function PodChatScreen({
             }
           }
         : null,
-    [client, id, name, endpoint, publicKeyB64]
+    [client, id, name, endpoint, publicKeyB64, forceReconnect]
   )
 
   // The official picker reads each photo; the official fitter's rules shrink it on this screen's

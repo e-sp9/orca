@@ -4,13 +4,19 @@ import { chatPaneKey } from '../../../../src/shared/agent-session/view/chat-pane
 import { botItemPaneKey } from '../../../../src/shared/bots/bot-notification-pane-keys'
 import type { PodAlertEvent, PodAlertFrame, PodAlertSource } from '../core/pod-notify-model'
 
-export function mockPodAlertHost(now: () => number, enabled = false) {
+export function mockPodAlertHost(now: () => number, enabled = false, conn?: string) {
   const listeners = new Set<() => void>()
   let host: PodHostLink = {
     hostId: 'mock',
     name: 'demo-desktop',
     path: enabled ? 'direct' : 'mock',
-    state: 'connected'
+    state:
+      conn === 'disconnected' || conn === 'auth-failed'
+        ? 'disconnected'
+        : conn === 'connecting' || conn === 'reconnecting' || conn === 'timeout'
+          ? 'connecting'
+          : 'connected',
+    ...(conn === 'reconnecting' || conn === 'auth-failed' ? { connectionDetail: conn } : {})
   }
   return {
     alerts: enabled
@@ -20,6 +26,10 @@ export function mockPodAlertHost(now: () => number, enabled = false) {
         })
       : undefined,
     getHost: () => host,
+    reconnect() {
+      host = { ...host, state: 'connected', connectionDetail: undefined }
+      listeners.forEach((listen) => listen())
+    },
     subscribeHost(listener: () => void) {
       listeners.add(listener)
       return () => listeners.delete(listener)

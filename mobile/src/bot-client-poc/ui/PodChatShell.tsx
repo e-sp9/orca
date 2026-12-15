@@ -17,6 +17,7 @@ import type { PodThemeChoice } from '../core/pod-bot-profile'
 import type { PodChatAppProps } from './PodChatApp'
 import { PodChatArea } from './PodChatArea'
 import { PodChatLayout } from './PodChatLayout'
+import { PodConnectionNotice } from './PodBotsFailure'
 import { PodChatPane } from './PodChatPane'
 import { PodChatShellSheets } from './PodChatShellSheets'
 import { podPressOrigin } from './PodOverlay'
@@ -266,6 +267,16 @@ export function PodChatShell(
       thread={thread}
       transcript={shownTranscript}
       error={reads.transcriptError}
+      connectionNotice={
+        host.state !== 'connected' && (!wide || !showSidebar) ? (
+          <PodConnectionNotice
+            host={host}
+            failed={!!botList.error}
+            onRetry={refresh}
+            onOpenHost={(event) => openHost(podPressOrigin(event))}
+          />
+        ) : null
+      }
       sidebar={wide ? { open: showSidebar, onToggle: () => setSidebarOpen((open) => !open) } : null}
       needsElsewhere={reads.needsElsewhere}
       chatCount={tidy.chatCount}

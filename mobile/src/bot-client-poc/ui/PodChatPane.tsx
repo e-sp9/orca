@@ -52,6 +52,7 @@ export type PodChatPaneProps = {
   thread: PodThread | null
   transcript: PodTranscript | null
   error: string | null
+  connectionNotice?: React.ReactNode
   /** Beside the list (two panes): the lead pill shows or hides the list instead of going back. */
   sidebar: { open: boolean; onToggle: () => void } | null
   /** What waits on the person outside this chat; the lead pill carries the count. */
@@ -141,6 +142,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const composerFocused = useRef(false)
   const [composerHeight, setComposerHeight] = useState(54)
   const [awayFromLatest, setAwayFromLatest] = useState(false)
+  const notice = props.error ?? (!props.transcript ? '会話を読み込み中…' : null)
   const menuOpen = props.menu !== null
   const [searchFocused, setSearchFocused] = useState(false)
   const [webComposerFocused, setWebComposerFocused] = useState(false)
@@ -283,10 +285,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={keyboardDismissMode}
         >
-          {props.error ? <Text style={styles.notice}>{props.error}</Text> : null}
-          {!props.transcript && !props.error ? (
-            <Text style={styles.notice}>会話を読み込み中…</Text>
-          ) : null}
+          {props.connectionNotice ?? (notice ? <Text style={styles.notice}>{notice}</Text> : null)}
           {props.transcript && messages.length === 0 && !replying ? (
             <View style={styles.hello} testID="pod-chat-empty">
               <PodBotGlyph glyph={props.glyph} size={64} ringColor={theme.bg} />

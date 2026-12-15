@@ -50,6 +50,7 @@ export interface PodChatFacade {
   readonly alerts?: PodAlertSource
   /** A socket with no Relay fallback, owned only while the screen's transport is gone. */
   openDirectAlerts?(): { facade: PodChatFacade; release(): void } | null
+  reconnect?(): void
   getHost(): PodHostLink
   subscribeHost(listener: () => void): () => void
   /** Reads (lists, items, images) repeat on their own across a connection switch; `signal` stops

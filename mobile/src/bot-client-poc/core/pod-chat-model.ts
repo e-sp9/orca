@@ -310,6 +310,7 @@ export type PodHostLink = {
   name: string
   path: PodConnectionPath
   state: 'connected' | 'connecting' | 'disconnected'
+  connectionDetail?: 'reconnecting' | 'auth-failed'
   /** Which connection the transport is on: it moves on a switch even when path and state stay. */
   epoch?: number
 }
