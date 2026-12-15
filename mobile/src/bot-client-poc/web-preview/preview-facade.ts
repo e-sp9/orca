@@ -1,6 +1,7 @@
 // The demo host as the web preview asks for it in its query (see main.tsx): refused or unknown
 // sends and answers, a failing bot list, many past chats, a host that is away or has no bots, a
 // slow new chat, and the AI usage it reports (`usage=`).
+import { previewReply } from './preview-reply'
 import { demoJa } from '../locales/pod-demo-ja'
 import { mockPodAlertHost } from '../adapters/mock-pod-alerts'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
@@ -40,6 +41,7 @@ export function previewFacade(params: URLSearchParams): PodChatFacade {
 /** The demo host, with sends refused after a short wait when the preview asks for it. */
 function demoFacade(params: URLSearchParams): PodChatFacade {
   const mock = createMockPodChat({
+    replyFrames: previewReply(params.get('reply')),
     conn: params.get('conn') ?? undefined,
     demoAlerts: params.get('demo') === '1' && params.get('alerts') === '1',
     usage: podDemoUsageScenario(params.get('usage'))

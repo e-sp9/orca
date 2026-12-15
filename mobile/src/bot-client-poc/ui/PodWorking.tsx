@@ -2,9 +2,17 @@
 // small glyph and the line sit right on the canvas (no bubble), and a soft highlight crosses the
 // letters from left to right, then rests. It runs on React Native's own Animated, one letter's
 // opacity at a time; with Reduce Motion on, the line holds still at a steady tone.
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, View } from 'react-native'
-import type { PodGlyph } from '../core/pod-chat-model'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  AppState,
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Platform,
+  StyleSheet,
+  View
+} from 'react-native'
+import type { PodGlyph, PodTranscript } from '../core/pod-chat-model'
 import { POD_SHIMMER_CYCLE_MS, POD_SHIMMER_STILL, podShimmerRange } from '../core/pod-shimmer'
 import { PodBotGlyph } from './PodBotGlyph'
 import { usePodTheme } from './pod-theme'
@@ -13,7 +21,7 @@ const LABEL = '取り組み中'
 const LETTERS = [...LABEL]
 
 function useReduceMotion(): boolean {
-  const [reduced, setReduced] = useState(false)
+  const [reduced, setReduced] = useState(true)
   useEffect(() => {
     let live = true
     void AccessibilityInfo.isReduceMotionEnabled()
@@ -22,15 +30,39 @@ function useReduceMotion(): boolean {
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced)
     return () => {
       live = false
-      subscription.remove()
+      subscription?.remove()
     }
   }, [])
   return reduced
 }
 
-export function PodWorking({ glyph }: { glyph: PodGlyph }) {
-  const theme = usePodTheme()
+export function usePodReplyMotion(arrival: PodTranscript['arrival'], reading: boolean) {
   const reduced = useReduceMotion()
+  const [background, setBackground] = useState(() => AppState.currentState !== 'active')
+  const [skipped, skip] = useState(arrival)
+  const revealing = useRef(false)
+  const finish = useCallback(() => {
+    if (revealing.current) {
+      skip(arrival)
+    }
+  }, [arrival])
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) =>
+      setBackground(state !== 'active')
+    )
+    return () => subscription?.remove()
+  }, [])
+  // Returning to the bottom or restoring motion must never replay a reply.
+  const disabled = background || reduced || reading
+  if (disabled && arrival && skipped !== arrival) {
+    skip(arrival)
+  }
+  const live = useMemo(() => arrival && { ...arrival, revealing }, [arrival])
+  return { reduced, finish, revealing, arrival: disabled || skipped === arrival ? undefined : live }
+}
+
+export function PodWorking({ glyph, reduced }: { glyph: PodGlyph; reduced: boolean }) {
+  const theme = usePodTheme()
   const phase = useRef(new Animated.Value(0)).current
   const letters = useMemo(
     () =>

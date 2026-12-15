@@ -32,6 +32,7 @@ export type MockPodChatOptions = {
   demoAlerts?: boolean
   /** Delay between streamed reply chunks; 0 streams synchronously (tests). */
   streamDelayMs?: number
+  replyFrames?: string[]
   conn?: string
   schedule?: (run: () => void, ms: number) => void
   /** The AI usage the demo host reports (`normal` without it). */
@@ -101,48 +102,42 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
   }
 
   /** Streams a reply a few characters at a time, as the host's batches would. */
-  const streamReply = (chatId: string, reply: string): void => {
+  const streamReply = (chatId: string, reply: string, frames?: string[]): void => {
     const found = findChat(chatId)
     if (!found) {
       return
     }
     const id = `m${nextId++}`
     found.chat.replying = true
-    found.chat.messages.push({
-      kind: 'text',
-      id,
-      role: 'assistant',
-      text: '',
-      at: now(),
-      streaming: true
-    })
     publish(chatId)
+    const at = now()
     const step = (shown: number): void => {
       const index = found.chat.messages.findIndex((message) => message.id === id)
-      if (index === -1) {
-        return
-      }
-      const done = shown >= reply.length
-      found.chat.messages[index] = {
+      const text = frames?.[shown] ?? reply.slice(0, shown)
+      const done = frames ? shown === frames.length - 1 : shown >= reply.length
+      found.chat.messages[index === -1 ? found.chat.messages.length : index] = {
         kind: 'text',
         id,
         role: 'assistant',
-        text: reply.slice(0, shown),
-        at: now(),
+        text,
+        at,
         streaming: !done
       }
       if (done) {
         found.chat.replying = false
-        const preview = mockPreview(reply)
+        const preview = mockPreview(text)
         found.bot.bot = { ...found.bot.bot, preview }
         found.chat.thread = { ...found.chat.thread, preview, live: 'idle' }
       }
       publish(chatId)
       if (!done) {
-        schedule(() => step(Math.min(reply.length, shown + 6)), delay)
+        schedule(
+          () => step(frames ? shown + 1 : Math.min(reply.length, shown + 6)),
+          frames ? (shown % 2 ? 90 : 180) : delay
+        )
       }
     }
-    schedule(() => step(6), delay)
+    schedule(() => step(frames ? 0 : 6), frames ? 600 : delay)
   }
 
   const cached = options.conn === 'reconnecting-list'
@@ -233,7 +228,8 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
         chatId,
         message.imagePaths.length > 0
           ? 'スクリーンショットを受け取りました。内容を確認して対応方針をまとめます。'
-          : '了解しました。進め方を整理して、決まったらここで報告します。'
+          : '了解しました。進め方を整理して、決まったらここで報告します。',
+        options.replyFrames
       )
       return { status: 'accepted' }
     },

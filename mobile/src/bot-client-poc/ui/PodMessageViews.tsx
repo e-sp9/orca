@@ -1,5 +1,13 @@
 import type { GestureResponderEvent } from 'react-native'
-import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react'
+import {
+  createContext,
+  useContext,
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef
+} from 'react'
 import { Text, View } from 'react-native'
 import { PodBotCardView } from './PodBotCardView'
 import { PodBotGlyph } from './PodBotGlyph'
@@ -20,6 +28,7 @@ import type { PodTimelineEntry, PodTimelineGap } from '../core/pod-timeline'
 import { PodHostImage, type PodImageLoader, type PodOpenImage } from './PodHostImage'
 import { PodMediaContext, VisualCard } from './PodMediaCards'
 
+import { PodReplyReveal, type PodRevealArrival } from './PodReplyReveal'
 import { PodMarkdown } from './PodMarkdown'
 import { PodApprovalCard, PodAskCard, type PodPromptControls } from './PodPromptCards'
 import { usePodMessageStyles } from './pod-message-styles'
@@ -51,7 +60,10 @@ export type PodMessageHandlers = PodPromptControls & {
   onOpenImage: PodOpenImage
 }
 
+const ReplyStart = createContext<PodRevealArrival | undefined>(undefined)
+
 export function PodTimelineView({
+  arrival,
   author,
   entries,
   handlers,
@@ -59,6 +71,7 @@ export function PodTimelineView({
   onRowLayout
 }: {
   author?: Author
+  arrival?: PodRevealArrival
   entries: readonly PodTimelineEntry[]
   handlers: PodMessageHandlers
   /** The row a search inside the chat stopped on: a soft band behind it. */
@@ -99,26 +112,30 @@ export function PodTimelineView({
               {entry.label}
             </Text>
           ) : (
-            <MessageRow
+            <ReplyStart.Provider
               key={entry.message.id}
-              message={entry.message}
-              author={entry.side === 'bot' && entry.gap !== 'group' ? author : undefined}
-              gap={entry.gap}
-              highlight={entry.message.id === highlightId}
-              handlers={
-                entry.message.kind === 'ask' ||
-                entry.message.kind === 'item-ask' ||
-                entry.message.kind === 'approval'
-                  ? prompts
-                  : actions
-              }
-              onRowLayout={layout}
-            />
+              value={arrival?.id === entry.message.id ? arrival : undefined}
+            >
+              <MessageRow
+                message={entry.message}
+                author={entry.side === 'bot' && entry.gap !== 'group' ? author : undefined}
+                gap={entry.gap}
+                highlight={entry.message.id === highlightId}
+                handlers={
+                  entry.message.kind === 'ask' ||
+                  entry.message.kind === 'item-ask' ||
+                  entry.message.kind === 'approval'
+                    ? prompts
+                    : actions
+                }
+                onRowLayout={layout}
+              />
+            </ReplyStart.Provider>
           )
         )}
       </PodMediaContext.Provider>
     ),
-    [actions, author, entries, highlightId, layout, prompts, styles]
+    [actions, arrival, author, entries, highlightId, layout, prompts, styles]
   )
 }
 
@@ -215,13 +232,16 @@ function TextBubble({ message }: { message: PodTextMessage }) {
 /** A bot's reply, drawn from its Markdown. */
 function BotTextBubble({ message }: { message: PodTextMessage }) {
   const styles = usePodMessageStyles()
+  const arrival = useContext(ReplyStart)
   const blocks = useMemo(
     () => podParseMarkdown(message.streaming ? podCloseStreamingTail(message.text) : message.text),
     [message.text, message.streaming]
   )
   return (
     <View style={styles.botBubble} testID={`pod-msg-${message.id}`}>
-      <PodMarkdown text={message.text} blocks={blocks} streaming={message.streaming} selectable />
+      <PodReplyReveal length={message.text.length} arrival={arrival}>
+        <PodMarkdown text={message.text} blocks={blocks} streaming={message.streaming} selectable />
+      </PodReplyReveal>
     </View>
   )
 }

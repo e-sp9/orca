@@ -15,17 +15,22 @@ const GLIDE_MS = 1200
 const WHEEL_MS = 400
 const FOLLOW_AGAIN_MS = 160
 const FOLLOW_EXPIRES_MS = 320
+const REPLY_TOUCH_END_DISTANCE = 24
 
 export function usePodChatFollow(options: {
   scroll: RefObject<Pick<ScrollViewInstance, 'scrollToEnd'> | null>
   offsetY: RefObject<number>
+  revealing?: RefObject<boolean>
+  onReaderScroll?: () => void
   onContentSizeChange?: () => void
   onMoved?: (metrics: PodScrollMetrics) => void
   onJumpVisibility: (visible: boolean) => void
 }) {
-  const { scroll, offsetY, onContentSizeChange, onMoved, onJumpVisibility } = options
+  const { scroll, offsetY, revealing, onReaderScroll, onJumpVisibility } = options
+  const { onMoved, onContentSizeChange } = options
   const following = useRef(true)
-  const detailOffset = useRef<number | null>(null)
+  const replyTouchHeld = useRef(false)
+  const heldOffset = useRef<number | null>(null)
   const sizes = useRef({ contentHeight: 0, viewportHeight: 0 })
   const readerUntil = useRef(0)
   /** A finger is on the chat, from the drag's start until its end, its cancel or a long silence. */
@@ -41,9 +46,11 @@ export function usePodChatFollow(options: {
   const updateJump = useCallback(() => {
     const metrics = metricsNow()
     onMoved?.(pending.current ? { ...metrics, offsetY: pending.current.targetY } : metrics)
-    onJumpVisibility(
-      metrics.viewportHeight > 0 && !pending.current && podShowsJumpToLatest(metrics)
-    )
+    const showJump =
+      replyTouchHeld.current && !following.current
+        ? podDistanceFromEnd(metrics) > REPLY_TOUCH_END_DISTANCE
+        : podShowsJumpToLatest(metrics)
+    onJumpVisibility(metrics.viewportHeight > 0 && !pending.current && showJump)
   }, [metricsNow, onJumpVisibility, onMoved])
   const cancelEnd = useCallback(() => {
     if (frame.current !== null) {
@@ -79,6 +86,12 @@ export function usePodChatFollow(options: {
       }
       pending.current = { fromY: metrics.offsetY, targetY: metrics.offsetY + distance }
       const jump = () => scroll.current?.scrollToEnd({ animated: false })
+      // During a reveal the next layout is itself a retry. Only the final layout needs timers.
+      if (revealing?.current) {
+        jump()
+        updateJump()
+        return
+      }
       frame.current = requestAnimationFrame(() => {
         frame.current = null
         jump()
@@ -95,7 +108,7 @@ export function usePodChatFollow(options: {
       jump()
       updateJump()
     },
-    [cancelEnd, metricsNow, scroll, updateJump]
+    [cancelEnd, metricsNow, revealing, scroll, updateJump]
   )
 
   const latest = useRef(followEnd)
@@ -131,9 +144,10 @@ export function usePodChatFollow(options: {
       owed.current ||= pending.current !== null
       cancelEnd()
       hold(ms)
+      onReaderScroll?.()
       updateJump()
     },
-    [cancelEnd, hold, updateJump]
+    [cancelEnd, hold, onReaderScroll, updateJump]
   )
 
   const clampToEnd = useCallback(
@@ -177,16 +191,18 @@ export function usePodChatFollow(options: {
       if (movedUp && !resized && !podReaderIsScrolling(readerUntil.current, now)) {
         beginReaderScroll(WHEEL_MS)
       }
-      // A layout-only scroll event can still report the old end after a detail toggle.
+      const wasReplyTouchHeld = replyTouchHeld.current
+      // A layout-only scroll event can still report the old end after content expands.
       if (
-        detailOffset.current !== null &&
-        !dragging.current &&
-        Math.abs(metrics.offsetY - detailOffset.current) <= POD_SCROLL_ROUNDING
+        (heldOffset.current !== null &&
+          !dragging.current &&
+          Math.abs(metrics.offsetY - heldOffset.current) <= POD_SCROLL_ROUNDING) ||
+        (wasReplyTouchHeld && podDistanceFromEnd(metrics) > REPLY_TOUCH_END_DISTANCE)
       ) {
         updateJump()
         return
       }
-      detailOffset.current = null
+      heldOffset.current = null
       const step = podFollowStep(
         following.current,
         resized ? Math.min(previousY, metrics.offsetY) : previousY,
@@ -195,11 +211,14 @@ export function usePodChatFollow(options: {
         pending.current
       )
       following.current = step.following
+      if (step.following) {
+        replyTouchHeld.current = false
+      }
       owed.current &&= step.following
       if (pending.current && metrics.offsetY >= pending.current.targetY - POD_SCROLL_ROUNDING) {
         cancelEnd()
       }
-      if (step.refollow || (resized && step.following)) {
+      if (step.refollow || (resized && step.following && !wasReplyTouchHeld)) {
         followEnd()
       }
       updateJump()
@@ -210,7 +229,7 @@ export function usePodChatFollow(options: {
   const scrollProps = useMemo(
     () => ({
       onScrollBeginDrag: () => {
-        detailOffset.current = null
+        heldOffset.current = null
         dragging.current = true
         beginReaderScroll(POD_READER_DRAG_MS)
       },
@@ -243,36 +262,61 @@ export function usePodChatFollow(options: {
         updateJump()
       },
       onContentSizeChange: (_width: number, height: number) => {
-        sizes.current.contentHeight = height
-        clampToEnd(height, sizes.current.viewportHeight)
-        // Android can report the new height in onScroll before committing the last line.
-        followEnd(true)
+        const size = sizes.current
+        size.contentHeight = height
+        clampToEnd(height, size.viewportHeight)
+        if (
+          replyTouchHeld.current &&
+          size.viewportHeight > 0 &&
+          podDistanceFromEnd(metricsNow()) <= REPLY_TOUCH_END_DISTANCE
+        ) {
+          following.current = true
+          replyTouchHeld.current = false
+          heldOffset.current = null
+        } else {
+          // Android can report the new height in onScroll before committing the last line.
+          followEnd(true)
+        }
         updateJump()
         onContentSizeChange?.()
       }
     }),
-    [clampToEnd, beginReaderScroll, followEnd, hold, onContentSizeChange, updateJump]
+    [clampToEnd, beginReaderScroll, followEnd, hold, metricsNow, onContentSizeChange, updateJump]
   )
 
-  const leave = useCallback(() => {
-    following.current = false
-    owed.current = false
-    cancelEnd()
-    updateJump()
-  }, [cancelEnd, updateJump])
+  const leave = useCallback(
+    (replyTouched = false) => {
+      following.current = false
+      replyTouchHeld.current = replyTouched
+      owed.current = false
+      cancelEnd()
+      updateJump()
+    },
+    [cancelEnd, updateJump]
+  )
 
-  const holdForDetail = useCallback(() => {
-    leave()
-    detailOffset.current = offsetY.current
-  }, [leave, offsetY])
+  const holdAtOffset = useCallback(
+    (replyTouched = false) => {
+      leave(replyTouched)
+      heldOffset.current = offsetY.current
+    },
+    [leave, offsetY]
+  )
+
+  const onReplyTouch = useCallback(() => {
+    if (revealing?.current) {
+      holdAtOffset(true)
+      onReaderScroll?.()
+    }
+  }, [holdAtOffset, onReaderScroll, revealing])
 
   const jumpToLatest = useCallback(() => {
-    detailOffset.current = null
+    heldOffset.current = null
     leave()
     hold(0)
     const metrics = metricsNow()
     scroll.current?.scrollToEnd({ animated: podDistanceFromEnd(metrics) < metrics.viewportHeight })
   }, [hold, leave, metricsNow, scroll])
 
-  return { followEnd, onScroll, scrollProps, leave, holdForDetail, jumpToLatest }
+  return { followEnd, onScroll, scrollProps, leave, holdAtOffset, jumpToLatest, onReplyTouch }
 }

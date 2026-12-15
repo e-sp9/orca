@@ -23,9 +23,19 @@ function mountAtEnd() {
   const scrollToEnd = vi.fn()
   const scroll = { current: { scrollToEnd } }
   const offsetY = { current: 0 }
+  const revealing = { current: false }
+  const onJumpVisibility = vi.fn()
   let follow!: ReturnType<typeof usePodChatFollow>
   function Screen() {
-    follow = usePodChatFollow({ scroll, offsetY, onMoved: () => {}, onJumpVisibility: () => {} })
+    follow = usePodChatFollow({
+      scroll,
+      offsetY,
+      revealing,
+      onReaderScroll: () => {
+        revealing.current = false
+      },
+      onJumpVisibility
+    })
     return null
   }
   act(() => {
@@ -38,7 +48,7 @@ function mountAtEnd() {
   at(1400, 2000)
   vi.advanceTimersByTime(1000)
   scrollToEnd.mockClear()
-  return { follow, at, scrollToEnd }
+  return { follow, at, scrollToEnd, revealing, onJumpVisibility }
 }
 
 it.each(['size first', 'scroll first', 'no scroll'])(
@@ -120,7 +130,7 @@ it('still gives up a drag whose end never arrives and that sends nothing more', 
 
 it('holds the same offset when an expanded card grows at the end of the chat', () => {
   const { follow, at, scrollToEnd } = mountAtEnd()
-  follow.holdForDetail()
+  follow.holdAtOffset()
   at(1400, 2000)
   follow.scrollProps.onContentSizeChange(0, 2400)
   at(1400, 2400)
@@ -130,4 +140,125 @@ it('holds the same offset when an expanded card grows at the end of the chat', (
   scrollToEnd.mockClear()
   follow.scrollProps.onContentSizeChange(0, 2600)
   expect(scrollToEnd).toHaveBeenCalled()
+})
+
+it('follows each revealing layout without scheduling scroll retries', () => {
+  const { follow, revealing, scrollToEnd } = mountAtEnd()
+  revealing.current = true
+  follow.scrollProps.onContentSizeChange(0, 2040)
+  expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: false })
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('holds the reading position after a reveal is touched until the reader returns to the end', () => {
+  const { follow, at, revealing, scrollToEnd, onJumpVisibility } = mountAtEnd()
+  revealing.current = true
+  follow.scrollProps.onContentSizeChange(0, 2040)
+  scrollToEnd.mockClear()
+  follow.onReplyTouch()
+  at(1400, 2040)
+  follow.scrollProps.onContentSizeChange(0, 2600)
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(true)
+  vi.advanceTimersByTime(401)
+  expect(scrollToEnd).not.toHaveBeenCalled()
+
+  follow.scrollProps.onScrollBeginDrag()
+  at(2000, 2600)
+  follow.scrollProps.onMomentumScrollEnd()
+  vi.advanceTimersByTime(0)
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(false)
+  follow.scrollProps.onContentSizeChange(0, 2640)
+  expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: false })
+})
+
+it('offers a jump as soon as a touched reveal grows 150px and keeps it as more rows arrive', () => {
+  const { follow, at, revealing, scrollToEnd, onJumpVisibility } = mountAtEnd()
+  revealing.current = true
+  follow.scrollProps.onContentSizeChange(0, 2040)
+  at(1440, 2040)
+  scrollToEnd.mockClear()
+  follow.onReplyTouch()
+
+  follow.scrollProps.onContentSizeChange(0, 2190)
+  expect(scrollToEnd).not.toHaveBeenCalled()
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(true)
+  onJumpVisibility.mockClear()
+  follow.scrollProps.onContentSizeChange(0, 2350)
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(true)
+  follow.scrollProps.onContentSizeChange(0, 2550)
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(true)
+  expect(onJumpVisibility).not.toHaveBeenCalledWith(false)
+  expect(scrollToEnd).not.toHaveBeenCalled()
+})
+
+it.each([60, 200])(
+  'offers a jump when %ipx arrive after a touch with no remaining layout',
+  (added) => {
+    const { follow, revealing, scrollToEnd, onJumpVisibility } = mountAtEnd()
+    revealing.current = true
+    follow.onReplyTouch()
+    expect(onJumpVisibility).toHaveBeenLastCalledWith(false)
+    follow.scrollProps.onContentSizeChange(0, 2000 + added)
+    expect(scrollToEnd).not.toHaveBeenCalled()
+    expect(onJumpVisibility).toHaveBeenLastCalledWith(true)
+  }
+)
+
+it.each([0, 24])('resumes following without a scroll when a touched layout grows %ipx', (added) => {
+  const { follow, revealing, scrollToEnd, onJumpVisibility } = mountAtEnd()
+  revealing.current = true
+  follow.onReplyTouch()
+  follow.scrollProps.onContentSizeChange(0, 2000 + added)
+  vi.advanceTimersByTime(401)
+  expect(scrollToEnd).not.toHaveBeenCalled()
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(false)
+
+  follow.scrollProps.onContentSizeChange(0, 2200 + added)
+  expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: false })
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(false)
+})
+
+it('keeps the jump while dragging after a reveal touch and restores the usual threshold at the end', () => {
+  const { follow, at, revealing, scrollToEnd, onJumpVisibility } = mountAtEnd()
+  revealing.current = true
+  follow.onReplyTouch()
+  follow.scrollProps.onContentSizeChange(0, 2150)
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(true)
+
+  onJumpVisibility.mockClear()
+  follow.scrollProps.onScrollBeginDrag()
+  at(1390, 2150)
+  at(1500, 2150)
+  at(1490, 2150)
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(true)
+  expect(onJumpVisibility).not.toHaveBeenCalledWith(false)
+  at(1550, 2150)
+  follow.scrollProps.onMomentumScrollEnd()
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(false)
+  follow.scrollProps.onContentSizeChange(0, 2210)
+  expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: false })
+
+  at(1610, 2210)
+  follow.scrollProps.onScrollBeginDrag()
+  at(1290, 2210)
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(false)
+  at(1289, 2210)
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(true)
+})
+
+it('clears the touch hold when jumping to the latest row and follows the next row', () => {
+  const { follow, at, revealing, scrollToEnd, onJumpVisibility } = mountAtEnd()
+  revealing.current = true
+  follow.onReplyTouch()
+  follow.scrollProps.onContentSizeChange(0, 2150)
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(true)
+  follow.jumpToLatest()
+  expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: true })
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(false)
+
+  at(1550, 2150)
+  scrollToEnd.mockClear()
+  follow.scrollProps.onContentSizeChange(0, 2210)
+  expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: false })
+  expect(onJumpVisibility).toHaveBeenLastCalledWith(false)
 })

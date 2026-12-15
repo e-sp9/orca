@@ -9,10 +9,17 @@ import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { PodChatApp } from './PodChatApp'
 import { PodChatPane } from './PodChatPane'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { Pressable } from 'react-native'
-import { expect, it, vi } from 'vitest'
+import { AccessibilityInfo, Pressable, ScrollView, View } from 'react-native'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
-import type { PodChatFacade } from '../core/pod-chat-facade'
+import { PodTimelineView } from './PodMessageViews'
+import { PodMarkdown } from './PodMarkdown'
+import { PodReplyReveal } from './PodReplyReveal'
+import { usePodReplyMotion } from './PodWorking'
+import { usePodTranscript } from './use-pod-chat-data'
+import { podTimeline } from '../core/pod-timeline'
+import type { PodMessage, PodTextMessage } from '../core/pod-chat-model'
+import type { PodChatFacade, PodTranscriptListener } from '../core/pod-chat-facade'
 import { PodChatShell } from './PodChatShell'
 
 const dimensions = vi.hoisted(() => ({ width: 840, height: 880, scale: 1, fontScale: 1 }))
@@ -28,7 +35,8 @@ vi.mock('react-native-svg', () => import('../web-preview/react-native-svg-previe
 vi.mock('react-native-webview', () => ({ WebView: 'WebView' }))
 vi.mock('./use-pod-safe-area', () => ({ usePodSafeArea: () => null }))
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }))
-vi.mock('expo-clipboard', () => ({}))
+const copy = vi.hoisted(() => vi.fn().mockResolvedValue(true))
+vi.mock('expo-clipboard', () => ({ setStringAsync: copy }))
 vi.mock('@react-native-async-storage/async-storage', () => ({
   default: { getItem: async () => null }
 }))
@@ -224,5 +232,210 @@ it('keeps the open chat and draft through a Direct client replacement', async ()
     expect(clientB.calls).toContainEqual(expect.objectContaining({ method: 'agentSession.hold' }))
   } finally {
     await act(async () => tree?.unmount())
+  }
+})
+
+async function liveReplies(reduced = false, withPane = false) {
+  vi.useFakeTimers()
+  vi.stubGlobal('requestAnimationFrame', (run: () => void) => setTimeout(run, 16))
+  vi.stubGlobal('cancelAnimationFrame', clearTimeout)
+  const preference = vi.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(reduced)
+  let tree!: ReactTestRenderer
+  const open = vi.spyOn(window, 'open').mockReturnValue(null)
+  let publish!: PodTranscriptListener
+  const facade: PodChatFacade = {
+    ...createMockPodChat(),
+    openTranscript: (_, listener) => {
+      publish = listener
+      return ignore
+    }
+  }
+  const handlers = {
+    loadImage: async () => null,
+    onOpenVisual: ignore,
+    onOpenImage: ignore,
+    onAnswer: ignore
+  }
+  function Chat() {
+    const { transcript } = usePodTranscript(facade, 'notes', 'home')
+    const motion = usePodReplyMotion(transcript?.arrival, false)
+    return (
+      <PodTimelineView
+        handlers={handlers}
+        entries={podTimeline(transcript?.messages ?? [], 0)}
+        arrival={motion.arrival}
+      />
+    )
+  }
+  const old: PodTextMessage = {
+    kind: 'text',
+    role: 'assistant',
+    id: 'old',
+    at: null,
+    streaming: false,
+    get text() {
+      return '履歴'
+    }
+  }
+  const read = vi.spyOn(old, 'text', 'get')
+  const send = (messages: PodMessage[], snapshot: boolean) =>
+    act(() =>
+      publish({ chatId: 'home', fence: 1, replying: false, ended: false, messages }, snapshot)
+    )
+  onTestFinished(() => {
+    act(() => tree?.unmount())
+    open.mockRestore()
+    preference.mockRestore()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+  await act(async () => {
+    tree = create(withPane ? chatShell(facade, 'design') : <Chat />)
+  })
+  send([old], true)
+  const reveals = () => tree.root.findAllByType(PodReplyReveal).filter((node) => node.props.arrival)
+  const latest = () => tree.root.findAllByType(PodReplyReveal).at(-1)!
+  const layout = (height: number) =>
+    act(() =>
+      latest()
+        .findAllByType(View)[1]!
+        .props.onLayout({ nativeEvent: { layout: { height } } })
+    )
+  const clip = () => latest().findAllByType(View)[0]!.props.style
+  const next = {
+    ...old,
+    id: 'new',
+    streaming: true,
+    text: ['## 見出し', '', '```js', 'const n = 1\n'.repeat(30)].join('\n')
+  }
+  return {
+    tree,
+    old,
+    next,
+    send,
+    read,
+    open,
+    latest,
+    layout,
+    clip,
+    reveals
+  }
+}
+
+it.each([false, true])(
+  'reveals only live replies and cancels frames on reset (reduced=%s)',
+  async (reduced) => {
+    const { tree, old, next, send, read, layout, clip, reveals } = await liveReplies(reduced)
+    expect(tree.root.findByType(PodMarkdown).props.text).toBe('履歴')
+    expect(reveals()).toHaveLength(0)
+    read.mockClear()
+    send([old, next], false)
+    expect(reveals()).toHaveLength(reduced ? 0 : 1)
+    if (!reduced) {
+      layout(700)
+      act(() => {
+        vi.advanceTimersByTime(400)
+      })
+      expect(clip().height).toBeGreaterThan(0)
+      expect(clip().height).toBeLessThan(700)
+      act(() => {
+        vi.advanceTimersByTime(450)
+      })
+      expect(clip()).toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+      layout(800)
+      expect(clip()).toBeUndefined()
+    }
+    expect(read).not.toHaveBeenCalled()
+    expect(tree.root.findAllByType(PodMarkdown).at(-1)?.props.text).toBe(next.text)
+    send([old, next], true)
+    expect(reveals()).toHaveLength(0)
+    expect(vi.getTimerCount()).toBe(0)
+  }
+)
+
+it('starts an append at the measured snapshot height', async () => {
+  const { old, next, send, layout, clip } = await liveReplies()
+  send([old, next], true)
+  layout(800)
+  const appended = { ...next, text: `${next.text}more` }
+  send([old, appended], false)
+  expect(clip().height).toBe(800)
+  layout(1000)
+  expect(clip().height).toBe(800)
+  act(() => {
+    vi.advanceTimersByTime(32)
+  })
+  expect(clip().height).toBeGreaterThan(800)
+})
+
+it('keeps an unmeasured snapshot visible when its text is appended', async () => {
+  const { old, next, send, clip } = await liveReplies()
+  send([old, next], true)
+  send([old, { ...next, text: `${next.text}more` }], false)
+  expect(clip()).toBeUndefined()
+})
+
+it('finishes the first reply when a second one arrives', async () => {
+  const { old, next, send, latest, reveals, layout } = await liveReplies()
+  send([old, next], false)
+  layout(700)
+  const prior = latest()
+  const second = { ...next, id: 'second' }
+  send([old, next, second], false)
+  expect(prior.findAllByType(View)[0]!.props.style).toBeUndefined()
+  expect(reveals().map((node) => node.props.arrival.id)).toEqual(['second'])
+})
+
+it('releases the text clip before an image or a visual card', async () => {
+  const { old, next, send, latest, reveals, layout } = await liveReplies()
+  for (const tail of [
+    { kind: 'image', role: 'assistant', id: 'photo', path: null, previewUri: null, at: null },
+    { kind: 'visual', id: 'card', file: 'plot.html', title: null, at: null }
+  ] as const) {
+    send([old], true)
+    send([old, next], false)
+    layout(700)
+    send([old, next, tail], false)
+    expect(reveals()).toHaveLength(0)
+    expect(latest().findAllByType(View)[0]!.props.style).toBeUndefined()
+  }
+})
+
+it.each([
+  ['onTouchStart', 200],
+  ['onPointerDown', 200],
+  ['onTouchStart', 2500]
+] as const)('keeps the first Markdown press via %s after %i ms', async (event, delay) => {
+  const { tree, old, next, send, latest, layout, clip, open } = await liveReplies(false, true)
+  const messages = tree.root.findByType(PodChatPane).findAllByType(ScrollView)[0]!
+  for (const role of ['button', 'link']) {
+    const reply = {
+      ...next,
+      id: `${role}${delay}`,
+      streaming: false,
+      text: `[site](https://example.org/)\n\n\`\`\`js\nconst n = 1\n\`\`\`\n\n${'body '.repeat(60)}`
+    }
+    send([old, reply], false)
+    layout(700)
+    act(() => {
+      vi.advanceTimersByTime(delay)
+    })
+    const markdown = latest().findByType(PodMarkdown)
+    const target = markdown
+      .findAllByType(Pressable)
+      .find((node) => node.props.accessibilityRole === role)!
+    expect(Boolean(clip())).toBe(delay === 200)
+    act(() => messages.props[event]())
+    expect(latest().findByType(PodMarkdown)).toBe(markdown)
+    expect(clip()).toBeUndefined()
+    copy.mockClear()
+    open.mockClear()
+    await act(async () => target.props.onPress())
+    if (role === 'link') {
+      expect(open).toHaveBeenCalledExactlyOnceWith('https://example.org/', '_blank', 'noopener')
+    } else {
+      expect(copy).toHaveBeenCalledExactlyOnceWith('const n = 1')
+    }
   }
 })

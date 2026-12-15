@@ -8,8 +8,6 @@ import {
   View,
   useWindowDimensions,
   type GestureResponderEvent,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
   type ScrollViewInstance,
   type ScrollViewProps
 } from 'react-native'
@@ -33,6 +31,7 @@ import { ChatComposer, type PodDraftText, type PodFailedSend } from './PodCompos
 import { PodTimelineView, type PodMessageHandlers } from './PodMessageViews'
 import { POD_LIST_PANE_WIDTH, usePodTheme } from './pod-theme'
 import { PodImageViewportContext, usePodImageViewport } from './use-pod-image-viewport'
+import { podChatScrollEvents } from './pod-chat-scroll-events'
 import { usePodChatFollow } from './use-pod-chat-follow'
 import { usePodChatSearch } from './use-pod-chat-search'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
@@ -40,7 +39,7 @@ import { usePodKeyboardHeight } from './use-pod-keyboard'
 import { PodWaitingDock } from './PodWaitingDock'
 import { PodOverlayBackground, podPressOrigin, type PodFocusTarget } from './PodOverlay'
 import { podChatPaneStyles } from './pod-chat-pane-styles'
-import { PodWorking } from './PodWorking'
+import { PodWorking, usePodReplyMotion } from './PodWorking'
 import { PodWorkerBar, usePodWorkerDock } from './PodWorkerBar'
 import { PodJumpLatest } from './PodJumpLatest'
 
@@ -207,11 +206,14 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
 
   // A chat at its newest row stays there as rows arrive, cards grow or the dock grows taller.
   const images = usePodImageViewport(scroll, coveredTop, dockHeight)
+  const motion = usePodReplyMotion(props.transcript?.arrival, awayFromLatest || !!search.currentId)
   const follow = usePodChatFollow({
     onContentSizeChange: images.layout,
     onMoved: images.viewport.move,
     scroll,
     offsetY: scrollY,
+    onReaderScroll: motion.finish,
+    revealing: motion.revealing,
     onJumpVisibility: setAwayFromLatest
   })
   const dockWas = useRef(dockHeight)
@@ -232,15 +234,6 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   useLayoutEffect(() => {
     jumpToRow.current = jumpTo
   })
-  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
-    const metrics = {
-      offsetY: contentOffset.y,
-      viewportHeight: layoutMeasurement.height,
-      contentHeight: contentSize.height
-    }
-    follow.onScroll(metrics)
-  }
   return (
     <View style={styles.pane} testID="pod-chat-pane">
       <PodOverlayBackground covered={menuOpen} style={styles.content}>
@@ -251,19 +244,10 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
             styles.messagesContent,
             { paddingTop: chromeBottom + 10, paddingBottom: dockHeight + 14 }
           ]}
-          onScroll={onScroll}
+          onTouchStart={follow.onReplyTouch}
+          onPointerDown={follow.onReplyTouch}
           scrollEventThrottle={64}
-          {...follow.scrollProps}
-          // A drag's and a glide's last scroll event can be dropped by the throttle: where they end
-          // is taken from their own events.
-          onScrollEndDrag={(event) => {
-            onScroll(event)
-            follow.scrollProps.onScrollEndDrag()
-          }}
-          onMomentumScrollEnd={(event) => {
-            onScroll(event)
-            follow.scrollProps.onMomentumScrollEnd()
-          }}
+          {...podChatScrollEvents(follow)}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={keyboardDismissMode}
         >
@@ -279,9 +263,10 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           ) : null}
           <PodImageViewportContext.Provider value={images}>
             <PodTimelineView
+              arrival={motion.arrival}
               entries={entries}
               author={author}
-              handlers={{ ...props.handlers, onToggleDetail: follow.holdForDetail }}
+              handlers={{ ...props.handlers, onToggleDetail: follow.holdAtOffset }}
               highlightId={search.currentId}
               onRowLayout={(id, top, height) => {
                 images.layout()
@@ -295,7 +280,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           </PodImageViewportContext.Provider>
           {working ? (
             <View style={styles.workingGap}>
-              <PodWorking glyph={props.glyph} />
+              <PodWorking glyph={props.glyph} reduced={motion.reduced} />
             </View>
           ) : null}
         </ScrollView>

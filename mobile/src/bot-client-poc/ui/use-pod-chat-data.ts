@@ -11,6 +11,7 @@ import type {
   PodTranscript
 } from '../core/pod-chat-model'
 import { nextPodSequence, type PodHostCardRead } from '../core/pod-answer-state'
+import { podReplyArrival } from '../core/pod-reply-arrival'
 import { podLinkRenewed } from '../core/pod-read-recovery'
 import {
   beginPodRead,
@@ -95,7 +96,9 @@ export function usePodTranscript(
             }
             return {
               target,
-              transcript,
+              transcript: snapshot
+                ? transcript
+                : { ...transcript, arrival: podReplyArrival(last, transcript) },
               read: snapshot
                 ? { startedSeq, messages: transcript.messages }
                 : (prior?.read ?? null),

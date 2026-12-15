@@ -302,6 +302,8 @@ export type PodMessage =
   | PodPromptMessage
 
 export type PodTranscript = {
+  /** Only the live tail, cleared by every host snapshot. */
+  arrival?: { id: string; from: number }
   chatId: string
   /** The runtime fence from the latest snapshot; writes need it. Null until the first snapshot. */
   fence: number | null
