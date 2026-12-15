@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useMemo, useLayoutEffect, useRef, useState } from 'react'
+import { createPodImageCache } from '../core/pod-image-cache'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodVisualMessage, PodVisualRead } from '../core/pod-chat-model'
 import type { PodChatSheet } from './PodChatSheets'
@@ -8,11 +9,9 @@ export function usePodImageLoader(
   workspaceId: string | null,
   chatId: string | null
 ) {
-  return useCallback(
-    (path: string, signal: AbortSignal, refresh?: boolean) =>
-      facade.readImage(path, workspaceId, signal, chatId ?? undefined, refresh),
-    [facade, workspaceId, chatId]
-  )
+  const hostId = facade.getHost().hostId
+  const bind = useMemo(() => createPodImageCache(hostId), [hostId])
+  return useMemo(() => bind(facade, workspaceId, chatId), [bind, facade, workspaceId, chatId])
 }
 
 export function usePodChatSheet(facade: PodChatFacade) {

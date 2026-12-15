@@ -1,10 +1,18 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type ScrollViewInstance
+} from 'react-native'
 import type { PodMessage } from '../core/pod-chat-model'
 import { podDistanceFromEnd, POD_SCROLL_ROUNDING } from '../core/pod-chat-scroll'
 import { chatJa } from '../locales/pod-chat-ja'
 import { PodFade, podFadeStops } from './PodFade'
 import { PodMessageView, type PodMessageHandlers } from './PodMessageViews'
+import { PodImageViewportContext, usePodImageViewport } from './use-pod-image-viewport'
 import { PodMediaContext } from './PodMediaCards'
 import { ChevronRightIcon } from './PodMenuIcons'
 import { Diamond, Wing } from './PodVector'
@@ -22,26 +30,35 @@ function WaitingCard({
   visible: boolean
 }) {
   const theme = usePodTheme()
+  const scroll = useRef<ScrollViewInstance>(null)
+  const images = usePodImageViewport(scroll, 0, 0, visible)
   const metrics = useRef({ contentHeight: 0, viewportHeight: 0, offsetY: 0 })
   const [more, setMore] = useState(false)
   const measure = (change: Partial<typeof metrics.current>) => {
     const current = Object.assign(metrics.current, change)
+    images.viewport.move(current)
     setMore(current.viewportHeight > 0 && podDistanceFromEnd(current) > POD_SCROLL_ROUNDING)
   }
   return (
     <View style={{ flexShrink: 1, display: visible ? 'flex' : 'none' }}>
       <ScrollView
+        ref={scroll}
         keyboardShouldPersistTaps="handled"
         nestedScrollEnabled
         persistentScrollbar
         style={{ flexGrow: 0 }}
         contentContainerStyle={{ paddingBottom: 10 }}
         onLayout={({ nativeEvent }) => measure({ viewportHeight: nativeEvent.layout.height })}
-        onContentSizeChange={(_, contentHeight) => measure({ contentHeight })}
+        onContentSizeChange={(_, contentHeight) => {
+          images.layout()
+          measure({ contentHeight })
+        }}
         scrollEventThrottle={32}
         onScroll={({ nativeEvent }) => measure({ offsetY: nativeEvent.contentOffset.y })}
       >
-        <PodMessageView message={message} handlers={handlers} />
+        <PodImageViewportContext.Provider value={images}>
+          <PodMessageView message={message} handlers={handlers} />
+        </PodImageViewportContext.Provider>
       </ScrollView>
       {visible && more ? (
         <PodFade id="pod-fade-waiting" color={theme.accentSoft} stops={fade} edge="bottom" />

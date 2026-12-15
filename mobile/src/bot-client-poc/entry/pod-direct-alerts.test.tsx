@@ -224,3 +224,42 @@ it('resumes reads on the replacement host client and cancels pending reads on te
   await act(async () => tree.unmount())
   await disposed
 })
+
+it('resumes image reads on the replacement client and returns null after disposal', async () => {
+  function imageHost(content: string) {
+    const { client } = fakeRpcClient({
+      'files.readChatImage': () => ({ isImage: true, mimeType: 'image/png', content })
+    })
+    return createRpcPodChat({ client, host })
+  }
+  const first = imageHost('YWJj')
+  const second = imageHost('ZGVm')
+  const ready = Promise.withResolvers<PodChatFacade>()
+  function Provider({ live }: { live: typeof first | null }) {
+    const facade = usePodHostFacade(host.id, live, () => {})
+    useEffect(() => {
+      if (facade) {
+        ready.resolve(facade)
+      }
+    }, [facade])
+    return null
+  }
+  let tree!: ReactTestRenderer
+  await act(async () => {
+    tree = create(<Provider live={first} />)
+  })
+  const facade = await ready.promise
+  const read = () => facade.readImage('/host/photo.png', 'workspace')
+  expect(await read()).toBe('data:image/png;base64,YWJj')
+
+  await act(async () => tree.update(<Provider live={null} />))
+  const resumed = read()
+  await act(async () => tree.update(<Provider live={second} />))
+  expect(await resumed).toBe('data:image/png;base64,ZGVm')
+
+  await act(async () => tree.update(<Provider live={null} />))
+  const disposed = read()
+  await act(async () => tree.unmount())
+  expect(await disposed).toBeNull()
+  expect(await read()).toBeNull()
+})

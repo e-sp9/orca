@@ -30,7 +30,7 @@ import type { PodVisualRead, PodVisualSource } from '../core/pod-chat-model'
 import { podHostPath, podMediaTarget } from '../core/pod-media'
 import { podReadAgainIfSwitched } from '../core/pod-read-recovery'
 import { type PodMediaContext as Context, withWorkspace, resolveFile } from './pod-media-workspace'
-import { attachmentImage, visualImage } from './pod-visual-image-operation'
+import { attachmentImage, readChatImage, visualImage } from './pod-visual-image-operation'
 
 const missingImage = { ok: false as const, error: 'not_found' as const }
 const refused = { kind: 'unavailable', reason: 'refused' } as const
@@ -190,14 +190,13 @@ async function readImage(ctx: Context, path: string, refresh?: boolean) {
     }
     path = expanded
   }
-  const uri =
-    ctx.workspaceId || isAgentSessionAttachmentStorePath(path)
-      ? await readHostChatImage(
-          { client: ctx.client, worktreeId: ctx.workspaceId ?? '' },
-          path,
-          ctx.signal
-        )
-      : null
+  const uri = isAgentSessionAttachmentStorePath(path)
+    ? await readHostChatImage(
+        { client: ctx.client, worktreeId: ctx.workspaceId ?? '' },
+        path,
+        ctx.signal
+      )
+    : await readChatImage(ctx, path).catch(() => null)
   if (uri || ctx.signal.aborted || isAgentSessionAttachmentStorePath(path)) {
     return uri
   }

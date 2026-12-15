@@ -19,10 +19,11 @@ const FOLLOW_EXPIRES_MS = 320
 export function usePodChatFollow(options: {
   scroll: RefObject<Pick<ScrollViewInstance, 'scrollToEnd'> | null>
   offsetY: RefObject<number>
-  onMoved?: () => void
+  onContentSizeChange?: () => void
+  onMoved?: (metrics: PodScrollMetrics) => void
   onJumpVisibility: (visible: boolean) => void
 }) {
-  const { scroll, offsetY, onMoved, onJumpVisibility } = options
+  const { scroll, offsetY, onContentSizeChange, onMoved, onJumpVisibility } = options
   const following = useRef(true)
   const detailOffset = useRef<number | null>(null)
   const sizes = useRef({ contentHeight: 0, viewportHeight: 0 })
@@ -39,10 +40,11 @@ export function usePodChatFollow(options: {
   const metricsNow = useCallback(() => ({ ...sizes.current, offsetY: offsetY.current }), [offsetY])
   const updateJump = useCallback(() => {
     const metrics = metricsNow()
+    onMoved?.(pending.current ? { ...metrics, offsetY: pending.current.targetY } : metrics)
     onJumpVisibility(
       metrics.viewportHeight > 0 && !pending.current && podShowsJumpToLatest(metrics)
     )
-  }, [metricsNow, onJumpVisibility])
+  }, [metricsNow, onJumpVisibility, onMoved])
   const cancelEnd = useCallback(() => {
     if (frame.current !== null) {
       cancelAnimationFrame(frame.current)
@@ -182,7 +184,6 @@ export function usePodChatFollow(options: {
         Math.abs(metrics.offsetY - detailOffset.current) <= POD_SCROLL_ROUNDING
       ) {
         updateJump()
-        onMoved?.()
         return
       }
       detailOffset.current = null
@@ -202,9 +203,8 @@ export function usePodChatFollow(options: {
         followEnd()
       }
       updateJump()
-      onMoved?.()
     },
-    [clampToEnd, offsetY, beginReaderScroll, cancelEnd, followEnd, hold, updateJump, onMoved]
+    [clampToEnd, offsetY, beginReaderScroll, cancelEnd, followEnd, hold, updateJump]
   )
 
   const scrollProps = useMemo(
@@ -248,9 +248,10 @@ export function usePodChatFollow(options: {
         // Android can report the new height in onScroll before committing the last line.
         followEnd(true)
         updateJump()
+        onContentSizeChange?.()
       }
     }),
-    [clampToEnd, beginReaderScroll, followEnd, hold, updateJump]
+    [clampToEnd, beginReaderScroll, followEnd, hold, onContentSizeChange, updateJump]
   )
 
   const leave = useCallback(() => {
@@ -269,8 +270,9 @@ export function usePodChatFollow(options: {
     detailOffset.current = null
     leave()
     hold(0)
-    scroll.current?.scrollToEnd({ animated: true })
-  }, [hold, leave, scroll])
+    const metrics = metricsNow()
+    scroll.current?.scrollToEnd({ animated: podDistanceFromEnd(metrics) < metrics.viewportHeight })
+  }, [hold, leave, metricsNow, scroll])
 
   return { followEnd, onScroll, scrollProps, leave, holdForDetail, jumpToLatest }
 }

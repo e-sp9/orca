@@ -122,7 +122,7 @@ function hostSession(hostId: string | undefined) {
     listItemAsks: (botId, chatId, signal, onMedia) =>
       read(signal, (source) => source.listItemAsks(botId, chatId, signal, onMedia)),
     readBotAvatar: async (...args) => current?.readBotAvatar(...args),
-    readImage: async (...args) => current?.readImage(...args) ?? null,
+    readImage: (...args) => read(args[2], (source) => source.readImage(...args)).catch(() => null),
     readVisual: async (...args) =>
       current?.readVisual(...args) ?? { kind: 'unavailable', reason: 'unreachable' },
     threadDeletion: () => current?.threadDeletion() ?? 'offline',

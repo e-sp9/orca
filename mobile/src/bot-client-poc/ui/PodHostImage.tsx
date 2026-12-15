@@ -13,15 +13,20 @@ import {
   type GestureResponderEvent,
   type ViewStyle
 } from 'react-native'
+import { usePodImageSlot } from './use-pod-image-viewport'
 import { ImageIcon } from './PodIcons'
 import { usePodTheme } from './pod-theme'
 
 /** Reads a host image; `signal` aborts the read when the image leaves the screen. */
-export type PodImageLoader = (
+export type PodImageLoader = ((
   path: string,
   signal: AbortSignal,
-  refresh?: boolean
-) => Promise<string | null>
+  refresh?: boolean,
+  priority?: number
+) => Promise<string | null>) & {
+  cached?: (path: string) => string | null
+  discard?: (path: string, uri: string) => void
+}
 export type PodImagePreview = {
   name: string
   path: string | null
@@ -30,17 +35,17 @@ export type PodImagePreview = {
 }
 export type PodOpenImage = (image: PodImagePreview, event: GestureResponderEvent) => void
 
-export function usePodHostImage({ path, previewUri, loadImage }: Omit<PodImagePreview, 'name'>) {
+export function usePodHostImage(
+  { path, previewUri, loadImage }: Omit<PodImagePreview, 'name'>,
+  priority = 0
+) {
   const [attempt, retry] = useState(0)
   const [state, setState] = useState<
     { kind: 'loading' } | { kind: 'ready'; uri: string } | { kind: 'failed' }
-  >(() =>
-    previewUri
-      ? { kind: 'ready', uri: previewUri }
-      : path
-        ? { kind: 'loading' }
-        : { kind: 'failed' }
-  )
+  >(() => {
+    const uri = previewUri ?? (path && loadImage.cached?.(path))
+    return uri ? { kind: 'ready', uri } : path ? { kind: 'loading' } : { kind: 'failed' }
+  })
 
   useEffect(() => {
     if (previewUri && (!attempt || !path)) {
@@ -53,8 +58,10 @@ export function usePodHostImage({ path, previewUri, loadImage }: Omit<PodImagePr
     }
     // Leaving the screen (or a new path) aborts the read, so it stops taking the host's time.
     const reading = new AbortController()
-    setState({ kind: 'loading' })
-    loadImage(path, reading.signal, attempt > 0)
+    if (attempt || !loadImage.cached?.(path)) {
+      setState({ kind: 'loading' })
+    }
+    loadImage(path, reading.signal, attempt > 0, attempt ? 0 : priority)
       .catch(() => null)
       .then((uri) => {
         if (!reading.signal.aborted) {
@@ -64,11 +71,16 @@ export function usePodHostImage({ path, previewUri, loadImage }: Omit<PodImagePr
     return () => {
       reading.abort()
     }
-  }, [path, previewUri, loadImage, attempt])
+  }, [path, previewUri, loadImage, attempt, priority])
 
   return {
     state,
     attempt,
+    discard: () => {
+      if (path && state.kind === 'ready') {
+        loadImage.discard?.(path, state.uri)
+      }
+    },
     retry: () => {
       if (path) {
         setState({ kind: 'loading' })
@@ -103,28 +115,66 @@ export function PodHostImage({
   testID?: string
 }) {
   const theme = usePodTheme()
-  const { state, attempt, retry } = usePodHostImage({ path, previewUri, loadImage })
+  const { ref, active, onLayout } = usePodImageSlot()
+  const frame = {
+    name,
+    testID,
+    frameStyle: {
+      width: '100%' as const,
+      height,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: theme.borderStrong,
+      backgroundColor: theme.surfaceSoft
+    }
+  }
+  const open = (event: GestureResponderEvent, uri = previewUri) =>
+    onOpen({ previewUri: uri, path, name, loadImage }, event)
+  return (
+    <View
+      ref={ref}
+      collapsable={false}
+      onLayout={onLayout}
+      style={{ width, maxWidth: '100%', height }}
+    >
+      {active ? (
+        <LoadedImage
+          key={path}
+          {...frame}
+          path={path}
+          previewUri={previewUri}
+          loadImage={loadImage}
+          open={open}
+        />
+      ) : (
+        <PodImageFrame {...frame} uri={null} deferred onOpen={open} />
+      )}
+    </View>
+  )
+}
+
+function LoadedImage({
+  path,
+  previewUri,
+  loadImage,
+  open,
+  ...frame
+}: PodImagePreview & {
+  open: (event: GestureResponderEvent, uri?: string | null) => void
+  testID?: string
+  frameStyle: ViewStyle
+}) {
+  const { state, attempt, retry, discard } = usePodHostImage({ path, previewUri, loadImage }, 1)
   const uri = state.kind === 'ready' ? state.uri : null
   return (
     <PodImageFrame
-      key={`${attempt}:${uri ? 'image' : 'empty'}`}
+      {...frame}
+      key={attempt}
+      onFailed={discard}
       onRetry={retry}
       uri={uri}
-      name={name}
       loading={state.kind === 'loading'}
-      onOpen={
-        uri ? (event) => onOpen({ previewUri: uri, path, name, loadImage }, event) : undefined
-      }
-      testID={testID}
-      frameStyle={{
-        width,
-        maxWidth: '100%',
-        height,
-        borderRadius: 18,
-        borderWidth: 1,
-        borderColor: theme.borderStrong,
-        backgroundColor: theme.surfaceSoft
-      }}
+      onOpen={(event) => open(event, uri)}
     />
   )
 }
@@ -133,6 +183,8 @@ export function PodImageFrame({
   uri,
   name,
   loading = false,
+  deferred = false,
+  onFailed,
   onRetry,
   contain = false,
   onOpen,
@@ -142,6 +194,8 @@ export function PodImageFrame({
   uri: string | null
   name: string
   loading?: boolean
+  deferred?: boolean
+  onFailed?: () => void
   onRetry?: () => void
   contain?: boolean
   onOpen?: (event: GestureResponderEvent) => void
@@ -153,9 +207,17 @@ export function PodImageFrame({
     uri && Platform.OS !== 'web'
       ? /^data:image\/(svg|gif|webp|avif|x-icon)(?:\+xml)?;/i.exec(uri)?.[1]?.toUpperCase()
       : null
-  const kind = format ? 'ready' : uri ? decoded : loading ? 'loading' : 'failed'
+  const kind = deferred
+    ? 'deferred'
+    : format
+      ? 'ready'
+      : uri
+        ? decoded
+        : loading
+          ? 'loading'
+          : 'failed'
   const canRetry = kind === 'failed' && Boolean(onRetry)
-  const canOpen = kind === 'ready' && onOpen !== undefined
+  const canOpen = kind !== 'failed' && onOpen !== undefined
   return (
     <Pressable
       testID={testID ? `${testID}-${kind}` : undefined}
@@ -174,7 +236,7 @@ export function PodImageFrame({
       onPress={canRetry ? onRetry : onOpen}
       style={[styles.clip, contain ? styles.viewer : frameStyle]}
     >
-      {kind !== 'ready' ? (
+      {!deferred && kind !== 'ready' && (!uri || canRetry) ? (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.placeholder]}>
           <Label
             name={name}
@@ -198,7 +260,10 @@ export function PodImageFrame({
           style={styles.image}
           resizeMode={contain ? 'contain' : 'cover'}
           onLoad={() => setDecoded('ready')}
-          onError={() => setDecoded('failed')}
+          onError={() => {
+            onFailed?.()
+            setDecoded('failed')
+          }}
         />
       ) : null}
     </Pressable>

@@ -35,7 +35,7 @@ export function PodVisualFrame({
 }
 
 export function PodFullImage(image: PodImagePreview) {
-  const { state, retry, attempt } = usePodHostImage(image)
+  const { state, retry, attempt, discard } = usePodHostImage(image)
   const [failed, setFailed] = useState<number>()
   if (state.kind === 'loading') {
     return <MediaStatus note={mediaJa.loading} />
@@ -48,7 +48,10 @@ export function PodFullImage(image: PodImagePreview) {
       key={attempt}
       uri={state.uri}
       name={image.name}
-      onError={() => setFailed(attempt)}
+      onError={() => {
+        discard()
+        setFailed(attempt)
+      }}
     />
   )
 }

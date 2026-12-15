@@ -32,6 +32,7 @@ import { PodFade, podFadeStops } from './PodFade'
 import { ChatComposer, type PodDraftText, type PodFailedSend } from './PodComposer'
 import { PodTimelineView, type PodMessageHandlers } from './PodMessageViews'
 import { POD_LIST_PANE_WIDTH, usePodTheme } from './pod-theme'
+import { PodImageViewportContext, usePodImageViewport } from './use-pod-image-viewport'
 import { usePodChatFollow } from './use-pod-chat-follow'
 import { usePodChatSearch } from './use-pod-chat-search'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
@@ -205,7 +206,10 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   }, [keyboard])
 
   // A chat at its newest row stays there as rows arrive, cards grow or the dock grows taller.
+  const images = usePodImageViewport(scroll, coveredTop, dockHeight)
   const follow = usePodChatFollow({
+    onContentSizeChange: images.layout,
+    onMoved: images.viewport.move,
     scroll,
     offsetY: scrollY,
     onJumpVisibility: setAwayFromLatest
@@ -219,7 +223,9 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
     const box = id ? boxes.current.get(id) : undefined
     if (box) {
       follow.leave()
-      scroll.current?.scrollTo({ y: podJumpOffset(box, coveredTop), animated: true })
+      const y = podJumpOffset(box, coveredTop)
+      // A long animated jump would load every image along the way.
+      scroll.current?.scrollTo({ y, animated: Math.abs(y - scrollY.current) < height })
     }
     return box !== undefined
   }
@@ -271,19 +277,22 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               <Text style={styles.helloText}>{chatJa.sayHello}</Text>
             </View>
           ) : null}
-          <PodTimelineView
-            entries={entries}
-            author={author}
-            handlers={{ ...props.handlers, onToggleDetail: follow.holdForDetail }}
-            highlightId={search.currentId}
-            onRowLayout={(id, top, height) => {
-              boxes.current.set(id, { top, height })
-              if (id === search.currentId && id === pendingSearchJump.current) {
-                pendingSearchJump.current = null
-                jumpTo(id)
-              }
-            }}
-          />
+          <PodImageViewportContext.Provider value={images}>
+            <PodTimelineView
+              entries={entries}
+              author={author}
+              handlers={{ ...props.handlers, onToggleDetail: follow.holdForDetail }}
+              highlightId={search.currentId}
+              onRowLayout={(id, top, height) => {
+                images.layout()
+                boxes.current.set(id, { top, height })
+                if (id === search.currentId && id === pendingSearchJump.current) {
+                  pendingSearchJump.current = null
+                  jumpTo(id)
+                }
+              }}
+            />
+          </PodImageViewportContext.Provider>
           {working ? (
             <View style={styles.workingGap}>
               <PodWorking glyph={props.glyph} />
