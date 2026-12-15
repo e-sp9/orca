@@ -109,7 +109,7 @@ export function createRpcPodChat(deps: {
   capabilities?: () => readonly string[]
   /** The waits before a read interrupted by a connection switch goes again (tests pass zeros). */
   retryDelaysMs?: readonly number[]
-}): PodChatFacade {
+}): Required<Omit<PodChatFacade, 'openDirectAlerts' | 'reconnect'>> {
   const { client, host } = deps
   const capabilities = deps.capabilities ?? (() => [])
   // The latest state of each open chat: writes need its runtime fence.
@@ -126,11 +126,13 @@ export function createRpcPodChat(deps: {
     newSendOperationId: structuredSessionOperationId,
     getHost() {
       const epoch = client.getGeneration?.()
+      const state = client.getState()
       return {
         hostId: host.id,
         name: host.name,
         path: podConnectionPath(client, host.endpoint),
-        state: podHostState(client.getState()),
+        state: podHostState(state),
+        ...(state === 'reconnecting' || state === 'auth-failed' ? { connectionDetail: state } : {}),
         ...(epoch === undefined ? {} : { epoch })
       }
     },

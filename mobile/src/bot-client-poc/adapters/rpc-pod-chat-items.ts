@@ -13,7 +13,15 @@ import {
   type BotItem,
   type BotItemEvent
 } from '../../../../src/shared/bots/bot-items'
-import { commentOnBotItem, readBotItem, readBotItems } from '../../bots/items/bot-item-operations'
+import * as z from 'zod'
+import {
+  BotItemShowReadSchema,
+  BotItemsListReadSchema
+} from '../../../../src/shared/bots/bot-item-schema'
+import { bindDeferredRpcOperation, defineRpcOperation } from '../../transport/rpc/rpc-operation'
+import { rpcResultVariant } from '../../transport/rpc/rpc-operation-result-reader'
+import { podRead } from './pod-read-options'
+import { commentOnBotItem } from '../../bots/items/bot-item-operations'
 
 import { isLogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -29,6 +37,40 @@ export const RPC_POD_ITEM_DETAIL_READS = 5
 
 const CHANGED = 'この項目は回答前に変わりました。もう一度確認してください'
 
+// The official item helpers do not forward a connection budget.
+const itemsList = bindDeferredRpcOperation(
+  defineRpcOperation({
+    name: 'pod.items.list',
+    method: 'bots.items.owner.list',
+    acceptance: 'require-result-or-throw-message',
+    barrier: 'after-caller-barrier',
+    read: rpcResultVariant('bot-items', z.unknown().pipe(BotItemsListReadSchema))
+  })
+)
+const itemShow = bindDeferredRpcOperation(
+  defineRpcOperation({
+    name: 'pod.items.show',
+    method: 'bots.items.owner.show',
+    acceptance: 'require-result-or-throw-message',
+    barrier: 'after-caller-barrier',
+    read: rpcResultVariant('bot-item', z.unknown().pipe(BotItemShowReadSchema))
+  })
+)
+
+async function readBotItem(client: RpcClient, uid: string, signal?: AbortSignal, before?: string) {
+  try {
+    const reply = await podRead(client, signal, (options) =>
+      itemShow.request(client, { item: uid, newest: true, ...(before ? { before } : {}) }, options)
+    )
+    if (!reply.ok) {
+      return { kind: 'failed' as const, notFound: reply.error.code === 'not_found' }
+    }
+    return { kind: 'read' as const, value: itemShow.interpret(reply) }
+  } catch {
+    return { kind: 'failed' as const, notFound: false }
+  }
+}
+
 async function readPodItems(
   client: RpcClient,
   botId: string,
@@ -37,13 +79,10 @@ async function readPodItems(
 ): Promise<BotItem[]> {
   const listed = await podRetryRead(
     async () => {
-      const read = await readBotItems(client, botId, {
-        chatIds: itemsChatId ? [itemsChatId] : null
-      })
-      if (read.kind !== 'read') {
-        throw new Error(read.message || 'Bot の項目を読めませんでした')
-      }
-      return read.value
+      const reply = await podRead(client, repeat.signal, (options) =>
+        itemsList.request(client, itemsChatId ? { botId, chatId: itemsChatId } : { botId }, options)
+      )
+      return itemsList.interpret(reply)
     },
     { retryable: isLogicalClientCutoverError, ...repeat }
   )
@@ -67,7 +106,7 @@ export async function readPodNeedsYouByChat(
 }
 
 async function readActivity(client: RpcClient, uid: string, signal?: AbortSignal) {
-  const fresh = await readBotItem(client, uid, { newest: true })
+  const fresh = await readBotItem(client, uid, signal)
   if (fresh.kind === 'failed' || fresh.value.item.uid !== uid) {
     return fresh
   }
@@ -83,7 +122,7 @@ async function readActivity(client: RpcClient, uid: string, signal?: AbortSignal
     !events.some((event) => event.id === question)
   ) {
     seen.add(earlierCursor)
-    const earlier = await readBotItem(client, uid, { newest: true, before: earlierCursor })
+    const earlier = await readBotItem(client, uid, signal, earlierCursor)
     if (
       earlier.kind !== 'read' ||
       earlier.value.item.uid !== uid ||
@@ -139,7 +178,13 @@ function recentMediaReader(client: RpcClient) {
       cache.set(key, saved)
       return saved
     }
-    const read = readBotItem(client, item.uid, { newest: true })
+    // A shared read outlives its first caller. Only evict this attempt, never a newer one.
+    const evict = () => {
+      if (cache.get(key) === read) {
+        cache.delete(key)
+      }
+    }
+    const read: Promise<PodMessage[]> = readBotItem(client, item.uid)
       .then((fresh) => {
         if (
           fresh.kind !== 'read' ||
@@ -147,13 +192,13 @@ function recentMediaReader(client: RpcClient) {
           fresh.value.item.chat.id !== item.chat.id ||
           fresh.value.item.version !== item.version
         ) {
-          cache.delete(key)
+          evict()
           return []
         }
         return podItemActivity(fresh.value.item, fresh.value.events, false).media
       })
       .catch(() => {
-        cache.delete(key)
+        evict()
         return []
       })
     cache.set(key, read)

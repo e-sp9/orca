@@ -49,6 +49,7 @@ export type PodChatPaneProps = {
   thread: PodThread | null
   transcript: PodTranscript | null
   error: string | null
+  connectionNotice?: React.ReactNode
   /** Beside the list (two panes): the back button shows or hides the list instead of going back. */
   sidebar: { open: boolean; onToggle: () => void } | null
   /** What waits on the person outside this chat; the back button carries the count. */
@@ -57,10 +58,7 @@ export type PodChatPaneProps = {
    *  press opens the chat's tidy-up sheet, the … menu's too). */
   quick: Pick<PodQuickThreadsProps, 'threads' | 'pastCount' | 'counts' | 'onPick' | 'onActions'>
   now: number
-  topInset: number
-  bottomInset: number
-  leftInset: number
-  rightInset: number
+  insets: { top: number; bottom: number; left: number; right: number }
   menu: { origin: PodFocusTarget } | null
   onOpenMenu: (origin: PodFocusTarget) => void
   onCloseMenu: () => void
@@ -125,6 +123,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const composerFocused = useRef(false)
   const [composerHeight, setComposerHeight] = useState(54)
   const [awayFromLatest, setAwayFromLatest] = useState(false)
+  const notice = props.error ?? (!props.transcript ? chatJa.loadingChat : null)
   const menuOpen = props.menu !== null
   const [searchFocused, setSearchFocused] = useState(false)
   const [searchOrigin, setSearchOrigin] = useState<PodFocusTarget>(null)
@@ -144,7 +143,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const { width, height, fontScale } = useWindowDimensions()
   const paneWidth = width - (props.sidebar?.open ? POD_LIST_PANE_WIDTH : 0)
   const compact = paneWidth < 365 * Math.max(1, fontScale)
-  const headerTop = props.topInset + 4
+  const headerTop = props.insets.top + 4
   const headerBottom = headerTop + POD_CHAT_HEADER_ROW
 
   // Search hits are positioned relative to the visible thread header.
@@ -176,21 +175,23 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   // The search row's keyboard is not the composer's: the dock stays put under it.
   const keyboardLift =
     keyboard > 0 && !searchFocused
-      ? keyboard + (Platform.OS === 'android' ? props.bottomInset : 0)
+      ? keyboard + (Platform.OS === 'android' ? props.insets.bottom : 0)
       : 0
-  const dockBottom = keyboardLift > 0 ? keyboardLift + 8 : props.bottomInset + 10
+  const dockBottom = keyboardLift > 0 ? keyboardLift + 8 : props.insets.bottom + 10
   // React Native Web also blurs inputs on programmatic scrolls when the dock resizes.
   const keyboardDismissMode = Platform.select<ScrollViewProps['keyboardDismissMode']>({
     ios: 'interactive',
     web: 'none',
     default: 'on-drag'
   })
-  const workerDock = usePodWorkerDock(props.thread, keyboardLift + props.topInset)
-  const searchTop = quickBottom + workerDock.height
+  const workerDock = usePodWorkerDock(props.thread, keyboardLift + props.insets.top)
+  const [noticeHeight, setNoticeHeight] = useState(0)
+  const workerTop = quickBottom + (props.connectionNotice ? noticeHeight : 0)
+  const searchTop = workerTop + workerDock.height
   const chromeBottom = searchTop + (search.open ? SEARCH_BAND : 0)
   const coveredTop = chromeBottom + 8
   const dockHeight = DOCK_TOP + (waiting.length ? waitingHeight : 0) + composerHeight + dockBottom
-  const available = height - dockBottom - composerHeight - quickBottom - DOCK_TOP
+  const available = height - dockBottom - composerHeight - workerTop - DOCK_TOP
   const room = available - workerDock.height - (search.open ? SEARCH_BAND : 0)
   const limit =
     keyboard > 0
@@ -260,10 +261,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={keyboardDismissMode}
         >
-          {props.error ? <Text style={styles.notice}>{props.error}</Text> : null}
-          {!props.transcript && !props.error ? (
-            <Text style={styles.notice}>{chatJa.loadingChat}</Text>
-          ) : null}
+          {!props.connectionNotice && notice ? <Text style={styles.notice}>{notice}</Text> : null}
           {props.transcript && messages.length === 0 && !replying ? (
             <View style={styles.hello} testID="pod-chat-empty">
               <PodBotGlyph glyph={props.glyph} size={64} ringColor={theme.bg} />
@@ -319,8 +317,11 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           onNew={props.onNewThread}
           creating={props.creatingThread}
         />
-        {workerDock.shown ? (
-          <View style={{ position: 'absolute', left: 0, right: 0, top: quickBottom }}>
+        <View style={{ position: 'absolute', left: 0, right: 0, top: quickBottom }}>
+          <View onLayout={(event) => setNoticeHeight(event.nativeEvent.layout.height)}>
+            {props.connectionNotice}
+          </View>
+          {workerDock.shown ? (
             <PodWorkerBar
               dock={{
                 ...workerDock,
@@ -328,8 +329,8 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               }}
               now={props.now}
             />
-          </View>
-        ) : null}
+          ) : null}
+        </View>
         {search.open ? (
           <PodChatSearchBar
             top={searchTop + 8}
@@ -398,12 +399,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
       {props.menu ? (
         <PodChatMenu
           top={headerBottom + 8}
-          insets={{
-            top: props.topInset,
-            left: props.leftInset,
-            right: props.rightInset,
-            bottom: props.bottomInset
-          }}
+          insets={props.insets}
           origin={props.menu.origin}
           onClose={props.onCloseMenu}
           onOpenProfile={() => props.onOpenProfile(props.menu?.origin ?? null)}

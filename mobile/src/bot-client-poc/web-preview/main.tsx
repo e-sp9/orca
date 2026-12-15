@@ -10,7 +10,8 @@
 // &pins=<0-9> (how many bots are pinned; three without it) &groups=1 (four demo groups;
 // groups=12: the most sections there can be) &group=<group id> (the group pill picked)
 // &collapsed=<section id,…> (folded sections)
-// &host=offline (the host is away) &bots=<count> (limit the number of demo bots) &slowStart=1 (a new chat takes a
+// &conn=connecting|reconnecting|disconnected|auth-failed|timeout (retry restores the demo link)
+// &host=offline|reconnecting (keep loaded bots) &bots=<count> (limit the number of demo bots) &slowStart=1 (a new chat takes a
 // moment, to show the ＋ sheet's waiting face)
 // &usage=normal|tight|limit|partial|empty|stale|loading|unreadable|refresh-fail|multi|switch-fail|held-fail|held-later|none
 // (the AI usage the demo host reports: calm, little left, a limit hit, a failed provider, nothing

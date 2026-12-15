@@ -1,3 +1,4 @@
+import { podRead } from './pod-read-options'
 import { podNotifyBackoff } from '../core/pod-notify-backoff'
 import * as z from 'zod'
 import { salvagingArray } from '../../../../src/shared/validation/zod-salvage'
@@ -93,7 +94,9 @@ export function rpcPodAlerts(client: RpcClient): PodAlertSource {
       }
     },
     async missed({ epoch, seq }, signal) {
-      const reply = await missed.request(client, { lastSeenSeq: seq, epoch }, { signal })
+      const reply = await podRead(client, signal, (options) =>
+        missed.request(client, { lastSeenSeq: seq, epoch }, options)
+      )
       return missed.interpret(reply)
     }
   }

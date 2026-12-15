@@ -19,6 +19,7 @@ import type { PodThemeChoice } from '../core/pod-bot-profile'
 import type { PodChatAppProps } from './PodChatApp'
 import { PodChatArea } from './PodChatArea'
 import { PodChatLayout } from './PodChatLayout'
+import { PodConnectionNotice } from './PodBotsFailure'
 import { PodChatPane } from './PodChatPane'
 import { PodChatShellSheets } from './PodChatShellSheets'
 import { podPressOrigin } from './PodOverlay'
@@ -231,14 +232,10 @@ export function PodChatShell(
       {...{ unread, demo }}
       {...podOrganizeListProps(organize, openSheet)}
       selectedBotId={wide || mobileView === 'chat' ? selectedBotId : null}
-      filter={filter}
-      query={query}
-      searchOpen={searchOpen}
-      host={host}
+      {...{ filter, query, searchOpen, host, now }}
       loading={botList.loading}
       refreshing={botList.refreshing}
       error={botList.error}
-      now={now}
       onSelectBot={selectBot}
       onFilter={setFilter}
       onQuery={setQuery}
@@ -266,23 +263,27 @@ export function PodChatShell(
     />
   )
 
-  const paneInsets = {
-    topInset: props.insets.top,
-    bottomInset: props.insets.bottom,
-    leftInset: wide && showSidebar ? 0 : (props.insets.left ?? 0),
-    rightInset: props.insets.right ?? 0
-  }
+  const { top, bottom, left = 0, right = 0 } = props.insets
+  const paneLeft = wide && showSidebar ? 0 : left
   const chat = (
     <PodChatPane
       key={scope}
-      bot={bot}
-      glyphOf={glyphOf}
-      thread={thread}
+      {...{ bot, glyphOf, thread, now, creatingThread, demo }}
       transcript={shownTranscript}
       error={reads.transcriptError}
+      connectionNotice={
+        host.state !== 'connected' && (!wide || !showSidebar) ? (
+          <PodConnectionNotice
+            compact
+            host={host}
+            failed={!!botList.error}
+            onRetry={refresh}
+            onOpenHost={(event) => openHost(podPressOrigin(event))}
+          />
+        ) : null
+      }
       sidebar={wide ? { open: showSidebar, onToggle: () => setSidebarOpen((open) => !open) } : null}
       needsElsewhere={reads.needsElsewhere}
-
       quick={{
         threads: shelves.open,
         pastCount: shelves.past.length,
@@ -290,12 +291,10 @@ export function PodChatShell(
         onPick: (picked) => bot && pickThread(bot.id, picked),
         onActions: (picked, origin) => bot && tidy.open(bot.id, picked, origin)
       }}
-      now={now}
-      {...paneInsets}
+      insets={{ top, bottom, left: paneLeft, right }}
       menu={menu?.kind === 'chat' ? menu : null}
       onOpenMenu={(origin) => setMenu({ kind: 'chat', origin })}
       onCloseMenu={closeMenu}
-      creatingThread={creatingThread}
       onSearchOpen={(open) => setChatSearchScope(open ? scope : null)}
       draftText={actions.draft.text}
       draftImages={actions.draft.images}
@@ -312,7 +311,6 @@ export function PodChatShell(
           onDiscard: actions.discardFailed
         }
       }
-      demo={demo}
       onDraftText={actions.setDraftText}
       onRemoveImage={actions.removeImage}
       onSend={() => void actions.send()}
@@ -356,7 +354,10 @@ export function PodChatShell(
               mode: props.mode,
               followingSystem: props.followingSystem,
               demo,
-              ...paneInsets,
+              topInset: top,
+              bottomInset: bottom,
+              leftInset: paneLeft,
+              rightInset: right,
               origin: overlays.profileOrigin.current,
               menu: menu?.kind === 'profile' ? menu : null,
               onOpenMenu: (origin) => setMenu({ kind: 'profile', origin }),
@@ -410,15 +411,11 @@ export function PodChatShell(
   )
   return (
     <PodChatLayout
-      wide={wide}
-      showSidebar={showSidebar}
-      showMobileList={showMobileList}
+      {...{ wide, showSidebar, showMobileList, list, toastAction }}
       topInset={props.insets.top}
       bottomInset={props.insets.bottom}
-      list={list}
       chat={chatArea}
       toast={profileShown ? null : toast}
-      toastAction={toastAction}
       onCloseMenu={menu ? closeMenu : null}
       sheet={sheet === null && tidy.shown === null ? null : sheets}
     />

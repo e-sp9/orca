@@ -18,7 +18,7 @@ import { podGroupOf, type PodBotGroups } from '../core/pod-bot-groups'
 import { podGroupPills, podListStaged, podTalkListView } from '../core/pod-group-view'
 import type { PodTalkDrop } from '../core/pod-talk-dnd'
 import { podUnpinPlace } from '../core/pod-talk-unpin'
-import { PodBotsFailure, PodBotsStaleRow } from './PodBotsFailure'
+import { PodConnectionNotice, PodBotsFailure, PodBotsStaleRow } from './PodBotsFailure'
 import { PodGroupPills } from './PodGroupPills'
 import { podPressOrigin, type PodFocusTarget, type PodView } from './PodOverlay'
 import { PodPinShelf, PodTalkDragOverlay, podDropNote } from './PodTalkDragOverlay'
@@ -203,9 +203,20 @@ export function PodTalkList(props: PodTalkListProps) {
   })
   const needsActive = props.filter === 'needs-you'
   // With no bots to show, a failure replaces the list; over a list, a slim row says it is stale.
+  const offline = props.host.state !== 'connected'
+  const connection = offline ? (
+    <PodConnectionNotice
+      compact={props.bots.length > 0}
+      host={props.host}
+      failed={!!props.error}
+      onRetry={props.onRetry}
+      onOpenHost={props.onOpenHost}
+    />
+  ) : null
   const failedEmpty = props.error !== null && props.bots.length === 0
   const failedStale = props.error !== null && props.bots.length > 0
-  const nothing = !props.loading && !failedEmpty && view.listed === 0 && view.stage.length === 0
+  const nothing =
+    !offline && !props.loading && !failedEmpty && view.listed === 0 && view.stage.length === 0
   const emptyGroupId = view.emptyGroup ? view.groupId : null
 
   return (
@@ -245,6 +256,7 @@ export function PodTalkList(props: PodTalkListProps) {
         />
       ) : null}
 
+      {props.bots.length > 0 ? connection : null}
       <View ref={dnd.refs.viewport} style={styles.scroll}>
         <ScrollView
           {...dnd.list.props}
@@ -264,7 +276,8 @@ export function PodTalkList(props: PodTalkListProps) {
             />
           }
         >
-          {failedStale && props.error ? (
+          {props.bots.length === 0 ? connection : null}
+          {!offline && failedStale && props.error ? (
             <PodBotsStaleRow failure={props.error} onRetry={props.onRetry} />
           ) : null}
 
@@ -292,10 +305,10 @@ export function PodTalkList(props: PodTalkListProps) {
             </Text>
           ) : null}
 
-          {failedEmpty && props.error ? (
+          {!offline && failedEmpty && props.error ? (
             <PodBotsFailure failure={props.error} onRetry={props.onRetry} />
           ) : null}
-          {props.loading && props.bots.length === 0 && !failedEmpty ? (
+          {!offline && props.loading && props.bots.length === 0 && !failedEmpty ? (
             <Text style={styles.notice}>{listJa.loading}</Text>
           ) : null}
           {nothing && emptyGroupId !== null ? (

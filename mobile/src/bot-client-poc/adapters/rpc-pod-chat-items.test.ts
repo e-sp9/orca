@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { RpcClientConnectionState } from '../../transport/rpc/rpc-client-connection-state'
+import { describe, expect, it, vi } from 'vitest'
 import { LogicalClientCutoverError } from '../../transport/connection/logical-client-cutover-error'
 import {
   BOTS_ITEM_COMMENT_QUESTION_ID_RUNTIME_CAPABILITY,
@@ -547,4 +548,109 @@ describe('item and image reads across a connection switch', () => {
     ).resolves.toBeNull()
     expect(fake.calls).toHaveLength(1)
   })
+})
+
+function pendingLink() {
+  const link = new RpcClientConnectionState({
+    endpoint: 'ws://localhost',
+    getReconnectAttempt: () => 1,
+    isClosed: () => false
+  })
+  link.publish('connecting')
+  return link
+}
+
+it('bounds bot, thread and item waits across repeated connection attempts', async () => {
+  vi.useFakeTimers()
+  try {
+    const link = pendingLink()
+    const { client } = fakeRpcClient({}, undefined, link)
+    const facade = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+    const settled = vi.fn()
+    const reads = Promise.allSettled([
+      facade.listBots(),
+      facade.listThreads('b1'),
+      facade.listItemAsks('b1', 'home-1')
+    ]).then(settled)
+    await vi.advanceTimersByTimeAsync(12000)
+    link.publish('reconnecting')
+    link.publish('connecting')
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(settled).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await reads
+    expect(settled).toHaveBeenCalledWith(
+      Array.from({ length: 3 }, () => ({
+        status: 'rejected',
+        reason: expect.objectContaining({
+          message: expect.stringContaining('Timed out while connecting')
+        })
+      }))
+    )
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('releases the shared media read after a timeout so the same version can load on recovery', async () => {
+  vi.useFakeTimers()
+  try {
+    const link = pendingLink()
+    const working = item('working', { question: null })
+    let interrupt = true
+    const { client } = fakeRpcClient(
+      {
+        'bots.items.owner.list': () => {
+          if (interrupt) {
+            link.publish('reconnecting')
+          }
+          return { ...listed, items: [working] }
+        },
+        'bots.items.owner.show': () => ({ item: working, events: [questionEvent] })
+      },
+      undefined,
+      link
+    )
+    const facade = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+    const media = () =>
+      new Promise<PodMessage[]>((resolve, reject) => {
+        void facade.listItemAsks('b1', 'home-1', undefined, resolve).catch(reject)
+      })
+    link.publish('connected')
+    const first = media()
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(await first).toEqual([])
+    interrupt = false
+    link.publish('connected')
+    expect(await media()).toContainEqual(expect.objectContaining({ kind: 'image' }))
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('allows a twenty-second reply after ten seconds spent connecting', async () => {
+  vi.useFakeTimers()
+  try {
+    const link = pendingLink()
+    const reply = Promise.withResolvers<void>()
+    const { client } = fakeRpcClient(
+      {
+        'bots.list': async () => {
+          await reply.promise
+          return { bots: [], botsEnabled: true, hideBotCreatedWorkspaces: false, needsYou: {} }
+        }
+      },
+      undefined,
+      link
+    )
+    const facade = createRpcPodChat({ client, host: { id: 'h', name: 'desk' } })
+    const result = facade.listBots()
+    await vi.advanceTimersByTimeAsync(10_000)
+    link.publish('connected')
+    await vi.advanceTimersByTimeAsync(20_000)
+    reply.resolve()
+    await expect(result).resolves.toEqual([])
+  } finally {
+    vi.useRealTimers()
+  }
 })

@@ -1,3 +1,4 @@
+import { podRead } from './pod-read-options'
 import { mediaJa } from '../locales/pod-media-ja'
 import { isAgentSessionAttachmentStorePath } from '../../../../src/shared/agent-session/agent-session-attachments'
 import { readAttachmentBase64InRanges } from '../../../../src/shared/agent-session/agent-session-attachment-paged-read'
@@ -28,12 +29,7 @@ import { readMobileNativeChatVisual } from '../../session/native-chat/visual/mob
 import type { PodVisualRead, PodVisualSource } from '../core/pod-chat-model'
 import { podHostPath, podMediaTarget } from '../core/pod-media'
 import { podReadAgainIfSwitched } from '../core/pod-read-recovery'
-import {
-  type PodMediaContext as Context,
-  mediaOptions as options,
-  withWorkspace,
-  resolveFile
-} from './pod-media-workspace'
+import { type PodMediaContext as Context, withWorkspace, resolveFile } from './pod-media-workspace'
 import { attachmentImage, visualImage } from './pod-visual-image-operation'
 
 const missingImage = { ok: false as const, error: 'not_found' as const }
@@ -79,10 +75,14 @@ async function readHtml(ctx: Context, source: PodVisualSource) {
   const result =
     file.kind === 'workspace'
       ? filePreviewTextRead.interpret(
-          await filePreviewTextRead.request(ctx.client, file.params, options(ctx))
+          await podRead(ctx.client, ctx.signal, (options) =>
+            filePreviewTextRead.request(ctx.client, file.params, options)
+          )
         )
       : terminalArtifactTextRead.interpret(
-          await terminalArtifactTextRead.request(ctx.client, file.params, options(ctx))
+          await podRead(ctx.client, ctx.signal, (options) =>
+            terminalArtifactTextRead.request(ctx.client, file.params, options)
+          )
         )
   if (!result.accepted || result.value.isBinary) {
     return refused
@@ -97,7 +97,9 @@ async function workspaceImage(ctx: Context, path: string) {
     return null
   }
   const result = filePreviewImageRead.interpret(
-    await filePreviewImageRead.request(ctx.client, file.params, options(ctx))
+    await podRead(ctx.client, ctx.signal, (options) =>
+      filePreviewImageRead.request(ctx.client, file.params, options)
+    )
   )
   return result.accepted && result.value.isImage && result.value.content
     ? buildImageDataUri(result.value.mimeType, result.value.content)
@@ -124,8 +126,9 @@ function pageImage(ctx: Context, base: string | null, single?: string): NativeCh
     const absolute = base && !isRuntimePathAbsolute(path) ? resolveRuntimePath(base, path) : path
     const stored = isAgentSessionAttachmentStorePath(absolute)
     if (ctx.chatId && !stored && isNativeChatVisualImageSrc(absolute)) {
-      const result = await visualImage
-        .request(ctx.client, { sessionId: ctx.chatId, src: absolute, ...range }, options(ctx))
+      const result = await podRead(ctx.client, ctx.signal, (options) =>
+        visualImage.request(ctx.client, { sessionId: ctx.chatId, src: absolute, ...range }, options)
+      )
         .then((reply) => visualImage.interpret(reply))
         .catch(() => null)
       if (result?.ok || range.offset || result?.error === 'too_large') {
@@ -157,7 +160,9 @@ function pageImage(ctx: Context, base: string | null, single?: string): NativeCh
 
 // Explicit retries bypass the immutable thumbnail cache, including for multi-part attachments.
 async function refreshAttachment(ctx: Context, path: string) {
-  const reply = await attachmentImage.request(ctx.client, { path }, options(ctx))
+  const reply = await podRead(ctx.client, ctx.signal, (options) =>
+    attachmentImage.request(ctx.client, { path }, options)
+  )
   if (reply.ok || reply.error.message !== 'file_too_large') {
     const image = attachmentImage.interpret(reply)
     return image?.isImage && image.content ? buildImageDataUri(image.mimeType, image.content) : null

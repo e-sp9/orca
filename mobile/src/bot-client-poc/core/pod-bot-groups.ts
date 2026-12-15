@@ -99,7 +99,10 @@ let made = 0
 /** A new group's id: unique on this phone, and never the "no group" section's. */
 export function podNewGroupId(now: number = Date.now()): string {
   made += 1
-  return `g${now.toString(36)}${made.toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
+  const suffix = Math.floor(Math.random() * 1296)
+    .toString(36)
+    .padStart(2, '0')
+  return `g${now.toString(36)}${made.toString(36)}${suffix}`
 }
 
 export function podGroupOf(state: PodBotGroups, botId: string): PodBotGroup | null {

@@ -233,3 +233,40 @@ it('keeps a selected tree after switching bots and after an individual tree fail
   expect(current.bots[0]?.runningWorkerCount).toBeUndefined()
   expect(current.threadsByBot.has('b1')).toBe(false)
 })
+
+it('leaves loading on a connection timeout and recovers on link renewal without a tap', async () => {
+  const mock = createMockPodChat({ conn: 'timeout' })
+  const bots = mount(mock)
+  await act(async () => {})
+  expect(bots.current).toMatchObject({
+    loading: false,
+    refreshing: false,
+    error: { detail: 'Timed out while connecting' }
+  })
+  await act(async () => mock.reconnect?.())
+  expect(bots.current).toMatchObject({ loading: false, error: null })
+  expect(bots.current.bots.length).toBeGreaterThan(0)
+})
+
+it.each(['connecting', 'reconnecting', 'disconnected', 'auth-failed', 'connected'])(
+  'only nudges a missing link before each manual read while %s',
+  (conn) => {
+    const mock = createMockPodChat({ conn })
+    const order: string[] = []
+    const pending = deferred<PodBot[]>()
+    const bots = mount({
+      ...mock,
+      reconnect: () => order.push('reconnect'),
+      listBots: () => {
+        order.push('read')
+        return pending.promise
+      }
+    })
+    expect(order).toEqual(['read'])
+    for (const action of ['refresh', 'retry'] as const) {
+      order.length = 0
+      act(() => bots.current[action]())
+      expect(order).toEqual(conn === 'connected' ? ['read'] : ['reconnect', 'read'])
+    }
+  }
+)

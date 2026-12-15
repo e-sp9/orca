@@ -32,6 +32,7 @@ export type MockPodChatOptions = {
   demoAlerts?: boolean
   /** Delay between streamed reply chunks; 0 streams synchronously (tests). */
   streamDelayMs?: number
+  conn?: string
   schedule?: (run: () => void, ms: number) => void
   /** The AI usage the demo host reports (`normal` without it). */
   usage?: PodDemoUsageScenario
@@ -48,10 +49,9 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     options.schedule ??
     ((run: () => void, ms: number) => {
       if (ms <= 0) {
-        run()
-      } else {
-        setTimeout(run, ms)
+        return run()
       }
+      setTimeout(run, ms)
     })
   const bots = demoHostBots(now(), options.demoAlerts)
   for (const { bot, chats } of bots) {
@@ -76,13 +76,11 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
   }
 
   const recount = (bot: MockBot): void => {
+    const counts = demoNeedsYouByChat(bot, itemAsks[bot.bot.id] ?? [])
     bot.bot = {
       ...bot.bot,
       working: bot.chats.some((chat) => chat.replying),
-      needsYou: [...demoNeedsYouByChat(bot, itemAsks[bot.bot.id] ?? []).values()].reduce(
-        (sum, count) => sum + count,
-        0
-      )
+      needsYou: [...counts.values()].reduce((sum, count) => sum + count, 0)
     }
   }
   bots.forEach(recount)
@@ -151,10 +149,18 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     schedule(() => step(6), delay)
   }
 
+  const cached = options.conn === 'reconnecting-list'
+  const link = mockPodAlertHost(now, options.demoAlerts, cached ? 'reconnecting' : options.conn)
   return {
     source: 'mock',
-    ...mockPodAlertHost(now, options.demoAlerts),
-    listBots: async () => mockListedBots(bots),
+    ...link,
+    async listBots() {
+      const connected = link.getHost().state === 'connected'
+      if (!connected && options.conn === 'timeout') {
+        throw new Error('Timed out while connecting')
+      }
+      return connected || cached ? mockListedBots(bots) : []
+    },
     async listThreads(botId) {
       const bot = bots.find((each) => each.bot.id === botId)
       return bot ? bot.chats.map((chat) => ({ ...chat.thread })) : []
