@@ -23,7 +23,7 @@ internal object SaboHealthWork {
       .setInitialDelay(15, TimeUnit.MINUTES)
       .setConstraints(connected)
       .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES).build()
-    WorkManager.getInstance(context).enqueueUniquePeriodicWork(SYNC, ExistingPeriodicWorkPolicy.UPDATE, request)
+    WorkManager.getInstance(context).enqueueUniquePeriodicWork(SYNC, ExistingPeriodicWorkPolicy.KEEP, request)
   }
 
   fun settle(context: Context) {

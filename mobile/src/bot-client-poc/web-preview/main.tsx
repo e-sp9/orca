@@ -357,7 +357,7 @@ function Preview() {
     return <GlyphGallery dark={theme === 'dark'} />
   }
   return (
-    <PodHealthProvider value={health}>
+    <PodHealthProvider value={health ? { bridge: health } : undefined}>
       <PodChatApp
         facade={facade}
         presenter={presenter}

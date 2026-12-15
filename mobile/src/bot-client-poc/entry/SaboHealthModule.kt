@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
@@ -34,31 +36,57 @@ private class HealthError(val code: String) : Exception()
 
 private suspend fun HealthSession.status() = Arguments.createMap().apply {
   val granted = permissions()
+  val state = store.snapshot()
   putString("availability", availability)
-  putBoolean("enabled", store.enabled)
+  putBoolean("enabled", state["enabled"] == true)
   putMap("permissions", Arguments.createMap().apply {
     putBoolean("weight", SaboHealthSync.weight in granted)
     putBoolean("bodyFat", SaboHealthSync.fat in granted)
     putBoolean("background", SaboHealthSync.background in granted)
     putBoolean("backgroundSupported", backgroundSupported)
   })
-  putMap("webhook", store.host?.let { Arguments.createMap().apply { putString("host", it) } })
-  putBoolean("blocked", store.blocked)
-  putString("lastResult", store.lastResult)
-  if (store.lastRunAt == 0L) putNull("lastRunAt") else putDouble("lastRunAt", store.lastRunAt.toDouble())
-  if (store.lastSentAt == 0L) putNull("lastSentAt") else putDouble("lastSentAt", store.lastSentAt.toDouble())
-  putInt("lastSentCount", store.lastSentCount)
+  putMap("webhook", (state["urlHost"] as? String)?.let { Arguments.createMap().apply { putString("host", it) } })
+  putBoolean("blocked", state["blocked"] == true)
+  putString("lastResult", state["lastResult"] as? String)
+  for (field in listOf("lastRunAt", "lastSentAt")) {
+    val value = state[field] as? Long
+    if (value == null) putNull(field) else putDouble(field, value.toDouble())
+  }
+  putInt("lastSentCount", state["lastSentCount"] as? Int ?: 0)
 }
 
 class SaboHealthModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-  private var pending: ActivityResultLauncher<Set<String>>? = null
+  private class Pending(
+    val launcher: ActivityResultLauncher<Set<String>>,
+    val activity: ComponentActivity,
+    val observer: LifecycleEventObserver,
+    val promise: Promise
+  )
+  private var pending: Pending? = null
+
+  private fun release(request: Pending, error: String? = null) {
+    if (pending !== request) return
+    pending = null
+    request.activity.lifecycle.removeObserver(request.observer)
+    request.launcher.unregister()
+    if (error != null) request.promise.reject(error, error)
+  }
+
+  private fun availableActivity(): ComponentActivity {
+    val activity = context.currentActivity as? ComponentActivity
+    pending?.let {
+      if (it.activity.isDestroyed || it.activity !== activity) release(it, "cancelled")
+    }
+    if (pending != null) throw HealthError("busy")
+    return activity?.takeUnless { it.isDestroyed } ?: throw HealthError("cancelled")
+  }
 
   override fun getName() = "SaboHealthConnect"
 
   override fun invalidate() {
     scope.cancel()
-    context.runOnUiQueueThread { pending?.unregister(); pending = null }
+    context.runOnUiQueueThread { pending?.let { release(it, "cancelled") } }
     super.invalidate()
   }
 
@@ -95,7 +123,8 @@ class SaboHealthModule(private val context: ReactApplicationContext) : ReactCont
 
   private fun request(promise: Promise, backgroundOnly: Boolean) {
     runSafe(promise) {
-      val wanted = SaboHealthSync.locked(context) {
+      val activity = availableActivity()
+      val wanted = SaboHealthSync.inspect(context) {
         val granted = permissions()
         buildSet {
           if (!backgroundOnly && SaboHealthSync.weight !in granted) {
@@ -107,27 +136,33 @@ class SaboHealthModule(private val context: ReactApplicationContext) : ReactCont
           }
         }
       }
+      if (availableActivity() !== activity) throw HealthError("cancelled")
       if (wanted.isEmpty()) return@runSafe finishRequest(promise, backgroundOnly)
-      val activity = context.currentActivity as? ComponentActivity ?: throw HealthError("busy")
-      if (pending != null) throw HealthError("busy")
       val contract = PermissionController.createRequestPermissionResultContract()
-      val launcher = activity.activityResultRegistry.register("sabo-health-permissions", contract) {
-        pending?.unregister()
-        pending = null
-        finishRequest(promise, backgroundOnly)
+      lateinit var request: Pending
+      val observer = LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_DESTROY) release(request, "cancelled")
       }
-      pending = launcher
+      val launcher = activity.activityResultRegistry.register("sabo-health-${java.util.UUID.randomUUID()}", contract) {
+        if (pending === request) {
+          release(request)
+          finishRequest(promise, backgroundOnly)
+        }
+      }
+      request = Pending(launcher, activity, observer, promise)
+      pending = request
       try {
+        activity.lifecycle.addObserver(observer)
         launcher.launch(wanted)
       } catch (_: RuntimeException) {
-        launcher.unregister()
-        pending = null
-        throw HealthError("launch_failed")
+        release(request, "launch_failed")
       }
     }
   }
 
-  @ReactMethod fun getStatus(promise: Promise) = update(promise) {}
+  @ReactMethod fun getStatus(promise: Promise) = runSafe(promise) {
+    promise.resolve(SaboHealthSync.inspect(context) { status() })
+  }
   @ReactMethod fun enable(promise: Promise) = request(promise, false)
   @ReactMethod fun requestBackgroundAccess(promise: Promise) = request(promise, true)
   @ReactMethod fun disable(promise: Promise) = update(promise) { store.disable() }
@@ -143,7 +178,7 @@ class SaboHealthModule(private val context: ReactApplicationContext) : ReactCont
   @ReactMethod fun pasteWebhookUrl(promise: Promise) {
     runSafe(promise) {
       val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-      val text = clip?.getItemAt(0)?.text?.toString() ?: throw HealthError("invalid_url")
+      val text = clip?.getItemAt(0)?.coerceToText(context)?.toString() ?: throw HealthError("invalid_url")
       saveWebhookUrl(text, promise)
     }
   }
@@ -152,8 +187,12 @@ class SaboHealthModule(private val context: ReactApplicationContext) : ReactCont
     runSafe(promise) {
       val activity = context.currentActivity ?: throw HealthError("busy")
       if (HealthConnectClient.getSdkStatus(context) == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) {
-        activity.startActivity(Intent(Intent.ACTION_VIEW,
-          Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata")))
+        val details = "details?id=com.google.android.apps.healthdata&url=healthconnect%3A%2F%2Fonboarding"
+        try {
+          activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://$details")))
+        } catch (_: RuntimeException) {
+          activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/$details")))
+        }
       } else {
         try {
           activity.startActivity(Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")

@@ -2,6 +2,9 @@ package dev.esp9.podchat
 
 import android.app.Activity
 import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.TextAppearanceSpan
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.ViewCompat
@@ -22,16 +25,18 @@ class SaboHealthRationaleActivity : Activity() {
       setPadding(padding, padding, padding, padding)
       setTextAppearance(android.R.style.TextAppearance_Material_Body1)
       setLineSpacing(0f, 1.35f)
-      text = if (japanese) """
+      val content = if (japanese) """
         Sabo とヘルスコネクト
 
         Sabo は体重と体脂肪率だけを読み取ります。ヘルスコネクトには書き込みません。
 
         読み取った記録は、あなたが指定した Webhook URL にだけ送ります。バックグラウンドでの読み取りを許可すると、Sabo を閉じている間も同期します。
 
-        端末には暗号化した URL とホスト名、送信済みの記録を見分けるハッシュ、同期の設定・時刻・結果を保存します。測定値そのものは保存しません。
+        送信先の URL と送信済みの記録を見分けるデータは暗号化して端末に保存します。このほかに保存するのは表示用のホスト名と同期の設定・時刻・結果だけです。測定値そのものは保存しません。
 
-        連携を止めるには、Sabo の「接続先と設定」で自動送信をオフにします。権限を取り消すには、ヘルスコネクトの「アプリの権限」で Sabo を選び、読み取りをオフにします。
+        連携を止めるには、Sabo の「接続先と設定」で自動送信をオフにします。送信先の URL は残ります。同じ画面の「送信先を削除」で消せます。
+
+        権限を取り消すには、ヘルスコネクトの「アプリの権限」で Sabo を選び、読み取りをオフにします。
       """.trimIndent() else """
         Sabo and Health Connect
 
@@ -39,10 +44,16 @@ class SaboHealthRationaleActivity : Activity() {
 
         Sabo sends these records only to your chosen webhook URL. Background access allows syncing while Sabo is closed.
 
-        This device stores the encrypted URL, hostname, hashes to identify sent records, sync settings, times and results. Sabo does not store the measurements.
+        Sabo encrypts the webhook URL and the data used to identify sent records on this device. It also stores the hostname for display and the sync settings, times and results. It does not store the measurements themselves.
 
-        Turn off automatic sending in Sabo’s connection settings to stop syncing. To revoke access, select Sabo in Health Connect’s app permissions and disable reading.
+        Turn off automatic sending in Sabo’s connection settings to stop syncing. The URL stays on this device until you select Remove destination on the same screen.
+
+        To revoke access, select Sabo in Health Connect’s app permissions and disable reading.
       """.trimIndent()
+      text = SpannableString(content).apply {
+        setSpan(TextAppearanceSpan(context, android.R.style.TextAppearance_Material_Title),
+          0, content.indexOf('\n'), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+      }
     })
     setContentView(page)
   }

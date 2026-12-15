@@ -37,6 +37,10 @@ class SaboHealthVerifyReceiver : BroadcastReceiver() {
             HealthConnectClient.getOrCreate(context).insertRecords(records)
             "inserted"
           }
+          "history" -> {
+            val saved = store.snapshot()["sent"] as? String
+            if (saved != null && !saved.startsWith("[") && store.sent().isNotEmpty()) "encrypted" else "empty"
+          }
           else -> store.lastResult ?: "idle"
         }
       } catch (_: Exception) {

@@ -29,6 +29,9 @@ internal object SaboHealthSync {
   val fat = HealthPermission.getReadPermission(BodyFatRecord::class)
   const val background = HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
 
+  suspend fun <T> inspect(context: Context, block: suspend HealthSession.() -> T): T =
+    withContext(Dispatchers.IO) { HealthSession(context).block() }
+
   suspend fun <T> locked(context: Context, block: suspend HealthSession.() -> T): T =
     withContext(Dispatchers.IO) { mutex.withLock { HealthSession(context).block() } }
 }
@@ -66,18 +69,28 @@ internal class HealthSession(private val context: Context) {
   }
 
   suspend fun sync(trigger: Trigger): String? {
+    if (trigger == Trigger.ACTIVE && store.enabled) SaboHealthWork.schedule(context)
+    try {
+      store.migrateHistory()
+    } catch (error: Exception) {
+      return store.readFailure(error)
+    }
     if (!store.enabled) return null
     val now = Instant.now()
     val worker = trigger == Trigger.WORKER
     if ((worker || trigger == Trigger.ACTIVE) && store.blocked) return null
-    if (trigger == Trigger.ACTIVE && now.toEpochMilli() - store.lastRunAt < 60000) return null
-    val url = store.readUrl() ?: return if (store.enabled) store.result("no_url") else null
+    if (trigger == Trigger.ACTIVE && now.toEpochMilli() - store.lastRunAt in 0L until 60_000L) return null
+    val url = try {
+      store.readUrl() ?: return store.result("no_url")
+    } catch (error: Exception) {
+      return store.readFailure(error)
+    }
     val test = trigger == Trigger.TEST
     val batch = try {
       if (availability != "available") return store.result("unavailable")
       val granted = permissions()
       if (SaboHealthSync.weight !in granted) return store.result("no_permission")
-      if (worker && SaboHealthSync.background !in granted) return store.result("background_denied")
+      if (worker && SaboHealthSync.background !in granted) return "background_denied"
       val month = now.minus(30, ChronoUnit.DAYS)
       val start = if (test) month else maxOf(Instant.ofEpochMilli(store.baseline), month)
       if (start >= now) return store.result("nothing_new")
@@ -90,7 +103,12 @@ internal class HealthSession(private val context: Context) {
         HealthSample(it.time, it.percentage.value, it.metadata.dataOrigin.packageName,
           it.metadata.lastModifiedTime)
       } else emptyList()
-      SaboHealthPlan.plan(weights, fats, now, start, store.salt, store.sent(), test)
+      val sent = try {
+        store.sent()
+      } catch (error: Exception) {
+        return store.readFailure(error)
+      }
+      SaboHealthPlan.plan(weights, fats, now, start, store.salt, sent, test)
     } catch (cancel: CancellationException) {
       throw cancel
     } catch (_: SecurityException) {
@@ -98,12 +116,21 @@ internal class HealthSession(private val context: Context) {
     } catch (_: Exception) {
       return store.result("read_failed")
     }
-    if (batch.waiting) SaboHealthWork.settle(context)
-    if (batch.rows.isEmpty()) return store.result(when {
+    val code = if (batch.rows.isEmpty()) store.result(when {
       test -> "no_record"
       batch.waiting -> "waiting"
       else -> "nothing_new"
-    })
+    }) else send(url, batch)
+    if (batch.waiting && !store.blocked && store.enabled) SaboHealthWork.settle(context)
+    return code
+  }
+
+  private fun send(url: String, batch: HealthBatch): String {
+    val history = try {
+      store.prepareHistory(batch.rows)
+    } catch (error: Exception) {
+      return store.readFailure(error)
+    }
     val result = try {
       post(url, batch.json(Instant.now()))
     } catch (_: IOException) {
@@ -111,7 +138,7 @@ internal class HealthSession(private val context: Context) {
     } catch (_: Exception) {
       "failed"
     }
-    return store.result(result, batch.rows)
+    return store.result(result, history, batch.rows.size)
   }
 
   private fun post(url: String, json: String): String {

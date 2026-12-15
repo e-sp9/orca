@@ -18,7 +18,7 @@ class SaboHealthPlanTest {
 
   @Test fun matchesOnceAndPrefersSameOrigin() {
     val batch = plan(listOf(weight, sample(91.0, 1)), listOf(sample(21.0, 0, "b"), fat))
-    assertEquals(listOf("24.1","21.0"), batch.rows.map { it.fat.toString() })
+    assertEquals(listOf("21.0","24.1"), batch.rows.map { it.fat.toString() })
     assertNull(plan(listOf(weight), listOf(sample(24.0,121))).rows.single().fat)
     assertEquals(1, plan(listOf(weight, sample(91.0, 2)),listOf(fat)).rows.count { it.fat != null })
   }
@@ -49,12 +49,68 @@ class SaboHealthPlanTest {
   }
 
   @Test fun neverPostsOverCleartextInProduction() {
-    assertNull(SaboHealthPlan.urlError("https://example.org/hook",false))
-    assertNull(SaboHealthPlan.urlError("http://10.0.2.2:8080/hook",true))
-    assertNotNull(SaboHealthPlan.urlError("http://10.0.2.2:8080/hook",false))
+    assertNull(SaboHealthPlan.urlError("https://example.org/hook"))
+    assertNull(SaboHealthPlan.urlError("HTTPS://example.org/hook"))
+    assertNull(SaboHealthPlan.urlError("http://10.0.2.2:8080/hook") { it == "10.0.2.2" })
+    assertEquals("https_required", SaboHealthPlan.urlError("http://10.0.2.2:8080/hook"))
     for (url in listOf("http://localhost.example.org","https://user@example.org","https:///x",
       "https://example.org/" + "x".repeat(2048), "http://localhost@evil.org")) {
-      assertNotNull(SaboHealthPlan.urlError(url,true))
+      assertNotNull(SaboHealthPlan.urlError(url) { it == "localhost" })
     }
+  }
+
+  @Test fun classifiesResponses() {
+    for (code in 200..599) {
+      val expected = when {
+        code < 300 -> "sent"
+        code in listOf(401, 403, 404, 410) -> "rejected"
+        code >= 500 || code == 408 || code == 429 -> "server_error"
+        else -> "failed"
+      }
+      assertEquals("HTTP $code", expected, SaboHealthPlan.response(code))
+    }
+    assertEquals("network", SaboHealthPlan.response(-1))
+  }
+
+  @Test fun pairsClosestWeightUnlessAnotherOriginMatches() {
+    val second = sample(95.0, 30)
+    val readings = listOf(weight, second)
+    assertEquals(listOf(null, "25.0"), plan(readings, listOf(sample(25.0, 30))).rows.map { it.fat?.toString() })
+    val other = sample(95.0, 30, "b")
+    assertEquals(listOf("25.0", null),
+      plan(listOf(other, weight), listOf(sample(25.0, 30))).rows.map { it.fat?.toString() })
+    assertEquals("23.0", plan(listOf(weight), listOf(sample(23.0, 120))).rows.single().fat.toString())
+  }
+
+  @Test fun usesDeviceZoneWhenOffsetIsMissing() {
+    val local = HealthSample(time, 85.0, "a", time)
+    val expected = time.atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+    assertEquals(expected, plan(listOf(local)).rows.single().stamp)
+  }
+
+  @Test fun deduplicatesByMeasurementDayAcrossMidnight() {
+    val midnight = Instant.parse("2026-12-14T15:00:00Z")
+    val samples = listOf(-60L, 60L, 120L).map {
+      HealthSample(midnight.plusSeconds(it), 85.0, "a", time, ZoneOffset.ofHours(9))
+    }
+    val batch = SaboHealthPlan.plan(samples, emptyList(), now, midnight.minusSeconds(90), "salt", emptySet(), false)
+    assertEquals(listOf("2026-12-14", "2026-12-15"), batch.rows.map { it.day })
+  }
+
+  @Test fun boundsSettlingForBothSamplesAfterClockChanges() {
+    for (seconds in listOf(-60L, 0L, 60L)) {
+      assertTrue(plan(listOf(weight), listOf(sample(22.0, modified = now.plusSeconds(seconds)))).waiting)
+    }
+    val future = now.plusSeconds(3600)
+    val batch = plan(listOf(sample(90.0, modified = future)), listOf(sample(22.0, modified = future)))
+    assertFalse(batch.waiting)
+    assertEquals(1, batch.rows.size)
+  }
+
+  @Test fun testsReselectSentPairsAndExcludeRoundedZero() {
+    val row = plan(listOf(weight), listOf(fat)).rows.single()
+    val resent = plan(listOf(weight), listOf(fat), setOf(row.weightKey, row.pairKey), true)
+    assertEquals(row.pairKey, resent.rows.single().pairKey)
+    assertTrue(plan(listOf(sample(0.004))).rows.isEmpty())
   }
 }

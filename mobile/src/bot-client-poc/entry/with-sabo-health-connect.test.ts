@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,6 +31,12 @@ it('removes verification access and sources when switching back to a distributio
       expect(properties.modResults).toEqual([
         { type: 'property', key: 'android.minSdkVersion', value: '26' }
       ])
+      const policy = readFileSync(receiver.replace('VerifyReceiver', 'Loopback'), 'utf8')
+      expect(policy.includes('ALLOW_LOOPBACK_HTTP')).toBe(!!verify)
+      expect(policy.includes('10.0.2.2')).toBe(!!verify)
+      const rules = readFileSync(join(root, 'app', 'sabo-health.pro'), 'utf8')
+      expect(rules.includes('isRunningOnStockEmulator')).toBe(!verify)
+      expect(build.contents.split('sabo-health.pro')).toHaveLength(2)
       const xml = JSON.stringify(manifest)
       expect(xml.match(hooks) ?? []).toHaveLength(verify ? 4 : 0)
       expect(existsSync(receiver)).toBe(!!verify)

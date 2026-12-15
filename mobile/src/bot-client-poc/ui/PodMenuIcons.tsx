@@ -11,6 +11,14 @@ const stroke = (color: string, width = 1.9) => ({
   fill: 'none'
 })
 
+export function HeartIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M12 21 4 13C-2 6 6 0 12 6 18 0 26 6 20 13Z" {...stroke(color)} />
+    </Svg>
+  )
+}
+
 export function SettingsIcon({ color, size = 20 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24">

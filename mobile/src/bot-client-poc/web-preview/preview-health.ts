@@ -4,19 +4,25 @@ export function previewHealth(mode: string | null): PodHealthSync | undefined {
   if (!mode) {
     return undefined
   }
-  const enabled = ['on', 'unset', 'background', 'denied', 'rejected'].includes(mode)
+  const result = (['nothing_new', 'network', 'server_error', 'rejected', 'reset'] as const).find(
+    (key) => mode === key
+  )
+  const enabled =
+    ['on', 'unset', 'background', 'foreground', 'denied'].includes(mode) ||
+    (!!result && mode !== 'reset')
   const status: PodHealthStatus = {
     enabled,
     availability: mode === 'install' || mode === 'unavailable' ? mode : 'available',
     permissions: {
       weight: enabled && mode !== 'denied',
       bodyFat: enabled && mode !== 'denied',
-      background: enabled && mode !== 'background',
-      backgroundSupported: true
+      background: enabled && mode !== 'background' && mode !== 'foreground',
+      backgroundSupported: mode !== 'foreground'
     },
-    webhook: enabled && mode !== 'unset' ? { host: 'hooks.example.org' } : null,
+    webhook:
+      (enabled && mode !== 'unset') || mode === 'saved' ? { host: 'hooks.example.org' } : null,
     blocked: mode === 'rejected',
-    lastResult: mode === 'on' ? 'sent' : mode === 'rejected' ? 'rejected' : null,
+    lastResult: mode === 'on' ? 'sent' : (result ?? null),
     lastRunAt: null,
     lastSentAt: new Date(2026, 11, 15, 7, 31).getTime(),
     lastSentCount: 1

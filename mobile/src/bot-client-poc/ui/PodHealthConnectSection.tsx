@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { AppState, Keyboard, Pressable, Text, TextInput, View } from 'react-native'
-import { podHealthNote, type PodHealthStatus, type PodHealthSync } from '../core/pod-health-model'
+import { Keyboard, Pressable, Text, TextInput, View } from 'react-native'
+import { podHealthNote, type PodHealthStatus } from '../core/pod-health-model'
 import { healthJa as copy } from '../locales/pod-health-ja'
-import { usePodHealth } from './pod-health-context'
+import { type HealthContextValue, usePodHealth } from './pod-health-context'
 import { PodGroup, PodGroupHeading, PodGroupNote, PodGroupRow, PodSwitch } from './PodSettingsGroup'
-import { PulseIcon, RefreshIcon, RouteIcon, SettingsIcon } from './PodMenuIcons'
+import { HeartIcon, RefreshIcon, RouteIcon, SettingsIcon } from './PodMenuIcons'
 import { ArrowUpIcon, CloseIcon } from './PodIcons'
 import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
 
 export function PodHealthConnectSection() {
-  const bridge = usePodHealth()
-  return bridge ? <HealthSettings bridge={bridge} /> : null
+  const health = usePodHealth()
+  return health ? <HealthSettings {...health} /> : null
 }
 
 function UrlEditor({
@@ -65,6 +65,8 @@ function UrlEditor({
           return (
             <Pressable
               key={label}
+              testID={paste ? 'pod-health-paste' : 'pod-health-save'}
+              accessibilityState={{ disabled }}
               disabled={disabled}
               accessibilityRole="button"
               onPress={
@@ -99,54 +101,56 @@ function UrlEditor({
   )
 }
 
-function HealthSettings({ bridge }: { bridge: PodHealthSync }) {
+function HealthSettings({ bridge, subscribe }: HealthContextValue) {
   const [status, setStatus] = useState<PodHealthStatus | null>(null)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const revision = useRef(0)
+  const [confirming, setConfirming] = useState(false)
+  const running = useRef(false)
   useEffect(() => {
-    let live = true
-    function refresh() {
-      const version = revision.current
-      void bridge
-        .getStatus()
-        .then((next) => {
-          if (live && version === revision.current) {
-            setStatus(next)
-          }
-        })
-        .catch(() => {
-          if (live) {
-            setError(copy.failed)
-          }
-        })
-    }
-    refresh()
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        refresh()
+    let initial = true
+    const unsubscribe = subscribe?.((next) => {
+      initial = false
+      if (!running.current) {
+        setStatus(next)
       }
     })
+    void bridge
+      .getStatus()
+      .then((next) => {
+        if (initial) {
+          setStatus(next)
+        }
+      })
+      .catch(() => {
+        if (initial) {
+          setError(copy.failed)
+        }
+      })
     return () => {
-      live = false
-      listener.remove()
+      initial = false
+      unsubscribe?.()
     }
-  }, [bridge])
+  }, [bridge, subscribe])
 
   async function run(action: () => Promise<PodHealthStatus>) {
-    if (busy) {
+    if (running.current) {
       return
     }
-    revision.current++
+    running.current = true
+    setConfirming(false)
     setBusy(true)
     setError(null)
     try {
       const next = await action()
       setStatus(next)
-      setEditing(false)
+      setEditing(null)
     } catch (failure) {
       const code = failure && typeof failure === 'object' && 'code' in failure ? failure.code : null
+      if (code === 'cancelled') {
+        return
+      }
       setError(
         code === 'https_required'
           ? copy.secure
@@ -155,7 +159,7 @@ function HealthSettings({ bridge }: { bridge: PodHealthSync }) {
             : copy.failed
       )
     } finally {
-      revision.current++
+      running.current = false
       setBusy(false)
     }
   }
@@ -166,16 +170,18 @@ function HealthSettings({ bridge }: { bridge: PodHealthSync }) {
   const active = enabled && availability === 'available'
   const denied = !permissions.weight && (enabled || status.lastResult === 'no_permission')
   const background = active && permissions.weight && !permissions.background
+  const showEditor = !webhook || (editing ?? (active && status.blocked))
   const note = error ?? podHealthNote(status)
   const settings =
-    availability === 'install' || denied || background || (active && !permissions.bodyFat)
+    availability === 'install' ||
+    (availability === 'available' && (denied || (active && !permissions.bodyFat)))
   return (
     <>
       <PodGroupHeading>{copy.section}</PodGroupHeading>
       <PodGroup>
         <PodGroupRow
           first
-          icon={(color) => <PulseIcon color={color} size={18} />}
+          icon={(color) => <HeartIcon color={color} size={18} />}
           label={copy.enabled}
           accessibilityLabel={copy.enabled}
           accessibilityRole="switch"
@@ -185,17 +191,26 @@ function HealthSettings({ bridge }: { bridge: PodHealthSync }) {
           control={<PodSwitch on={enabled} />}
           testID="pod-health-enabled"
         />
-        {active ? (
+        {active || webhook ? (
           <>
             <PodGroupRow
               icon={(color) => <RouteIcon color={color} size={18} />}
+              testID="pod-health-destination"
+              accessibilityLabel={webhook ? copy.host(webhook.host) : copy.destination}
               label={copy.destination}
               value={webhook ? `${webhook.host}/••••` : copy.missing}
-              onPress={webhook ? () => setEditing(!editing) : undefined}
+              onPress={
+                webhook
+                  ? () => {
+                      setConfirming(false)
+                      setEditing(!showEditor)
+                    }
+                  : undefined
+              }
               disabled={busy}
               chevron={!!webhook}
             />
-            {editing || !webhook ? (
+            {showEditor ? (
               <UrlEditor
                 busy={busy}
                 onSave={(url) => void run(() => bridge.saveWebhookUrl(url))}
@@ -203,16 +218,30 @@ function HealthSettings({ bridge }: { bridge: PodHealthSync }) {
               />
             ) : null}
             {webhook ? (
-              <PodGroupRow
-                icon={(color) => <CloseIcon color={color} />}
-                label={copy.clear}
-                disabled={busy}
-                onPress={() => void run(() => bridge.clearWebhookUrl())}
-              />
+              <>
+                {confirming ? (
+                  <PodGroupRow
+                    testID="pod-health-cancel"
+                    icon={(color) => <CloseIcon color={color} />}
+                    label={copy.cancel}
+                    onPress={() => setConfirming(false)}
+                  />
+                ) : null}
+                <PodGroupRow
+                  testID={confirming ? 'pod-health-confirm' : 'pod-health-clear'}
+                  icon={(color) => <CloseIcon color={color} />}
+                  label={confirming ? copy.confirmClear : copy.clear}
+                  disabled={busy}
+                  onPress={() =>
+                    confirming ? void run(() => bridge.clearWebhookUrl()) : setConfirming(true)
+                  }
+                />
+              </>
             ) : null}
             {background && permissions.backgroundSupported ? (
               <PodGroupRow
                 icon={(color) => <SettingsIcon color={color} size={18} />}
+                testID="pod-health-background"
                 label={copy.background}
                 disabled={busy}
                 onPress={() => void run(() => bridge.requestBackgroundAccess())}
@@ -223,6 +252,7 @@ function HealthSettings({ bridge }: { bridge: PodHealthSync }) {
         {settings ? (
           <PodGroupRow
             icon={(color) => <SettingsIcon color={color} size={18} />}
+            testID="pod-health-settings"
             label={availability === 'install' ? copy.install : copy.settings}
             chevron
             disabled={busy}
@@ -249,7 +279,11 @@ function HealthSettings({ bridge }: { bridge: PodHealthSync }) {
         ) : null}
       </PodGroup>
       {note ? <PodGroupNote>{note}</PodGroupNote> : null}
-      {background ? <PodGroupNote>{copy.results.background_denied}</PodGroupNote> : null}
+      {background ? (
+        <PodGroupNote>
+          {permissions.backgroundSupported ? copy.results.background_denied : copy.foreground}
+        </PodGroupNote>
+      ) : null}
       {active && permissions.weight && !permissions.bodyFat ? (
         <PodGroupNote>{copy.weightOnly}</PodGroupNote>
       ) : null}

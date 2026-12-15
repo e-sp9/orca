@@ -1,4 +1,4 @@
-const { copyFileSync, mkdirSync, rmSync } = require('node:fs')
+const { copyFileSync, mkdirSync, rmSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const {
   AndroidConfig,
@@ -9,6 +9,12 @@ const {
   withDangerousMod
 } = require('expo/config-plugins')
 const { POD_CHAT_APP_ID } = require('./pod-chat-app-config.cjs')
+
+// Metro's stock emulator host is unused in standalone Sabo releases.
+const releaseRules = `-assumevalues class com.facebook.react.modules.systeminfo.AndroidInfoHelpers {
+    private boolean isRunningOnStockEmulator() return false;
+}
+`
 
 const rationale = '.SaboHealthRationaleActivity'
 const receiver = '.SaboHealthVerifyReceiver'
@@ -90,7 +96,8 @@ module.exports = function withSaboHealthConnect(config) {
   })
   config = withAppBuildGradle(config, (mod) => {
     const build = mod.modResults
-    const tests = `androidComponents {
+    const tests = `android.buildTypes.release.proguardFile("sabo-health.pro")
+androidComponents {
     beforeVariants(selector().withBuildType("release")) { variant ->
         variant.enableUnitTest = true
     }
@@ -132,6 +139,9 @@ module.exports = function withSaboHealthConnect(config) {
   return withDangerousMod(config, [
     'android',
     (mod) => {
+      const rules = join(mod.modRequest.platformProjectRoot, 'app', 'sabo-health.pro')
+      mkdirSync(join(mod.modRequest.platformProjectRoot, 'app'), { recursive: true })
+      writeFileSync(rules, verify ? '' : releaseRules)
       for (const source of ['main', 'test']) {
         const dir = join(
           mod.modRequest.platformProjectRoot,
@@ -147,6 +157,10 @@ module.exports = function withSaboHealthConnect(config) {
             ? ['Plan', 'Store', 'Sync', 'Worker', 'Module', 'RationaleActivity']
             : ['PlanTest']
         if (source === 'main') {
+          copyFileSync(
+            join(__dirname, verify ? 'SaboHealthVerifyLoopback.kt' : 'SaboHealthLoopback.kt'),
+            join(dir, 'SaboHealthLoopback.kt')
+          )
           if (verify) {
             names.push('VerifyReceiver')
           } else {

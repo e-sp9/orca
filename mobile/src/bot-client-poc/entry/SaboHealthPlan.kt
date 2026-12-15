@@ -35,13 +35,14 @@ internal class HealthBatch(val rows: List<HealthMeasurement>, val waiting: Boole
 }
 
 internal object SaboHealthPlan {
-  fun urlError(url: String, loopback: Boolean): String? {
+  fun urlError(url: String, allowHttp: (String) -> Boolean = { false }): String? {
     if (url.length > 2048) return "invalid_url"
     val uri = runCatching { URI(url) }.getOrNull() ?: return "invalid_url"
     if (uri.host.isNullOrBlank() || uri.rawUserInfo != null || uri.port > 65535 ||
       uri.toURLHost() != uri.host) return "invalid_url"
-    if (uri.scheme == "https") return null
-    if (loopback && uri.scheme == "http" && uri.host in setOf("localhost", "10.0.2.2", "127.0.0.1")) return null
+    val scheme = uri.scheme?.lowercase()
+    if (scheme == "https") return null
+    if (scheme == "http" && allowHttp(uri.host)) return null
     return "https_required"
   }
 
@@ -57,19 +58,34 @@ internal object SaboHealthPlan {
 
   private fun Double.round(scale: Int) = BigDecimal.valueOf(this).setScale(scale, RoundingMode.HALF_UP)
 
+  private class Candidate(val weight: HealthSample, val fat: HealthSample, val gap: Duration)
+
+  private fun pair(weights: List<HealthSample>, fats: List<HealthSample>): Map<HealthSample, HealthSample> {
+    val limit = Duration.ofSeconds(120)
+    val candidates = weights.flatMap { weight ->
+      fats.mapNotNull { fat ->
+        val gap = Duration.between(weight.time, fat.time).abs()
+        if (gap <= limit) Candidate(weight, fat, gap) else null
+      }
+    }.sortedWith(compareBy({ it.weight.origin != it.fat.origin }, { it.gap }, { it.weight.time }, { it.fat.time }))
+    val used = mutableSetOf<HealthSample>()
+    val pairs = mutableMapOf<HealthSample, HealthSample>()
+    for (candidate in candidates) {
+      if (candidate.weight !in pairs && used.add(candidate.fat)) pairs[candidate.weight] = candidate.fat
+    }
+    return pairs
+  }
+
   fun plan(
     weights: List<HealthSample>, fats: List<HealthSample>, now: Instant, baseline: Instant,
     salt: String, sent: Set<String>, test: Boolean
   ): HealthBatch {
     val start = now.minus(30, ChronoUnit.DAYS).let { if (test) it else maxOf(it, baseline) }
-    val cutoff = now.minusSeconds(60)
-    val unused = fats.filter { it.time in start..now && it.value in 0.0..100.0 }.toMutableList()
-    val rows = weights.filter { it.time in start..now && it.value > 0 && it.value <= 1000 }
-      .sortedBy { it.time }.map { weight ->
-        fun distance(fat: HealthSample) = Duration.between(fat.time, weight.time).abs()
-        val fat = unused.asSequence().filter { distance(it) <= Duration.ofSeconds(120) }
-          .minWithOrNull(compareBy({ it.origin != weight.origin }, { distance(it) }))
-        if (fat != null) unused.remove(fat)
+    val settling = now.minusSeconds(60)..now.plusSeconds(60)
+    val valid = weights.filter { it.time in start..now && it.value > 0 && it.value <= 1000 && it.value.round(2).signum() > 0 }
+    val pairs = pair(valid, fats.filter { it.time in start..now && it.value in 0.0..100.0 })
+    val rows = valid.sortedBy { it.time }.map { weight ->
+        val fat = pairs[weight]
         val stamp = stamp(weight.time, weight.offset ?: ZoneId.systemDefault())
         val kg = weight.value.round(2)
         val percentage = fat?.value?.round(1)
@@ -77,7 +93,7 @@ internal object SaboHealthPlan {
         HealthMeasurement(
           weight.time, stamp, kg, percentage,
           hash("$key|${percentage?.unscaledValue() ?: "-"}"), hash(key),
-          weight.modified >= cutoff || (fat != null && fat.modified >= cutoff)
+          weight.modified in settling || (fat != null && fat.modified in settling)
         )
       }
     if (test) return HealthBatch(rows.takeLast(1), false)
@@ -97,6 +113,7 @@ internal object SaboHealthPlan {
     in 200..299 -> "sent"
     401, 403, 404, 410 -> "rejected"
     408, 429, in 500..599 -> "server_error"
-    else -> "failed"
+    in 300..499 -> "failed"
+    else -> "network"
   }
 }
