@@ -1,15 +1,9 @@
 // The talk list drag's pieces that need no React: what a drag carries, reading the list's layout
 // when a drag lifts, the floating copy as it starts, where it lands and the landing itself.
 import { Animated } from 'react-native'
-import {
-  POD_DND_LIFT_SCALE,
-  POD_DND_SPRING,
-  podAutoScrollVelocity,
-  type PodPoint,
-  type PodRect
-} from '../core/pod-dnd'
+import { POD_DND_SPRING, podAutoScrollVelocity, type PodPoint, type PodRect } from '../core/pod-dnd'
+import { POD_ROW_LIFT_SCALE } from '../core/pod-drag-overlay-position'
 import type { PodPointerKind } from '../core/pod-dnd-sensor'
-import { podStageLayout, podStageTypicalHeight } from '../core/pod-dnd-stage'
 import {
   podTalkDrop,
   podTalkPosition,
@@ -35,15 +29,11 @@ export type PodTalkDragView = {
   /** The dragged pin's (or the incoming row's) slot on the stage, relative to the stage. */
   slot: PodRect | null
   size: { width: number; height: number }
-  /** A row shown as a tile over the stage: the tile's size. */
-  tile: { width: number; height: number }
   /** Where the finger holds the dragged box, from its top left. */
   grab: PodPoint
   /** The floating copy's top left in the list pane. */
   position: Animated.ValueXY
   pop: Animated.Value
-  /** 1 while a row shows as a tile over the stage. */
-  morph: Animated.Value
   /** 1 while it shows as a small chip over the group pills. */
   chip: Animated.Value
   /** How much taller the stage stands for this drag (a spacer under it; negative shrinks it). */
@@ -95,11 +85,9 @@ export function podNewTalkDrag(input: {
     slides: new Map(stageIds.map((id) => [id, new Animated.ValueXY()])),
     slot: null,
     size: { width: source.width, height: source.height },
-    tile: { width: 120, height: 150 },
     grab: { x: point.x - source.x, y: point.y - source.y },
     position: new Animated.ValueXY({ x: source.x - pane.x, y: source.y - pane.y }),
-    pop: new Animated.Value(input.kind === 'mouse' ? 1 : POD_DND_LIFT_SCALE),
-    morph: new Animated.Value(0),
+    pop: new Animated.Value(input.kind === 'mouse' ? 1 : POD_ROW_LIFT_SCALE),
     chip: new Animated.Value(0),
     growth: new Animated.Value(0),
     collapse: new Animated.Value(0),
@@ -112,7 +100,7 @@ export function podNewTalkDrag(input: {
 
 export function podRaiseTalkDrag(view: PodTalkDragView): void {
   Animated.spring(view.pop, {
-    toValue: POD_DND_LIFT_SCALE,
+    toValue: POD_ROW_LIFT_SCALE,
     stiffness: 420,
     damping: 30,
     mass: 0.8,
@@ -126,7 +114,6 @@ export function podStopTalkDrag(view: PodTalkDragView): void {
     view.pop,
     view.fade,
     view.growth,
-    view.morph,
     view.chip,
     view.collapse,
     view.expand,
@@ -216,12 +203,7 @@ const morphSpring = (value: Animated.Value, on: boolean) =>
     useNativeDriver: POD_NATIVE_DRIVER
   }).start()
 
-/**
- * Shows the drag at `next`: the pins slide to their places, a row over the stage shows as the
- * tile it would become, anything over the pills shrinks to a chip under the finger (so the pills
- * stay in sight), and the stage grows when the drag needs another row on it. It stays grown until
- * the drop, so the list under it never moves back and forth under the finger.
- */
+// Keep the column grown until drop so sections do not move back and forth under the finger.
 export function podTalkReplan(current: PodTalkSession, next: PodTalkPosition): PodTalkDragView {
   const { layout, view } = current
   if (!layout) {
@@ -229,7 +211,6 @@ export function podTalkReplan(current: PodTalkSession, next: PodTalkPosition): P
   }
   const plan = podTalkStagePlan(layout, view.item, next.target)
   podSlideAll(view.slides, plan.slides, current.running)
-  morphSpring(view.morph, view.item.kind === 'row' && next.zone === 'stage')
   morphSpring(view.chip, next.zone === 'pills')
   const needed = podTalkStageGrowth(layout, view.item, next.target)
   if (needed > current.grown) {
@@ -247,16 +228,4 @@ export function podTalkReplan(current: PodTalkSession, next: PodTalkPosition): P
     slot: plan.slot,
     drop: podTalkDrop(layout, view.item, next.target)
   }
-}
-
-/** The tile an incoming row shows as over the stage: the size its new slot will have. */
-export function podTalkTileSize(layout: PodTalkLayout): { width: number; height: number } {
-  const stage = layout.stage
-  if (!stage) {
-    const width = Math.min(240, (layout.viewport.width - 20) * 0.62)
-    return { width, height: 150 }
-  }
-  const height = podStageTypicalHeight(stage.heights, 150)
-  const [first] = podStageLayout(stage.rect.width, [...stage.heights, height])
-  return { width: first?.width ?? 120, height }
 }

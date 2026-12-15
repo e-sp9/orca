@@ -1,6 +1,7 @@
 // The demo host as the web preview asks for it in its query (see main.tsx): refused or unknown
 // sends and answers, a failing bot list, many past chats, a host that is away or has no bots, a
 // slow new chat, and the AI usage it reports (`usage=`).
+import { demoJa } from '../locales/pod-demo-ja'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import { podDemoUsageScenario } from '../adapters/mock-pod-chat-demo-usage'
 import type { PodChatFacade } from '../core/pod-chat-facade'
@@ -45,7 +46,7 @@ function demoFacade(params: URLSearchParams): PodChatFacade {
             ...Array.from({ length: 24 }, (_, index) => ({
               chatId: `${botId}:extra-${index}`,
               itemsChatId: `${botId}:extra-${index}`,
-              title: `過去のチャット ${index + 1}`,
+              title: demoJa.pastChat(index + 1),
               home: false,
               live: 'idle' as const,
               lastActiveAt: Date.now() - (index + 2) * 86_400_000,
@@ -69,7 +70,7 @@ function demoFacade(params: URLSearchParams): PodChatFacade {
         checking = answer === 'unknown'
         return checking
           ? { status: 'unknown' }
-          : { status: 'rejected', message: 'ホストが回答を受け付けませんでした' }
+          : { status: 'rejected', message: demoJa.answerFailed }
       },
       openTranscript: (chatId, listener, onError) => {
         if (!checking) {
@@ -119,7 +120,7 @@ function demoFacade(params: URLSearchParams): PodChatFacade {
             resolve(
               fail === 'unknown'
                 ? { status: 'unknown' }
-                : { status: 'rejected', message: 'ホストに接続できないため送れませんでした' }
+                : { status: 'rejected', message: demoJa.disconnected }
             ),
           1500
         )

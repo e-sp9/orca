@@ -3,6 +3,7 @@
 // every bot), its bottom half makes or tidies the sections the list is sorted into. While the bots
 // load, fail to load, are none, or the host is away, the faces' place says so; sections are this
 // phone's own and stay usable.
+import { listJa } from '../locales/pod-list-ja'
 import { useMemo } from 'react'
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { POD_GROUP_MAX, type PodBotGroups } from '../core/pod-bot-groups'
@@ -79,7 +80,7 @@ export function PodNewSheet(
   const pinnedShown = faces.some((face) => face.pinned)
   return (
     <PodSheet
-      title="新規作成"
+      title={listJa.create}
       testID="pod-sheet-new"
       bottomInset={props.bottomInset}
       topInset={props.topInset}
@@ -89,17 +90,17 @@ export function PodNewSheet(
       <View style={styles.head}>
         <View style={styles.headText}>
           <Text accessibilityRole="header" style={styles.heading}>
-            新しいチャット
+            {listJa.newChat}
           </Text>
           <Text testID="pod-new-chat-note" style={styles.note}>
-            {data.connected ? '相手の Bot を選んでください' : POD_NEW_CHAT_OFFLINE}
+            {data.connected ? listJa.chooseRecipient : POD_NEW_CHAT_OFFLINE}
           </Text>
         </View>
         {state === 'faces' && data.bots.length > 1 ? (
           <Pressable
             testID="pod-new-all"
             accessibilityRole="button"
-            accessibilityLabel="すべての Bot から相手を選ぶ"
+            accessibilityLabel={listJa.chooseBot}
             accessibilityState={{ disabled: busy }}
             disabled={busy}
             hitSlop={4}
@@ -110,7 +111,7 @@ export function PodNewSheet(
               busy && styles.waiting
             ]}
           >
-            <Text style={styles.allText}>すべて見る</Text>
+            <Text style={styles.allText}>{listJa.showAll}</Text>
             <ChevronRightIcon color={theme.ink2} size={14} />
           </Pressable>
         ) : null}
@@ -130,29 +131,29 @@ export function PodNewSheet(
           />
           {!pinnedShown ? (
             <Text testID="pod-new-pin-hint" style={styles.hint}>
-              よく使う Bot を長押しでピン留めすると、先頭に並びます
+              {listJa.pinTip}
             </Text>
           ) : null}
         </>
       ) : state === 'loading' ? (
         <Text testID="pod-new-loading" style={styles.notice}>
-          読み込み中…
+          {listJa.loading}
         </Text>
       ) : state === 'failed' ? (
         <View style={styles.failed} testID="pod-new-failed">
-          <Text style={styles.notice}>一覧を読み込めませんでした</Text>
+          <Text style={styles.notice}>{listJa.loadFailed}</Text>
           <Pressable
             testID="pod-new-retry"
             accessibilityRole="button"
             onPress={data.onRetry}
             style={({ pressed }) => [styles.retry, pressed && styles.retryPressed]}
           >
-            <Text style={styles.retryText}>再読み込み</Text>
+            <Text style={styles.retryText}>{listJa.reload}</Text>
           </Pressable>
         </View>
       ) : (
         <Text testID="pod-new-none" style={styles.notice}>
-          この接続先にはまだ Bot がありません。デスクトップで Bot を作ると、ここに表示されます
+          {listJa.emptyHost}
         </Text>
       )}
 
@@ -161,7 +162,7 @@ export function PodNewSheet(
       <PodSheetRow
         testID="pod-new-section-create"
         icon={(color) => <SectionAddIcon color={color} size={19} />}
-        label="セクションを作る"
+        label={listJa.createSection}
         detail={
           full
             ? `${POD_GROUP_MAX} 個まで作れます。整理から減らせます`
@@ -179,7 +180,7 @@ export function PodNewSheet(
         <PodSheetRow
           testID="pod-new-section-manage"
           icon={(color) => <PencilIcon color={color} size={15} />}
-          label="セクションを整理"
+          label={listJa.manageSections}
           control={<ChevronRightIcon color={theme.ink3} size={16} />}
           disabled={!props.groupStorage.groupsReady}
           onPress={props.onManageSections}

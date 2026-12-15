@@ -34,12 +34,7 @@ function podTalkLanding(
   if (!slot) {
     return null
   }
-  // A row lands as its tile, which sits around the finger inside the floating copy.
-  const inner =
-    view.item.kind === 'row'
-      ? { x: view.grab.x - view.tile.width / 2, y: view.grab.y - view.tile.height / 2 }
-      : { x: 0, y: 0 }
-  return { x: slot.x - inner.x - pane.x, y: slot.y - inner.y - pane.y }
+  return { x: slot.x - pane.x, y: slot.y - pane.y }
 }
 
 /**
@@ -65,13 +60,13 @@ export function podTalkReflows(drop: PodTalkDrop, layout: PodTalkLayout | null):
 function podFirstPinSlot(layout: PodTalkLayout, view: PodTalkDragView, scrollY: number): PodPoint {
   const { viewport, shelf } = layout
   const top = viewport.y - scrollY + POD_STAGE_PAD_TOP
-  if (shelf && top + view.tile.height < viewport.y) {
+  if (shelf && top + view.size.height < viewport.y) {
     return {
-      x: shelf.x + (shelf.width - view.tile.width) / 2,
-      y: shelf.y + (shelf.height - view.tile.height) / 2
+      x: shelf.x + (shelf.width - view.size.width) / 2,
+      y: shelf.y + (shelf.height - view.size.height) / 2
     }
   }
-  return { x: viewport.x + (viewport.width - view.tile.width) / 2, y: top }
+  return { x: viewport.x + (viewport.width - view.size.width) / 2, y: top }
 }
 
 /**

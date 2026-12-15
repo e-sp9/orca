@@ -151,6 +151,18 @@ export function PodBotGlyph({
       ) : (
         fallback
       )}
+      {picture && glyph.pictureBorder ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            borderColor: glyph.pictureBorder,
+            borderWidth: size >= 60 ? 2 : 1,
+            borderRadius: picture.opaque ? size * TILE_RADIUS : size / 2
+          }}
+        />
+      ) : null}
       {starred ? (
         <View
           style={{

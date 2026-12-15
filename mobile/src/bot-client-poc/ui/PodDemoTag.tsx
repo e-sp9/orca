@@ -1,7 +1,8 @@
 // A small "DEMO" tag that stays on screen (the list's top, the chat's header) while PodChat runs
 // on the in-memory host, so mock chats are never taken for a paired desktop's.
+import { chatJa } from '../locales/pod-chat-ja'
 import { StyleSheet, Text, View } from 'react-native'
-import { podFloatShadow, usePodTheme } from './pod-theme'
+import { podOutline, usePodTheme } from './pod-theme'
 
 export function PodDemoTag({ floating }: { floating?: boolean }) {
   const theme = usePodTheme()
@@ -9,16 +10,16 @@ export function PodDemoTag({ floating }: { floating?: boolean }) {
     <View
       testID="pod-demo-tag"
       accessible
-      accessibilityLabel="デモ表示中（モックデータ）"
+      accessibilityLabel={chatJa.demoMode}
       style={[
         styles.tag,
         floating
-          ? [styles.floating, podFloatShadow(theme)]
+          ? [styles.floating, podOutline(theme)]
           : { backgroundColor: theme.badgeBg, borderColor: theme.borderStrong }
       ]}
     >
       <Text allowFontScaling={false} style={[styles.text, { color: theme.ink2 }]}>
-        DEMO
+        {chatJa.demo}
       </Text>
     </View>
   )
@@ -29,8 +30,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     height: 22,
-    paddingHorizontal: 8,
-    borderRadius: 11,
+    paddingHorizontal: 4,
+    borderRadius: 5,
     borderWidth: StyleSheet.hairlineWidth * 2,
     flexShrink: 0
   },

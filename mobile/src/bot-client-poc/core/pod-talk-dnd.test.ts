@@ -3,7 +3,7 @@ import { POD_PINNED_MAX } from './pod-bot-list'
 import { POD_GROUP_OTHER } from './pod-bot-groups'
 import type { PodBot } from './pod-chat-model'
 import { podCentre, POD_DND_ZONE_MARGIN, type PodPoint } from './pod-dnd'
-import { podStageGlyphSize, podStageLayout } from './pod-dnd-stage'
+import { podStageLayout } from './pod-dnd-stage'
 import { podUnpinPlace } from './pod-talk-unpin'
 import {
   podTalkDrop,
@@ -18,9 +18,9 @@ import {
 } from './pod-talk-dnd'
 
 const pins = ['a', 'b', 'c', 'd', 'e']
-const tile = 130
-// The stage starts at y 100 in the window; its five tiles wrap three, then two.
-const stageHeight = 10 + tile + 2 + tile + 12
+const tile = 72
+// The stage starts at y 100 in the window; its five pins fill one column.
+const stageHeight = 36 + tile * pins.length
 const layout: PodTalkLayout = {
   scrollY: 0,
   pillsX: 0,
@@ -104,7 +104,7 @@ describe('a pin dragged on the stage', () => {
     expect(follow(pin('a'), path, start).position.target).toEqual({ zone: 'stage', index: 4 })
     const plan = podTalkStagePlan(layout, pin('a'), { zone: 'stage', index: 4 })
     // The pins after it slide back one place; it stands where e stood.
-    expect(plan.slides.get('b')).toEqual({ x: grid[0]!.x - grid[1]!.x, y: 0 })
+    expect(plan.slides.get('b')).toEqual({ x: grid[0]!.x - grid[1]!.x, y: -72 })
     expect(plan.slides.get('d')).toEqual({ x: grid[2]!.x - grid[3]!.x, y: grid[2]!.y - grid[3]!.y })
     expect(plan.slot?.x).toBeCloseTo(grid[4]!.x)
   })
@@ -128,7 +128,7 @@ describe('a pin dragged on the stage', () => {
     })
     // The other pins close the gap it left.
     const plan = podTalkStagePlan(layout, pin('b'), over.position.target)
-    expect(plan.slides.get('c')?.x).toBeLessThan(0)
+    expect(plan.slides.get('c')?.y).toBeLessThan(0)
     expect(plan.slot).toBeNull()
   })
 
@@ -184,7 +184,7 @@ describe('a row dragged onto the stage', () => {
     ).position.target
     expect(target).toEqual({ zone: 'stage', index: 0 })
     const plan = podTalkStagePlan(layout, row, target)
-    expect(plan.slides.get('a')?.x).toBeGreaterThan(0)
+    expect(plan.slides.get('a')?.y).toBeGreaterThan(0)
     expect(plan.slot).not.toBeNull()
     expect(podTalkDrop(layout, row, target)).toEqual({ kind: 'place-pin', botId: 'r', index: 0 })
   })
@@ -249,67 +249,18 @@ describe('a row dragged between groups', () => {
 })
 
 describe('the stage growing for a drag', () => {
-  it('grows by a row when a row from the list needs one, and not when it fits', () => {
-    const three = {
-      ...layout,
-      stage: {
-        ...layout.stage!,
-        ids: ['a', 'b', 'c'],
-        heights: [tile, tile, tile],
-        rect: { ...layout.stage!.rect, height: 10 + tile + 12 }
-      }
-    }
-    // Four pins wrap to a second row, and every glyph shrinks a step (72 → 66).
-    const step = podStageGlyphSize(3, false) - podStageGlyphSize(4, false)
-    expect(podTalkStageGrowth(three, row, { zone: 'stage', index: 1 })).toBe(tile - 2 * step + 2)
-    expect(podTalkStageGrowth(layout, row, { zone: 'stage', index: 1 })).toBe(0)
-    expect(podTalkStageGrowth(three, row, { zone: 'list', sectionId: 'work' })).toBe(0)
-  })
-
-  it('shrinks by the row a pin taken off empties, and by the whole stage for the last pin', () => {
-    const four = {
-      ...layout,
-      stage: { ...layout.stage!, ids: ['a', 'b', 'c', 'd'], heights: [tile, tile, tile, tile] }
-    }
-    // Three pins fit one row; their glyphs grow a step back (66 → 72).
-    const step = podStageGlyphSize(3, false) - podStageGlyphSize(4, false)
-    expect(podTalkStageGrowth(four, pin('d'), { zone: 'list', sectionId: null })).toBe(
-      -(tile + 2) + step
-    )
-    const one = {
-      ...layout,
-      stage: {
-        ...layout.stage!,
-        ids: ['a'],
-        heights: [tile],
-        rect: { ...layout.stage!.rect, height: 152 }
-      }
-    }
-    expect(podTalkStageGrowth(one, pin('a'), { zone: 'list', sectionId: null })).toBe(-152)
-  })
-
-  it.each([
-    { wide: false, resized: 124, growth: 148 },
-    { wide: true, resized: 122, growth: 146 }
-  ])('uses a measured fourth tile at its final height ($wide)', ({ wide, resized, growth }) => {
-    const measured = {
-      ...layout,
-      wide,
-      incomingHeight: 152,
-      stage: {
-        rect: { ...layout.stage!.rect, height: 152 },
-        ids: ['a', 'b', 'c'],
-        heights: [130, 130, 130]
-      }
-    }
+  it('opens exactly the measured incoming row and closes the removed pin', () => {
+    const measured = { ...layout, incomingHeight: 86 }
     const target = { zone: 'stage', index: 3 } as const
-    expect(podTalkStagePlan(measured, row, target).slot).toMatchObject({
-      y: 10 + resized + 2,
-      height: 152
+    expect(podTalkStagePlan(measured, row, target).slot).toEqual({
+      x: 0,
+      y: 252,
+      width: 390,
+      height: 86
     })
-    expect(podTalkStageGrowth(measured, row, target)).toBe(growth)
+    expect(podTalkStageGrowth(measured, row, target)).toBe(86)
+    expect(podTalkStageGrowth(layout, pin('b'), { zone: 'list', sectionId: null })).toBe(-72)
   })
-
   it('moves the list zone and its sections down by the growth', () => {
     const edge = 100 + stageHeight
     const at = (growth: number) =>

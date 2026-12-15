@@ -1,8 +1,4 @@
-// What floats over the talk list during a drag: a copy of the pin or row under the finger, raised
-// a little on a soft shadow, with a short note above it of what letting go would do. A row over
-// the stage turns into the tile it would become; a pin over the list keeps its tile; over the
-// group pills either shrinks to a chip under the finger that says where it goes, so the pills stay
-// in sight. With no pin on screen, a shelf at the top of the list takes a row to pin it.
+import { listJa } from '../locales/pod-list-ja'
 import { useEffect, useRef, useState } from 'react'
 import { Animated, StyleSheet, Text, View } from 'react-native'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
@@ -12,17 +8,10 @@ import {
   podDragNoteOffset,
   podDragOverlayX
 } from '../core/pod-drag-overlay-position'
-import { podStageGlyphSize } from '../core/pod-dnd-stage'
 import type { PodTalkDrop } from '../core/pod-talk-dnd'
 import { PodBotGlyph } from './PodBotGlyph'
 import { PinIcon } from './PodMenuIcons'
-import {
-  POD_ROW_RADIUS,
-  POD_TILE_RADIUS,
-  PodBotRowFace,
-  PodStageTileFace,
-  usePodTalkFaceStyles
-} from './PodTalkFaces'
+import { POD_ROW_RADIUS, PodBotRowFace, usePodTalkFaceStyles } from './PodTalkFaces'
 import { POD_NATIVE_DRIVER } from './pod-dnd-measure'
 import { POD_SHELF, type PodTalkDragView } from './use-pod-talk-dnd'
 
@@ -54,13 +43,10 @@ export function PodTalkDragOverlay(props: {
   drag: PodTalkDragView
   bot: PodBot
   glyph: PodGlyph
+  unread: boolean
   wide: boolean
-  now: number
-  /** How many pins the stage shows, for the size of the tile a row turns into. */
-  stageCount: number
   note: string | null
-  /** The tile a row shows as over the stage has been laid out at this height. */
-  onTileHeight: (height: number) => void
+  now: number
 }) {
   const look = usePodTalkFaceStyles()
   const { styles, theme } = look
@@ -68,32 +54,16 @@ export function PodTalkDragOverlay(props: {
   const [paneWidth, setPaneWidth] = useState(0)
   const [noteSize, setNoteSize] = useState({ width: 0, height: 0 })
   const [chipWidth, setChipWidth] = useState(0)
-  const { size, grab, tile } = drag
-  const shadow = {
-    backgroundColor: theme.floating,
-    boxShadow:
-      theme.mode === 'dark'
-        ? '0px 14px 32px rgba(0,0,0,0.55)'
-        : '0px 16px 36px rgba(0,0,0,0.18), 0px 3px 8px rgba(0,0,0,0.08)'
-  }
+  const { size, grab } = drag
+  const surface = { backgroundColor: theme.accentSoft }
   const asRow = drag.item.kind === 'row'
-  const away = Animated.multiply(Animated.subtract(1, drag.morph), Animated.subtract(1, drag.chip))
+  const away = Animated.subtract(1, drag.chip)
   const onPills = drag.zone === 'pills'
-  const tileScale = Animated.multiply(
-    drag.pop,
-    drag.morph.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] })
-  )
-  const tileTop = asRow ? grab.y - tile.height / 2 : 0
   const noteAt = asRow ? grab.x : size.width / 2
   const maxWidth = Math.max(0, paneWidth - 2 * POD_DRAG_OVERLAY_INSET)
   const noteX = drag.position.x.interpolate(podDragOverlayX(paneWidth, noteSize.width, noteAt))
   const chipX = drag.position.x.interpolate(podDragOverlayX(paneWidth, chipWidth, grab.x))
-  const onTile = asRow && drag.zone === 'stage'
-  const noteOffset = podDragNoteOffset(
-    onTile ? tileTop : 0,
-    onTile ? tile.height : size.height,
-    noteSize.height
-  )
+  const noteOffset = podDragNoteOffset(0, size.height, noteSize.height)
   const noteY = Animated.add(drag.position.y, noteOffset).interpolate({
     inputRange: [POD_DRAG_OVERLAY_INSET, POD_DRAG_OVERLAY_INSET + 1],
     outputRange: [POD_DRAG_OVERLAY_INSET, POD_DRAG_OVERLAY_INSET + 1],
@@ -110,7 +80,7 @@ export function PodTalkDragOverlay(props: {
         style={[
           overlayStyles.float,
           { width: size.width, height: size.height },
-          { transform: drag.position.getTranslateTransform() }
+          { transform: [{ translateY: drag.position.y }] }
         ]}
       >
         <Animated.View
@@ -120,57 +90,18 @@ export function PodTalkDragOverlay(props: {
             transform: [{ scale: drag.pop }]
           }}
         >
-          {asRow ? (
-            <View style={[styles.row, shadow, { borderRadius: POD_ROW_RADIUS }]}>
-              <PodBotRowFace
-                bot={bot}
-                glyph={props.glyph}
-                wide={props.wide}
-                ringColor={theme.floating}
-                now={props.now}
-                look={look}
-              />
-            </View>
-          ) : (
-            <View style={[styles.tile, shadow]}>
-              <PodStageTileFace
-                bot={bot}
-                glyph={props.glyph}
-                size={podStageGlyphSize(props.stageCount, props.wide)}
-                selected={false}
-                ringColor={theme.floating}
-                look={look}
-              />
-            </View>
-          )}
+          <View style={[styles.row, surface, { borderRadius: POD_ROW_RADIUS }]}>
+            <PodBotRowFace
+              unread={props.unread}
+              bot={bot}
+              glyph={props.glyph}
+              wide={props.wide}
+              ringColor={theme.accentSoft}
+              now={props.now}
+              look={look}
+            />
+          </View>
         </Animated.View>
-        {asRow ? (
-          <Animated.View
-            testID="pod-drag-tile"
-            style={[
-              overlayStyles.tile,
-              { left: grab.x - tile.width / 2, top: tileTop, width: tile.width },
-              {
-                opacity: Animated.multiply(drag.fade, drag.morph),
-                transform: [{ scale: tileScale }]
-              }
-            ]}
-          >
-            <View
-              style={[styles.tile, shadow, { borderRadius: POD_TILE_RADIUS }]}
-              onLayout={(event) => props.onTileHeight(event.nativeEvent.layout.height)}
-            >
-              <PodStageTileFace
-                bot={bot}
-                glyph={props.glyph}
-                size={podStageGlyphSize(Math.min(POD_PINNED_MAX, props.stageCount + 1), props.wide)}
-                selected={false}
-                ringColor={theme.floating}
-                look={look}
-              />
-            </View>
-          </Animated.View>
-        ) : null}
       </Animated.View>
       <Animated.View
         style={[
@@ -189,7 +120,7 @@ export function PodTalkDragOverlay(props: {
           onLayout={(event) => setChipWidth(event.nativeEvent.layout.width)}
           style={[
             overlayStyles.chip,
-            shadow,
+            surface,
             {
               opacity: chipWidth > 0 ? Animated.multiply(drag.fade, drag.chip) : 0,
               transform: [
@@ -198,7 +129,7 @@ export function PodTalkDragOverlay(props: {
             }
           ]}
         >
-          <PodBotGlyph glyph={props.glyph} size={26} ringColor={theme.floating} />
+          <PodBotGlyph glyph={props.glyph} size={26} ringColor={theme.accentSoft} />
           <Text style={[overlayStyles.chipText, { color: theme.ink }]}>
             {props.note ?? bot.name}
           </Text>
@@ -267,7 +198,7 @@ export function PodPinShelf(props: { lit: boolean }) {
     >
       <PinIcon color={props.lit ? theme.ink : theme.ink2} size={18} />
       <Text style={[overlayStyles.shelfText, { color: props.lit ? theme.ink : theme.ink2 }]}>
-        ここにドロップしてピン留め
+        {listJa.dropToPin}
       </Text>
     </Animated.View>
   )
@@ -275,7 +206,7 @@ export function PodPinShelf(props: { lit: boolean }) {
 
 const overlayStyles = StyleSheet.create({
   float: { position: 'absolute', left: 0, top: 0 },
-  tile: { position: 'absolute' },
+
   note: {
     position: 'absolute',
     left: 0,

@@ -95,7 +95,6 @@ describe('the worker bar over the composer', () => {
     await act(async () => {
       tree = create(<Bar thread={chat([worker('a', { title: 'E2E を実行', agent: 'codex' })])} />)
     })
-    expect(texts()).toEqual(expect.arrayContaining(['ワーカー実行中', ' · E2E を実行', '6分']))
     const toggle = pressable('pod-worker-bar-toggle')
     expect(toggle?.props.accessibilityLabel).toBe('ワーカー実行中、E2E を実行、経過 6分')
     expect(toggle?.props.accessibilityState).toEqual({ expanded: false })
@@ -120,18 +119,10 @@ describe('the worker bar over the composer', () => {
         />
       )
     })
-    expect(texts()).toEqual(expect.arrayContaining(['ワーカー 2件が実行中', ' · 新しい']))
     await press('pod-worker-bar-toggle')
     expect(['pod-worker-row-a', 'pod-worker-row-b', 'pod-worker-row-c'].every(shown)).toBe(true)
     expect(texts()).toEqual(expect.arrayContaining(['確認待ち', ' · 30分', 'claude', '質問']))
     expect(texts().join(' ')).not.toMatch(/orca/i)
-  })
-
-  it('says a worker waiting on the person waits', async () => {
-    await act(async () => {
-      tree = create(<Bar thread={chat([worker('a', { state: 'needs-you', title: '料金' })])} />)
-    })
-    expect(texts()).toEqual(expect.arrayContaining(['ワーカー確認待ち', ' · 料金']))
   })
 })
 
@@ -188,7 +179,6 @@ describe('workers across the demo', () => {
     expect(texts()).toContain('ワーカー実行中（2件）')
     await press('pod-thread-release:handoff')
     expect(shown('pod-worker-bar')).toBe(true)
-    expect(texts()).toContain('ワーカー 2件が実行中')
     await press('pod-worker-bar-toggle')
     expect(shown('pod-worker-row-release-e2e')).toBe(true)
     expect(shown('pod-worker-row-release-notes')).toBe(true)

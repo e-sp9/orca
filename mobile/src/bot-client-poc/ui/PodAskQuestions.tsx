@@ -1,6 +1,7 @@
 // The questions of an A/B/C card: each question in bold, its choices as rows behind a small key,
 // and, where the bot also takes typed words, one quiet last row that opens a field only when it is
 // tapped. A waiting card takes taps; a settled one shows the same rows with what was chosen marked.
+import { chatJa } from '../locales/pod-chat-ja'
 import { useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import type { PodAskMessage, PodAskQuestion, PodItemAskMessage } from '../core/pod-chat-model'
@@ -57,13 +58,13 @@ function OtherRow({
       <Pressable
         testID={`pod-ask-other-${messageId}-${question.id}`}
         accessibilityRole="button"
-        accessibilityLabel="その他を入力"
+        accessibilityLabel={chatJa.enterOther}
         disabled={draft.disabled}
         onPress={() => setOpen(true)}
         style={({ pressed }) => [styles.choice, pressed && styles.choicePressed]}
       >
         {key}
-        <Text style={styles.otherLabel}>その他を入力…</Text>
+        <Text style={styles.otherLabel}>{chatJa.otherPlaceholder}</Text>
       </Pressable>
     )
   }
@@ -72,13 +73,13 @@ function OtherRow({
       {key}
       <TextInput
         testID={`pod-ask-other-input-${messageId}-${question.id}`}
-        accessibilityLabel="その他の回答"
+        accessibilityLabel={chatJa.otherAnswer}
         autoFocus={open}
         value={text}
         editable={!draft.disabled}
         onChangeText={(next) => draft.onType(question, next)}
         onBlur={() => setOpen(false)}
-        placeholder="その他を入力…"
+        placeholder={chatJa.otherPlaceholder}
         placeholderTextColor={styles.placeholder.color}
         style={styles.otherField}
       />
@@ -109,6 +110,11 @@ export function PodAskQuestions({
         const media = /[/\\]/.test(references)
           ? podParseMarkdown(references).flatMap(podBlockMedia)
           : []
+        const paired =
+          question.options.length === 2 &&
+          question.options.every(
+            (option) => option.label.length <= 10 && !option.description && !option.recommended
+          )
         const chosen = draft
           ? (draft.picks[question.id] ?? [])
           : (message.answered[question.id] ?? [])
@@ -123,47 +129,50 @@ export function PodAskQuestions({
             ) : null}
             <PodMarkdownLine text={question.question} style={styles.cardQuestion} />
             {media.length ? <PodMediaCards items={media} /> : null}
-            {question.options.map((option, index) => {
-              const picked = chosen.includes(option.id)
-              return (
-                <Pressable
-                  key={option.id}
-                  testID={choiceTestId(message.id, question.id, questionIndex, index)}
-                  accessibilityRole={question.multiSelect ? 'checkbox' : 'radio'}
-                  aria-checked={picked}
-                  accessibilityState={{ checked: picked, disabled: !draft || draft.disabled }}
-                  disabled={!draft || draft.disabled}
-                  onPress={() => draft?.onPick(question, option.id)}
-                  style={({ pressed }) => [
-                    styles.choice,
-                    pressed && styles.choicePressed,
-                    picked && styles.choicePicked
-                  ]}
-                >
-                  <View style={[styles.choiceKey, picked && styles.choiceKeyPicked]}>
-                    <Text style={[styles.choiceKeyText, picked && styles.choiceKeyTextPicked]}>
-                      {podChoiceKey(index)}
-                    </Text>
-                  </View>
-                  <View style={styles.choiceBody}>
-                    <View style={styles.choiceLine}>
-                      <PodMarkdownLine
-                        text={option.label}
-                        style={[styles.choiceLabel, picked && styles.choiceLabelPicked]}
-                      />
-                      {option.recommended ? (
-                        <View style={styles.recommended}>
-                          <Text style={styles.recommendedText}>推奨</Text>
-                        </View>
+            <View style={paired ? { flexDirection: 'row', gap: 8 } : undefined}>
+              {question.options.map((option, index) => {
+                const picked = chosen.includes(option.id)
+                return (
+                  <Pressable
+                    key={option.id}
+                    testID={choiceTestId(message.id, question.id, questionIndex, index)}
+                    accessibilityRole={question.multiSelect ? 'checkbox' : 'radio'}
+                    aria-checked={picked}
+                    accessibilityState={{ checked: picked, disabled: !draft || draft.disabled }}
+                    disabled={!draft || draft.disabled}
+                    onPress={() => draft?.onPick(question, option.id)}
+                    style={({ pressed }) => [
+                      styles.choice,
+                      paired && { flex: 1 },
+                      pressed && styles.choicePressed,
+                      picked && styles.choicePicked
+                    ]}
+                  >
+                    <View style={[styles.choiceKey, picked && styles.choiceKeyPicked]}>
+                      <Text style={[styles.choiceKeyText, picked && styles.choiceKeyTextPicked]}>
+                        {podChoiceKey(index)}
+                      </Text>
+                    </View>
+                    <View style={styles.choiceBody}>
+                      <View style={styles.choiceLine}>
+                        <PodMarkdownLine
+                          text={option.label}
+                          style={[styles.choiceLabel, picked && styles.choiceLabelPicked]}
+                        />
+                        {option.recommended ? (
+                          <View style={styles.recommended}>
+                            <Text style={styles.recommendedText}>{chatJa.recommended}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      {option.description ? (
+                        <PodMarkdownLine text={option.description} style={styles.choiceDesc} />
                       ) : null}
                     </View>
-                    {option.description ? (
-                      <PodMarkdownLine text={option.description} style={styles.choiceDesc} />
-                    ) : null}
-                  </View>
-                </Pressable>
-              )
-            })}
+                  </Pressable>
+                )
+              })}
+            </View>
             {draft && question.allowsFreeText ? (
               <OtherRow messageId={message.id} question={question} draft={draft} />
             ) : null}
@@ -186,7 +195,7 @@ export function PodAskQuestions({
                   ) : (
                     <View key={path} style={[styles.choice, styles.choicePicked]}>
                       <Text selectable style={[styles.choiceBody, styles.choiceLabel]}>
-                        添付: {podAnswerAttachmentName(path)}
+                        {chatJa.attachedFile(podAnswerAttachmentName(path))}
                       </Text>
                     </View>
                   )

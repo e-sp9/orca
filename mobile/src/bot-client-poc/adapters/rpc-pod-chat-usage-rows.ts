@@ -151,12 +151,14 @@ export function bucketGroups(buckets: readonly PodUsageBucketWire[]): PodUsageGr
   })
 }
 
+const FAILED_READING = 'failed'
+
 export function blank(id: PodUsageProviderId, state: PodUsageProvider['state']): PodUsageProvider {
   return {
     id,
     state,
     groups: [],
-    issue: state === 'failed' ? 'unknown' : null,
+    issue: state === FAILED_READING ? 'unknown' : null,
     updatedAt: null,
     resetCredits: null
   }
@@ -168,7 +170,7 @@ const NO_WINDOW_STATE: Record<PodUsageReading['status'], PodUsageProvider['state
   ok: 'ready',
   fetching: 'loading',
   idle: 'unread',
-  error: 'failed',
+  error: FAILED_READING,
   unavailable: 'not-set-up'
 }
 

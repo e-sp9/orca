@@ -3,6 +3,7 @@
 // full-screen viewers for an inline HTML document and a host image. Every row carries a small icon; the chat's own menu is the
 // popover under its … button (PodChatMenu), not a sheet.
 
+import { chatJa } from '../locales/pod-chat-ja'
 import type { PodNotifyControls } from './use-pod-alerts'
 import { PodNotifySettings } from './PodNotifySettings'
 import type { PodChatFacade } from '../core/pod-chat-facade'
@@ -40,6 +41,7 @@ import type { PodUsageSheetSwitch } from './use-pod-usage-accounts'
 export type PodChatSheet =
   | { kind: 'threads'; botId: string }
   | { kind: 'host' }
+  | { kind: 'notifications' }
   | { kind: 'usage' }
   | { kind: 'attach' }
   | {
@@ -104,9 +106,22 @@ export function PodChatSheets(props: {
         <PodThreadHistory {...props} bot={bot} key={bot.id} />
       ) : null}
 
+      {sheet.kind === 'notifications' && props.notifications ? (
+        <PodSheet
+          title={chatJa.notifications}
+          expanded={props.notifications.settings.enabled}
+          onClose={props.onClose}
+          bottomInset={bottomInset}
+          topInset={props.topInset}
+          origin={props.origin}
+          testID="pod-sheet-notifications"
+        >
+          <PodNotifySettings controls={props.notifications} onClose={props.onClose} />
+        </PodSheet>
+      ) : null}
       {sheet.kind === 'host' ? (
         <PodSheet
-          title="接続先と設定"
+          title={chatJa.hostSettings}
           expanded={props.notifications?.settings.enabled}
           onClose={props.onClose}
           bottomInset={bottomInset}
@@ -121,17 +136,17 @@ export function PodChatSheets(props: {
           />
           <PodSheetRow
             icon={(color) => <RouteIcon color={color} size={18} />}
-            label="接続経路"
+            label={chatJa.route}
             trailing={podHostPathLabel(host.path)}
           />
           <PodSheetRow
             icon={(color) => <PulseIcon color={color} size={18} />}
-            label="状態"
+            label={chatJa.state}
             trailing={podHostStateLabel(host.state)}
           />
           <PodSheetRow
             icon={(color) => <ThemeIcon color={color} size={18} />}
-            label="外観テーマ"
+            label={chatJa.appearance}
             stacked={stacked}
             control={
               <PodThemeSegments
@@ -146,7 +161,7 @@ export function PodChatSheets(props: {
           ) : null}
           <PodSheetRow
             icon={(color) => <RefreshIcon color={color} size={18} />}
-            label="一覧を更新"
+            label={chatJa.refresh}
             onPress={() => {
               props.onRefresh()
               props.onClose()
@@ -155,7 +170,7 @@ export function PodChatSheets(props: {
           />
           <PodSheetRow
             icon={(color) => <QrIcon color={color} size={17} />}
-            label="ペアリングをやり直す"
+            label={chatJa.pairAgain}
             onPress={props.onRepair}
             testID="pod-host-repair"
           />
@@ -178,7 +193,7 @@ export function PodChatSheets(props: {
 
       {sheet.kind === 'attach' ? (
         <PodSheet
-          title="添付"
+          title={chatJa.attach}
           onClose={props.onClose}
           bottomInset={bottomInset}
           topInset={props.topInset}
@@ -186,7 +201,7 @@ export function PodChatSheets(props: {
         >
           <PodSheetRow
             icon={(color) => <ImageIcon color={color} size={18} />}
-            label="この環境では写真ピッカーが未接続です"
+            label={chatJa.noPhotoPicker}
             detail="アプリ版では端末の写真・スクショを選べます"
           />
         </PodSheet>

@@ -1,4 +1,5 @@
-import { POD_DND_LIFT_SCALE } from './pod-dnd'
+// Full-width rows lift inside their column, including the narrow Fold pane.
+export const POD_ROW_LIFT_SCALE = 0.98
 
 export const POD_DRAG_OVERLAY_INSET = 8
 
@@ -14,6 +15,6 @@ export function podDragOverlayX(paneWidth: number, width: number, centre: number
 }
 
 export function podDragNoteOffset(top: number, height: number, noteHeight: number): number {
-  const visualTop = top - (height * (POD_DND_LIFT_SCALE - 1)) / 2
+  const visualTop = top - (height * (POD_ROW_LIFT_SCALE - 1)) / 2
   return visualTop - noteHeight - POD_DRAG_OVERLAY_INSET
 }

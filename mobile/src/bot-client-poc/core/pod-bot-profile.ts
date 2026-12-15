@@ -1,5 +1,6 @@
 // What a bot's profile screen and the sheets say in words, kept pure so the wording is tested
 // without a renderer: the bot's state, the host link, the theme in use, and a chat's one-line preview.
+import { profileJa } from '../locales/pod-profile-ja'
 import type { PodBot, PodHostLink } from './pod-chat-model'
 
 export type PodBotStatus =
@@ -36,7 +37,7 @@ export function podBotStatus(
 export function podBotStatusLabel(status: PodBotStatus): string {
   switch (status.kind) {
     case 'needs-you':
-      return `要確認 ${status.count} 件`
+      return `Needs you ${status.count} 件`
     case 'working':
       return '取り組み中'
     case 'workers':
@@ -71,9 +72,9 @@ export function podHostPathLabel(path: PodHostLink['path']): string {
 export type PodThemeChoice = 'system' | 'light' | 'dark'
 
 export const POD_THEME_CHOICES: readonly { choice: PodThemeChoice; label: string }[] = [
-  { choice: 'system', label: 'システム' },
-  { choice: 'light', label: 'ライト' },
-  { choice: 'dark', label: 'ダーク' }
+  { choice: 'system', label: profileJa.system },
+  { choice: 'light', label: profileJa.light },
+  { choice: 'dark', label: profileJa.dark }
 ]
 
 export function podThemeChoice(mode: 'light' | 'dark', followingSystem: boolean): PodThemeChoice {

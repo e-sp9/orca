@@ -1,3 +1,5 @@
+import { listJa } from '../locales/pod-list-ja'
+import { Diamond, Wave } from './PodVector'
 // The compact list under the pinned stage: one row per bot (avatar, name, the last line said, the
 // time, a dot when it waits on the person). Once the person has groups, the rows come in sections
 // under a quiet heading (the group's name, how many bots, a chevron) that folds on a tap; a folded
@@ -19,6 +21,7 @@ import type { PodTalkDragView } from './use-pod-talk-dnd'
 
 export function PodTalkListSections(props: {
   sections: readonly PodListSection[]
+  unread: ReadonlySet<string>
   wide: boolean
   canvas: string
   selectedBotId: string | null
@@ -56,6 +59,7 @@ export function PodTalkListSections(props: {
   return (
     <>
       {props.sections.map((section) => {
+        const active = section.bots.some((bot) => bot.working || (bot.runningWorkerCount ?? 0) > 0)
         const lit = section.id === dropId
         const row = (bot: PodBot) => {
           const selected = bot.id === props.selectedBotId
@@ -87,9 +91,14 @@ export function PodTalkListSections(props: {
                     accessibilityRole="button"
                     {...props.pressOf(bot)}
                     onPress={() => props.onSelectBot(bot.id)}
-                    style={[look.styles.row, (selected || pressed) && styles.rowSelected]}
+                    style={[
+                      look.styles.row,
+                      pressed && look.styles.pressed,
+                      selected && look.styles.selected
+                    ]}
                   >
                     <PodBotRowFace
+                      unread={props.unread.has(bot.id)}
                       bot={bot}
                       glyph={props.glyphOf(bot)}
                       wide={props.wide}
@@ -115,7 +124,12 @@ export function PodTalkListSections(props: {
                 testID={`pod-section-${section.id}`}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: !section.collapsed }}
-                accessibilityLabel={`${section.name}（${section.bots.length} 件）`}
+                accessibilityLabel={listJa.groupLabel(
+                  section.name,
+                  section.bots.length,
+                  section.mark === 'needs-you',
+                  active
+                )}
                 onPress={() => props.onToggleSection(section.id, !section.collapsed)}
                 style={({ pressed }) => [styles.heading, pressed && styles.headingPressed]}
               >
@@ -124,17 +138,16 @@ export function PodTalkListSections(props: {
                 </Text>
                 <Text style={styles.headingCount}>{section.bots.length}</Text>
                 <View style={styles.headingSpace} />
-                {section.collapsed && section.mark ? (
+                {section.collapsed && section.mark === 'needs-you' ? (
                   <View
                     testID={`pod-section-mark-${section.id}`}
-                    style={[
-                      styles.needsDot,
-                      {
-                        backgroundColor: section.mark === 'needs-you' ? theme.accent : theme.online
-                      }
-                    ]}
-                  />
+                    style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}
+                  >
+                    <Diamond color={theme.accent} />
+                    <Text style={{ fontSize: 12, color: theme.accent }}>{listJa.needsYou}</Text>
+                  </View>
                 ) : null}
+                {section.collapsed && active ? <Wave color={theme.online} /> : null}
                 {section.collapsed ? (
                   <ChevronRightIcon color={theme.ink3} size={15} />
                 ) : (
@@ -175,22 +188,13 @@ function createStyles(theme: PodTheme) {
       minHeight: POD_MIN_TAP_TARGET,
       marginHorizontal: 6,
       marginTop: 4,
-      paddingHorizontal: 14,
+      paddingHorizontal: 10,
       borderRadius: 14
     },
     headingPressed: { backgroundColor: theme.surfaceHover },
     headingName: { flexShrink: 1, fontSize: 13, fontWeight: '600', color: theme.ink2 },
     headingLit: { color: theme.ink },
     headingCount: { fontSize: 12.5, color: theme.ink3, fontVariant: ['tabular-nums'] },
-    headingSpace: { flex: 1 },
-    // What waits on you: one small quiet dot, never a number.
-    needsDot: {
-      flexShrink: 0,
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      backgroundColor: theme.accent
-    },
-    rowSelected: { backgroundColor: theme.surfaceHover }
+    headingSpace: { flex: 1 }
   })
 }

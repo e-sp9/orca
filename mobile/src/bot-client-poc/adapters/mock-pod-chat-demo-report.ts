@@ -1,6 +1,7 @@
 // The demo host's Markdown-heavy bot: a work report shaped like the ones Orca's bots send (headings,
 // bold leads, nested and task lists, code, a table, a quote and item / file links), so every
 // Markdown block the chat draws has a sample. Generic on purpose: no real people or projects.
+import { demoJa } from '../locales/pod-demo-ja'
 import type { MockBot } from './mock-pod-chat-demo-data'
 
 const MINUTE = 60_000
@@ -87,7 +88,7 @@ export function demoReportBot(now: number): MockBot {
         thread: {
           chatId: 'report:home',
           itemsChatId: 'report:home',
-          title: 'Home',
+          title: demoJa.home,
           home: true,
           live: 'idle',
           lastActiveAt: at(8),
@@ -102,21 +103,21 @@ export function demoReportBot(now: number): MockBot {
             id: 'p0',
             itemId: 'p0',
             revision: 2,
-            title: '**表示改善**の計画を確認してください',
+            title: demoJa.reviewPlan,
             toolName: null,
             detail: DEMO_PLAN,
             detailProse: true,
             options: [
               {
                 id: 'allow',
-                label: '承認する',
+                label: demoJa.approve,
                 description: null,
                 recommended: true,
                 intent: 'allow'
               },
               {
                 id: 'reject',
-                label: '差し戻す',
+                label: demoJa.sendBack,
                 description: null,
                 recommended: false,
                 intent: 'deny'

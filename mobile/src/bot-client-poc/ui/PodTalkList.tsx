@@ -1,14 +1,6 @@
+import { listJa } from '../locales/pod-list-ja'
+import { PodStatusBar } from './PodStatusBar'
 import type { GestureResponderEvent } from 'react-native'
-// The talk list: the host and ＋ (the 新規作成 sheet) as two floating circles at the top
-// (PodTalkListTop), the person's section pills once there are sections (PodGroupPills), the pinned
-// bots large on their stage (PodTalkListStage: only what the person pinned, and nothing when
-// nothing is), every other bot in a compact list under it (PodTalkListSections), and search at the
-// bottom beside the quick switch to what waits on you (PodTalkListDock). No title bar, no bottom tab bar:
-// the canvas on a phone, a sidebar tone beside an open chat. Tapping search opens the search
-// screen: filter chips across the top and every bot in one list. Pull down to read the list again;
-// a failed read shows PodBotsFailure's card, or its slim row above a list it couldn't refresh.
-// On the plain list a held bot can be dragged (usePodTalkDnd): along the stage, from the list onto
-// it, off it, into another group's section or onto a group pill.
 import { useMemo, useRef, useState } from 'react'
 import {
   Platform,
@@ -27,7 +19,6 @@ import { podGroupPills, podListStaged, podTalkListView } from '../core/pod-group
 import type { PodTalkDrop } from '../core/pod-talk-dnd'
 import { podUnpinPlace } from '../core/pod-talk-unpin'
 import { PodBotsFailure, PodBotsStaleRow } from './PodBotsFailure'
-import { PodFade, podFadeStops } from './PodFade'
 import { PodGroupPills } from './PodGroupPills'
 import { podPressOrigin, type PodFocusTarget, type PodView } from './PodOverlay'
 import { PodPinShelf, PodTalkDragOverlay, podDropNote } from './PodTalkDragOverlay'
@@ -47,6 +38,8 @@ export type PodTalkListProps = {
   covered: boolean
   bottomInset: number
   bots: PodBot[]
+  unread: ReadonlySet<string>
+  demo?: boolean
   glyphOf: (bot: PodBot) => PodGlyph
   /** The bots the person pinned, in their order: the stage shows these and no others. */
   pinned: PodBot[]
@@ -84,6 +77,7 @@ export type PodTalkListProps = {
   /** ＋: the 新規作成 sheet. Nothing is made until a bot or a section is picked there. */
   onOpenNew: (event: GestureResponderEvent) => void
   newOpen: boolean
+  onNotifications?: (event: GestureResponderEvent) => void
   onOpenHost: (event: GestureResponderEvent) => void
   /** The host's AI usage button beside the host's; null where the host tells none. */
   usage?: PodTalkListUsage | null
@@ -93,7 +87,7 @@ export type PodTalkListProps = {
 
 const EMPTY_NOTICE: Record<PodListFilter, string> = {
   all: '該当する Bot はありません',
-  'needs-you': '要確認の項目はありません',
+  'needs-you': 'Needs youの項目はありません',
   working: '実行中の Bot はありません'
 }
 
@@ -196,7 +190,8 @@ export function PodTalkList(props: PodTalkListProps) {
           }
         }
       },
-      originOf(bot.id)
+      originOf(bot.id),
+      props.unread.has(bot.id)
     ),
     ref: (node: PodView | null) => {
       if (node) {
@@ -210,12 +205,12 @@ export function PodTalkList(props: PodTalkListProps) {
   // With no bots to show, a failure replaces the list; over a list, a slim row says it is stale.
   const failedEmpty = props.error !== null && props.bots.length === 0
   const failedStale = props.error !== null && props.bots.length > 0
-  const fadeStops = useMemo(() => podFadeStops(dockHeight - 22, 40), [dockHeight])
   const nothing = !props.loading && !failedEmpty && view.listed === 0 && view.stage.length === 0
   const emptyGroupId = view.emptyGroup ? view.groupId : null
 
   return (
     <View ref={dnd.refs.pane} style={styles.pane} testID="pod-talk-list">
+      {!props.wide ? <PodStatusBar mode="dark" /> : null}
       {props.searchOpen ? (
         <PodTalkListFilters
           filter={props.filter}
@@ -226,13 +221,11 @@ export function PodTalkList(props: PodTalkListProps) {
         />
       ) : (
         <PodTalkListTop
-          wide={props.wide}
-          canvas={canvas}
+          onNotifications={props.onNotifications}
+          demo={props.demo}
           host={props.host}
           onOpenHost={props.onOpenHost}
           usage={props.usage}
-          onOpenNew={props.onOpenNew}
-          newOpen={props.newOpen}
         />
       )}
       {!props.searchOpen && pills.length > 0 ? (
@@ -277,7 +270,9 @@ export function PodTalkList(props: PodTalkListProps) {
 
           {view.stage.length > 0 ? (
             <PodTalkListStage
+              unread={props.unread}
               bots={view.stage}
+              now={props.now}
               wide={props.wide}
               canvas={canvas}
               selectedBotId={props.selectedBotId}
@@ -293,7 +288,7 @@ export function PodTalkList(props: PodTalkListProps) {
 
           {!props.searchOpen && needsActive ? (
             <Text style={styles.sectionLabel} accessibilityRole="header">
-              要確認 {view.needsTotal} 件
+              {listJa.needsYou} {view.needsTotal} 件
             </Text>
           ) : null}
 
@@ -301,30 +296,31 @@ export function PodTalkList(props: PodTalkListProps) {
             <PodBotsFailure failure={props.error} onRetry={props.onRetry} />
           ) : null}
           {props.loading && props.bots.length === 0 && !failedEmpty ? (
-            <Text style={styles.notice}>読み込み中…</Text>
+            <Text style={styles.notice}>{listJa.loading}</Text>
           ) : null}
           {nothing && emptyGroupId !== null ? (
             <View style={styles.emptyGroup} testID="pod-group-empty">
-              <Text style={styles.emptyText}>このセクションにはまだ Bot がありません</Text>
+              <Text style={styles.emptyText}>{listJa.emptyGroup}</Text>
               <Pressable
                 testID="pod-group-add"
                 accessibilityRole="button"
                 onPress={(event) => props.onAddToGroup(emptyGroupId, podPressOrigin(event))}
                 style={styles.emptyButton}
               >
-                <Text style={styles.emptyButtonText}>このセクションに Bot を追加</Text>
+                <Text style={styles.emptyButtonText}>{listJa.addToGroup}</Text>
               </Pressable>
             </View>
           ) : null}
           {nothing && emptyGroupId === null ? (
             <Text style={styles.notice}>
               {props.filter === 'working' && workingIncomplete
-                ? '実行状況を取得できなかった Bot があります'
+                ? listJa.incomplete
                 : EMPTY_NOTICE[props.filter]}
             </Text>
           ) : null}
 
           <PodTalkListSections
+            unread={props.unread}
             sections={dnd.sections}
             wide={props.wide}
             canvas={canvas}
@@ -346,13 +342,9 @@ export function PodTalkList(props: PodTalkListProps) {
         ) : null}
       </View>
 
-      <PodFade
-        id={props.wide ? 'pod-fade-sidebar' : 'pod-fade-list'}
-        color={canvas}
-        edge="bottom"
-        stops={fadeStops}
-      />
       <PodTalkListDock
+        onOpenNew={props.onOpenNew}
+        newOpen={props.newOpen}
         bottomInset={props.bottomInset}
         searchOpen={props.searchOpen}
         query={props.query}
@@ -369,11 +361,10 @@ export function PodTalkList(props: PodTalkListProps) {
         <PodTalkDragOverlay
           drag={drag}
           bot={draggedBot}
+          unread={props.unread.has(draggedBot.id)}
           glyph={props.glyphOf(draggedBot)}
           wide={props.wide}
           now={props.now}
-          stageCount={view.stage.length}
-          onTileHeight={(height) => dnd.noteTile(drag.position, height)}
           note={podDropNote(
             drag,
             (groupId) => props.groups.groups.find((group) => group.id === groupId)?.name ?? null

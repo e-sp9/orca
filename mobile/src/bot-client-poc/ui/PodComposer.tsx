@@ -1,9 +1,4 @@
-// The chat's composer: one floating pill holding the ＋ (screenshots, photos), the input and the send
-// arrow. The arrow takes the bot's theme colour once there is something to send; until then it
-// rests, dimmed and not pressable. The input grows with its text up to a few lines, and the draft's
-// pictures wait inside the pill above it in one row that scrolls sideways, so many pictures never
-// cover the chat. A message that failed while a newer one was being written waits above the pill,
-// to send again, put back or drop.
+import { chatJa } from '../locales/pod-chat-ja'
 import type { GestureResponderEvent, TextInputInstance } from 'react-native'
 import {
   useEffect,
@@ -26,11 +21,11 @@ import {
 import { useTextInputContentHeight } from '../../platform/text-input/text-input-content-height'
 import type { PodImageDraft, PodPickerState } from '../core/pod-chat-model'
 import type { PodDraft } from '../core/pod-outbox'
-import { ArrowUpIcon, CloseIcon, PlusIcon } from './PodIcons'
+import { ArrowUpIcon, CloseIcon, ImageIcon } from './PodIcons'
 import {
   POD_CHAT_MAX_WIDTH,
   POD_MIN_TAP_TARGET,
-  podFloatShadow,
+  podOutline,
   usePodTheme,
   type PodTheme
 } from './pod-theme'
@@ -116,13 +111,11 @@ export function PodComposer(props: {
 
   return (
     <View style={styles.column}>
-      {!props.canCompose ? (
-        <Text style={styles.noChat}>右上の＋から新しいチャットを開始してください</Text>
-      ) : null}
+      {!props.canCompose ? <Text style={styles.noChat}>{chatJa.noChat}</Text> : null}
       {props.failed ? (
         <FailedBar failed={props.failed} styles={styles} theme={theme} attaching={attaching} />
       ) : null}
-      <View style={[styles.pill, podFloatShadow(theme), focused && styles.focused]}>
+      <View style={[styles.pill, podOutline(theme), focused && styles.focused]}>
         {props.draftImages.length > 0 ? (
           <ScrollView
             horizontal
@@ -139,7 +132,7 @@ export function PodComposer(props: {
                 ) : null}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="添付を外す"
+                  accessibilityLabel={chatJa.removeAttachment}
                   onPress={() => props.onRemoveImage(image.id)}
                   style={styles.previewRemove}
                 >
@@ -155,7 +148,7 @@ export function PodComposer(props: {
           <Pressable
             testID="pod-attach"
             accessibilityRole="button"
-            accessibilityLabel={pickerBusy ? '画像を読み込み中' : 'スクショ・写真を添付'}
+            accessibilityLabel={pickerBusy ? chatJa.loadingImage : chatJa.attachPhoto}
             accessibilityState={{
               disabled: attachDisabled,
               busy: pickerBusy
@@ -165,11 +158,11 @@ export function PodComposer(props: {
             onPress={props.onAttach}
             style={({ pressed }) => [
               styles.round,
-              styles.attach,
+
               (pressed || attachDisabled) && styles.pressed
             ]}
           >
-            <PlusIcon color={theme.ink} size={19} />
+            <ImageIcon color={theme.ink} size={19} />
           </Pressable>
           <TextInput
             ref={input}
@@ -204,7 +197,7 @@ export function PodComposer(props: {
           <Pressable
             testID="pod-send"
             accessibilityRole="button"
-            accessibilityLabel="送信"
+            accessibilityLabel={chatJa.send}
             accessibilityState={{ disabled: !canSend }}
             disabled={!canSend}
             hitSlop={6}
@@ -233,7 +226,7 @@ function createStyles(theme: PodTheme) {
       paddingHorizontal: 12,
       gap: 8
     },
-    pill: { borderRadius: 26, paddingHorizontal: 6, paddingVertical: 6 },
+    pill: { borderRadius: 14, paddingHorizontal: 6, paddingVertical: 6 },
     focused: { outlineColor: theme.ink, outlineStyle: 'solid', outlineWidth: 2 },
     // One row, never taller than a picture: more pictures scroll sideways.
     previewScroll: { flexGrow: 0, maxHeight: PREVIEW, marginBottom: 6 },
@@ -269,11 +262,11 @@ function createStyles(theme: PodTheme) {
     round: {
       width: ROUND,
       height: ROUND,
-      borderRadius: ROUND / 2,
+      borderRadius: 10,
       alignItems: 'center',
       justifyContent: 'center'
     },
-    attach: { backgroundColor: theme.surfaceSoft },
+
     pressed: { opacity: 0.7 },
     input: {
       flex: 1,
@@ -338,7 +331,7 @@ function FailedBar({
     >
       <View style={styles.failedBody} accessible accessibilityLabel={failed.message}>
         <Text numberOfLines={unknown ? undefined : 1} style={styles.failedTitle}>
-          {failed.message || '送信できませんでした'}
+          {failed.message || chatJa.sendFailed}
         </Text>
         <Text numberOfLines={1} style={styles.failedText}>
           {failedSummary(failed.payload)}
@@ -352,21 +345,21 @@ function FailedBar({
         onPress={failed.onRetry}
         style={styles.failedAction}
       >
-        <Text style={styles.failedActionText}>再送</Text>
+        <Text style={styles.failedActionText}>{chatJa.resend}</Text>
       </Pressable>
       <Pressable
         testID="pod-send-failed-restore"
         accessibilityRole="button"
-        accessibilityLabel="入力欄に戻す"
+        accessibilityLabel={chatJa.restoreInput}
         onPress={failed.onRestore}
         style={styles.failedAction}
       >
-        <Text style={styles.failedActionText}>戻す</Text>
+        <Text style={styles.failedActionText}>{chatJa.restore}</Text>
       </Pressable>
       <Pressable
         testID="pod-send-failed-discard"
         accessibilityRole="button"
-        accessibilityLabel="メッセージを破棄"
+        accessibilityLabel={chatJa.discard}
         hitSlop={6}
         onPress={failed.onDiscard}
         style={styles.failedClose}

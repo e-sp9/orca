@@ -1,3 +1,4 @@
+import { podIsWaiting } from './pod-waiting-jump'
 // How a chat reads down the screen: a quiet time line where a day starts or after a pause, rows from
 // one side kept close, and more room where the turn passes. Pure, so the rules are tested without
 // a renderer.
@@ -88,4 +89,17 @@ export function podTimeline(messages: readonly PodMessage[], now: number): PodTi
     lastSide = side
   }
   return entries
+}
+
+export function podChatRows(messages: readonly PodMessage[], now: number) {
+  const waiting: PodMessage[] = []
+  const history: PodMessage[] = []
+  for (const message of messages) {
+    if (podIsWaiting(message)) {
+      waiting.push(message)
+    } else {
+      history.push(message)
+    }
+  }
+  return { waiting, entries: podTimeline(history, now) }
 }

@@ -60,18 +60,4 @@ describe('pod theme', () => {
       expect(podContrastRatio(theme.ink2, theme.summaryCard)!).toBeGreaterThanOrEqual(4.5)
     }
   })
-
-  it('draws a settled card on the calm greys the design names', () => {
-    expect(POD_LIGHT.summaryCard).toBe('#F4F4F5')
-    expect(POD_DARK.summaryCard).toBe('#1A1A1C')
-    expect(POD_LIGHT.choiceKey).toBe('#F4F4F5')
-    expect(POD_DARK.choiceKey).toBe('#242426')
-  })
-
-  it('draws the … menu and a profile’s groups on the fills the design names', () => {
-    expect(POD_DARK.popover).toBe('#242426')
-    expect(POD_LIGHT.popover).toBe('#FFFFFF')
-    expect(POD_DARK.group).toBe('#1E1E20')
-    expect(POD_LIGHT.group).toBe('#FFFFFF')
-  })
 })

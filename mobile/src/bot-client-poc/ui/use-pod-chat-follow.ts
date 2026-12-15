@@ -19,7 +19,7 @@ const FOLLOW_EXPIRES_MS = 320
 export function usePodChatFollow(options: {
   scroll: RefObject<Pick<ScrollViewInstance, 'scrollToEnd'> | null>
   offsetY: RefObject<number>
-  onMoved: () => void
+  onMoved?: () => void
   onJumpVisibility: (visible: boolean) => void
 }) {
   const { scroll, offsetY, onMoved, onJumpVisibility } = options
@@ -164,7 +164,7 @@ export function usePodChatFollow(options: {
         Math.abs(metrics.offsetY - detailOffset.current) <= POD_SCROLL_ROUNDING
       ) {
         updateJump()
-        onMoved()
+        onMoved?.()
         return
       }
       detailOffset.current = null
@@ -184,7 +184,7 @@ export function usePodChatFollow(options: {
         followEnd()
       }
       updateJump()
-      onMoved()
+      onMoved?.()
     },
     [offsetY, beginReaderScroll, cancelEnd, followEnd, hold, updateJump, onMoved]
   )

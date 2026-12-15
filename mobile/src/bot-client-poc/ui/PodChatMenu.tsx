@@ -1,3 +1,4 @@
+import { chatJa } from '../locales/pod-chat-ja'
 import type { PodFocusTarget } from './PodOverlay'
 // The chat's … menu: things that all work from here. The bot's profile, a search inside this chat,
 // the bot's other chats, closing or deleting this one (not Home), a new chat, pinning the bot and
@@ -32,19 +33,19 @@ export function PodChatMenu(props: {
   const items: PodPopoverItem[] = [
     {
       key: 'profile',
-      label: 'プロフィールを表示',
+      label: chatJa.showProfile,
       icon: (color) => <ProfileIcon color={color} />,
       onPress: props.onOpenProfile
     },
     {
       key: 'search',
-      label: 'チャット内を検索',
+      label: chatJa.searchChat,
       icon: (color) => <SearchIcon color={color} size={19} />,
       onPress: props.onSearch
     },
     {
       key: 'threads',
-      label: 'チャットを切り替え',
+      label: chatJa.switchChat,
       icon: (color) => <SwitchIcon color={color} />,
       onPress: props.onOpenThreads
     },
@@ -52,7 +53,7 @@ export function PodChatMenu(props: {
       ? [
           {
             key: 'organize',
-            label: 'このチャットを閉じる・削除…',
+            label: chatJa.closeOrDelete,
             icon: (color: string) => <TabCloseIcon color={color} />,
             onPress: props.onThreadActions
           }
@@ -60,7 +61,7 @@ export function PodChatMenu(props: {
       : []),
     {
       key: 'new',
-      label: '新しいチャット',
+      label: chatJa.newChat,
       icon: (color) => <ComposeIcon color={color} />,
       onPress: props.onNewThread,
       disabled: props.creatingThread
@@ -73,7 +74,7 @@ export function PodChatMenu(props: {
     },
     {
       key: 'group',
-      label: 'セクションを設定',
+      label: chatJa.setSection,
       icon: (color) => <GroupsIcon color={color} />,
       onPress: props.onOpenGroup
     },
@@ -81,7 +82,7 @@ export function PodChatMenu(props: {
       ? [
           {
             key: 'usage',
-            label: '使用量とリミット',
+            label: chatJa.usage,
             icon: (color: string) => <GaugeIcon color={color} size={20} />,
             onPress: props.onOpenUsage
           }
@@ -89,7 +90,7 @@ export function PodChatMenu(props: {
       : []),
     {
       key: 'refresh',
-      label: '一覧を更新',
+      label: chatJa.refresh,
       icon: (color) => <RefreshIcon color={color} />,
       onPress: props.onRefresh
     }

@@ -3,6 +3,7 @@
 // group each is in and which group the list is narrowed to.
 // All three are kept per host (the demo host's under keys of its own) and say what happened in a
 // toast where the change isn't in front of the person already.
+import { listJa } from '../locales/pod-list-ja'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { POD_PINNED_MAX, podPinnedBots } from '../core/pod-bot-list'
 import {
@@ -86,7 +87,7 @@ export function usePodOrganize(input: {
   const announcedFailure = useRef(false)
   useEffect(() => {
     if (groupsSaveStatus === 'failed' && !announcedFailure.current) {
-      showToast('セクションを保存できませんでした', { label: '再保存', onPress: retryGroupsSave })
+      showToast(listJa.saveFailed, { label: listJa.retrySave, onPress: retryGroupsSave })
     }
     announcedFailure.current = groupsSaveStatus === 'failed'
   }, [groupsSaveStatus, retryGroupsSave, showToast])
@@ -141,11 +142,11 @@ export function usePodOrganize(input: {
     const next = toggle(botId, knownBots, true)
     if (next === null) {
       if (!knownBots || knownBots.has(botId)) {
-        showToast(`ピン留めは ${POD_PINNED_MAX} 件までです`)
+        showToast(listJa.pinLimit(POD_PINNED_MAX))
       }
       return false
     }
-    showToast(next.includes(botId) ? 'ピン留めしました' : 'ピン留めを外しました')
+    showToast(next.includes(botId) ? listJa.pinnedToast : listJa.unpinnedToast)
     return true
   }
   const movePin = (botId: string, delta: -1 | 1, shown: readonly PodBot[] = scopedPins) =>
@@ -169,9 +170,9 @@ export function usePodOrganize(input: {
       const ids = shown.map((bot) => bot.id)
       const next = place(drop.botId, drop.index, ids, knownBots)
       if (next === null && !pinned) {
-        showToast(`ピン留めは ${POD_PINNED_MAX} 件までです`)
+        showToast(listJa.pinLimit(POD_PINNED_MAX))
       } else if (next !== null && !pinned) {
-        showToast('ピン留めしました')
+        showToast(listJa.pinnedToast)
       }
       return next !== null
     }
@@ -182,7 +183,7 @@ export function usePodOrganize(input: {
       return false
     }
     if (drop.groupId === undefined) {
-      showToast('ピン留めを外しました')
+      showToast(listJa.unpinnedToast)
       return true
     }
     const updated = changeGroups({ kind: 'assign', botId: drop.botId, groupId: drop.groupId })
@@ -194,7 +195,7 @@ export function usePodOrganize(input: {
           : 'ピン留めを外してセクションから外しました'
       )
     } else {
-      showToast('ピン留めを外しました')
+      showToast(listJa.unpinnedToast)
     }
     return true
   }
@@ -204,7 +205,7 @@ export function usePodOrganize(input: {
   const setAvatar = (botId: string, choice: PodAvatarPatch | null) => {
     avatars.setAvatar(botId, choice)
     if (choice === null) {
-      showToast('アバターを初期値に戻しました')
+      showToast(listJa.resetAvatar)
     }
   }
   const assignGroup = (botId: string, next: string | null) => {

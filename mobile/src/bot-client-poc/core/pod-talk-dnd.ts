@@ -19,12 +19,7 @@ import {
   type PodPoint,
   type PodRect
 } from './pod-dnd'
-import {
-  POD_STAGE_PAD_BOTTOM,
-  podStageHeightsFor,
-  podStageLayout,
-  podStageTypicalHeight
-} from './pod-dnd-stage'
+import { podStageLayout, podStageTypicalHeight } from './pod-dnd-stage'
 
 /** Where a section heading or a pill counts as left behind (dp past its edge). */
 export const POD_TALK_TARGET_MARGIN = 16
@@ -117,12 +112,7 @@ function stageSlots(layout: PodTalkLayout, ids: readonly string[]): PodRect[] {
   }
   const own = new Map(stage.ids.map((id, index) => [id, stage.heights[index] ?? 0]))
   const typical = podStageTypicalHeight(stage.heights, 120)
-  const heights = podStageHeightsFor(
-    ids.map((id) => own.get(id) ?? typical),
-    stage.ids.length,
-    ids.length,
-    layout.wide
-  )
+  const heights = ids.map((id) => own.get(id) ?? typical)
   const incomingHeight = layout.incomingHeight
   if (incomingHeight !== undefined) {
     ids.forEach((id, index) => {
@@ -185,7 +175,7 @@ export function podTalkStageGrowth(
   }
   const slots = stageSlots(layout, podTalkStageOrder(layout, item, target))
   const bottom = Math.max(0, ...slots.map((slot) => slot.y + slot.height))
-  const height = slots.length === 0 ? 0 : bottom + POD_STAGE_PAD_BOTTOM
+  const height = slots.length === 0 ? 0 : bottom
   return height - stage.rect.height
 }
 
@@ -247,7 +237,7 @@ export function podTalkPosition(input: {
       }
       const slots = stageTargets(layout, item, scrollY)
       const held = was?.zone === 'stage' ? was.index : null
-      const index = podOverIndex(slots, held, item.kind === 'pin' ? input.centre : pointer)
+      const index = podOverIndex(slots, held, item.kind === 'pin' ? input.centre : pointer, 'y')
       return { zone, target: index === null ? null : { zone: 'stage', index } }
     }
     case 'list': {

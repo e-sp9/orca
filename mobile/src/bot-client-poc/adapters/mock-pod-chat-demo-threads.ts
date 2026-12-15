@@ -1,6 +1,7 @@
 // The demo host's side chats, shaped as a desktop lists them: a few with their tab open, finished
 // runs and mail chats whose tab closed, an ended chat, and one whose delete the host refuses while
 // the two workers it handed the checks to are still at work.
+import { demoJa } from '../locales/pod-demo-ja'
 import type { MockChat } from './mock-pod-chat-demo-data'
 import type { PodTextMessage, PodThreadDeleteRefusal } from '../core/pod-chat-model'
 
@@ -32,7 +33,7 @@ export function demoPastRuns(
       thread: {
         chatId,
         itemsChatId: chatId,
-        title: `${title} run ${run}`,
+        title: demoJa.run(title, run),
         home: false,
         live: 'idle',
         lastActiveAt: at,
@@ -60,7 +61,7 @@ export function demoReleaseThreads(now: number): MockChat[] {
         chatId: 'release:notes',
         itemsChatId: 'release:notes',
         home: false,
-        title: '公開ノート',
+        title: demoJa.notes,
         live: 'needs-you',
         origin: 'side',
         tab: true
@@ -87,7 +88,7 @@ export function demoReleaseThreads(now: number): MockChat[] {
               options: [
                 {
                   id: 'yes',
-                  label: '公開する',
+                  label: demoJa.publish,
                   description: null,
                   recommended: true,
                   intent: 'allow'
@@ -107,7 +108,7 @@ export function demoReleaseThreads(now: number): MockChat[] {
         thread: {
           chatId,
           itemsChatId: chatId,
-          title: `リリース確認 run ${run}`,
+          title: demoJa.releaseRun(run),
           home: false,
           live: 'idle',
           lastActiveAt: at(minutes),
@@ -126,7 +127,7 @@ export function demoReleaseThreads(now: number): MockChat[] {
       thread: {
         chatId: 'release:handoff',
         itemsChatId: 'release:handoff',
-        title: 'ワーカーへの引き継ぎ確認',
+        title: demoJa.handoff,
         home: false,
         live: 'idle',
         lastActiveAt: at(18),
@@ -149,7 +150,7 @@ export function demoReleaseThreads(now: number): MockChat[] {
       thread: {
         chatId: 'release:legacy',
         itemsChatId: 'release:legacy',
-        title: '旧リリース手順の相談',
+        title: demoJa.oldRelease,
         home: false,
         live: 'idle',
         lastActiveAt: at(60 * 24 * 9),
@@ -173,7 +174,7 @@ export function demoTriageThreads(now: number): MockChat[] {
       thread: {
         chatId: 'triage:followup',
         itemsChatId: 'triage:followup',
-        title: '返信待ちの整理',
+        title: demoJa.followUp,
         home: false,
         live: 'idle',
         lastActiveAt: at,
@@ -197,7 +198,7 @@ export function demoNewThread(chatId: string, at: number): MockChat {
     thread: {
       chatId,
       itemsChatId: chatId,
-      title: '新しいチャット',
+      title: demoJa.newChat,
       home: false,
       live: 'idle',
       lastActiveAt: at,

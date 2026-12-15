@@ -2,6 +2,7 @@
 // hide a pile of old history at once, or delete on the host. Whatever leaves the lists leaves them
 // in the same update that moves the screen to Home when it was the chat shown; hiding says so in a
 // toast that can undo it.
+import { threadsJa } from '../locales/pod-threads-ja'
 import { useRef } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodThread, PodThreadDeleteRefusal, PodThreadDeletion } from '../core/pod-chat-model'
@@ -45,20 +46,15 @@ export function usePodThreadActions(input: {
     for (const thread of threads) {
       removeThread(botId, thread, 'hidden')
     }
-    showToast(
-      threads.length === 1
-        ? '一覧から非表示にしました'
-        : `過去の履歴 ${threads.length} 件を非表示にしました`,
-      {
-        label: '元に戻す',
-        onPress: () => {
-          marks.unhide(botId, ids)
-          if (wereKept.length > 0) {
-            marks.keep(botId, wereKept)
-          }
+    showToast(threads.length === 1 ? threadsJa.hidden : threadsJa.hiddenCount(threads.length), {
+      label: threadsJa.undo,
+      onPress: () => {
+        marks.unhide(botId, ids)
+        if (wereKept.length > 0) {
+          marks.keep(botId, wereKept)
         }
       }
-    )
+    })
   }
 
   return {

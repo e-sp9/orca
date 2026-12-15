@@ -2,6 +2,7 @@
 // menu, its avatar, its group, the groups themselves, a new section and a group's bots. One sheet
 // can hand over to the next (the quick menu to the group picker, the picker to the groups, a new
 // section to picking its bots) and focus still goes back to where the first was opened from.
+import { listJa } from '../locales/pod-list-ja'
 import { StyleSheet, Text } from 'react-native'
 import type { PodListFilter } from '../core/pod-bot-list'
 import { podGroupOf } from '../core/pod-bot-groups'
@@ -52,9 +53,9 @@ export function PodOrganizeSheets(props: {
   }
   const bot = 'botId' in sheet ? (bots.find((each) => each.id === sheet.botId) ?? null) : null
   const gone = (
-    <PodSheet title="見つかりません" {...frame} testID="pod-sheet-gone">
+    <PodSheet title={listJa.missing} {...frame} testID="pod-sheet-gone">
       <Text style={{ color: theme.ink3, fontSize: 13, textAlign: 'center', paddingVertical: 24 }}>
-        一覧が更新され、この項目はなくなりました
+        {listJa.noLongerListed}
       </Text>
     </PodSheet>
   )
@@ -67,7 +68,7 @@ export function PodOrganizeSheets(props: {
   ) {
     return (
       <PodSheet
-        title={organize.groupsReadFailed ? 'セクション' : 'セクションを読み込み中…'}
+        title={organize.groupsReadFailed ? listJa.section : listJa.loadingSections}
         {...frame}
         onBack={sheet.kind === 'group-create' ? props.onBackToNew : undefined}
       >
@@ -157,7 +158,7 @@ export function PodOrganizeSheets(props: {
     case 'group-create':
       return (
         <PodSheet
-          title="新しいセクション"
+          title={listJa.newSection}
           {...frame}
           onBack={props.onBackToNew}
           testID="pod-sheet-group-create"

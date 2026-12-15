@@ -1,3 +1,4 @@
+import { demoJa } from '../locales/pod-demo-ja'
 import { demoProposals } from './mock-pod-chat-demo-proposals'
 // The demo host's bots and chats. Generic on purpose: no real people, projects or products.
 import type { PodBot, PodMessage, PodThread } from '../core/pod-chat-model'
@@ -19,7 +20,7 @@ export function demoBots(now: number): MockBot[] {
   const home = (botId: string, minutesAgo: number, preview: string): PodThread => ({
     chatId: `${botId}:home`,
     itemsChatId: `${botId}:home`,
-    title: 'Home',
+    title: demoJa.home,
     home: true,
     live: 'idle',
     lastActiveAt: at(minutesAgo),
@@ -76,7 +77,7 @@ export function demoBots(now: number): MockBot[] {
               kind: 'visual',
               id: 'r1v',
               file: 'release-checklist.html',
-              title: 'リリース前チェックリスト v2',
+              title: demoJa.checklist,
               at: at(40)
             },
             text('r2', 'user', 'チェックリストを見たよ。次は何から進める？', 6),
@@ -99,21 +100,21 @@ export function demoBots(now: number): MockBot[] {
                   options: [
                     {
                       id: 'a',
-                      label: 'ステージングで E2E テストを流す',
-                      description: '`pnpm test:e2e` を実行し、**15 分**ほどで結果が出ます',
+                      label: demoJa.runE2e,
+                      description: demoJa.runE2eHint,
                       recommended: true,
                       intent: 'neutral'
                     },
                     {
                       id: 'b',
-                      label: '変更履歴の文面を先に固める',
+                      label: demoJa.editChanges,
                       description: null,
                       recommended: false,
                       intent: 'neutral'
                     },
                     {
                       id: 'c',
-                      label: '今日は保留して明日まとめて確認',
+                      label: demoJa.waitTomorrow,
                       description: null,
                       recommended: false,
                       intent: 'neutral'
@@ -128,7 +129,7 @@ export function demoBots(now: number): MockBot[] {
           thread: {
             chatId: 'release:t2',
             itemsChatId: 'release:t2',
-            title: '依存パッケージ更新の影響調査',
+            title: demoJa.dependencies,
             home: false,
             live: 'idle',
             lastActiveAt: at(60 * 20),
@@ -156,12 +157,12 @@ export function demoBots(now: number): MockBot[] {
         'Design Review',
         '#FF7A1A',
         25,
-        '要確認: ナビゲーション変更の PR を承認してください'
+        'ナビゲーション変更の PR を確認してください'
       ),
       chats: [
         {
           thread: {
-            ...home('design', 25, '要確認: ナビゲーション変更の PR を承認してください'),
+            ...home('design', 25, 'ナビゲーション変更の PR を確認してください'),
             live: 'needs-you'
           },
           replying: false,
@@ -177,7 +178,7 @@ export function demoBots(now: number): MockBot[] {
               id: 'd2',
               itemId: 'd2',
               revision: 1,
-              title: 'Pull Request を作成して公開する',
+              title: demoJa.openPr,
               toolName: 'gh pr create',
               detail:
                 'feat(nav): モバイル目次を折りたたみ式に変更\n対象: main ・ lint / test / build 通過',
@@ -189,14 +190,14 @@ export function demoBots(now: number): MockBot[] {
               options: [
                 {
                   id: 'allow',
-                  label: '承認して実行',
+                  label: demoJa.approveRun,
                   description: null,
                   recommended: true,
                   intent: 'allow'
                 },
                 {
                   id: 'reject',
-                  label: '差し戻す',
+                  label: demoJa.sendBack,
                   description: null,
                   recommended: false,
                   intent: 'deny'

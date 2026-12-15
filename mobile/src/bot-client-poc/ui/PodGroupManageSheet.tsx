@@ -3,6 +3,7 @@
 // bots go back to no group, nothing else about them changes; a second tap confirms). New groups
 // are made at the bottom, by name or from a suggested one. While a name is being edited, no row
 // can be dragged.
+import { sectionsJa } from '../locales/pod-sections-ja'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import {
@@ -83,7 +84,7 @@ export function PodGroupManageSheet(props: {
   )
   return (
     <PodSheet
-      title="セクションを整理"
+      title={sectionsJa.organize}
       onClose={props.onClose}
       bottomInset={props.bottomInset}
       topInset={props.topInset}
@@ -96,12 +97,7 @@ export function PodGroupManageSheet(props: {
       }}
     >
       {props.storageNotice}
-      {groups.length === 0 ? (
-        <Text style={styles.intro}>
-          セクションを作ると、一覧の Bot
-          を「仕事」「個人開発」のように分けて、絞り込んだり折りたたんだりできます。
-        </Text>
-      ) : null}
+      {groups.length === 0 ? <Text style={styles.intro}>{sectionsJa.intro}</Text> : null}
       {groups.map((group, index) =>
         editing?.id === group.id ? (
           <View key={group.id} style={styles.editing} testID={`pod-group-edit-${group.id}`}>
@@ -109,7 +105,7 @@ export function PodGroupManageSheet(props: {
               <View style={styles.field}>
                 <TextInput
                   testID="pod-group-edit-input"
-                  accessibilityLabel="セクション名"
+                  accessibilityLabel={sectionsJa.name}
                   autoFocus
                   value={editing.name}
                   onChangeText={(name) => setEditing({ ...editing, name: podGroupInputName(name) })}
@@ -141,9 +137,7 @@ export function PodGroupManageSheet(props: {
             ) : null}
             {editing.deleting ? (
               <View style={styles.line}>
-                <Text style={styles.confirmText}>
-                  削除しますか？ 所属 {count(group)} 件の Bot は「セクションなし」に戻ります。
-                </Text>
+                <Text style={styles.confirmText}>{sectionsJa.confirmRemove(count(group))}</Text>
                 <Pressable
                   testID="pod-group-delete-confirm"
                   accessibilityRole="button"
@@ -153,7 +147,7 @@ export function PodGroupManageSheet(props: {
                   }}
                   style={styles.confirm}
                 >
-                  <Text style={styles.confirmLabel}>削除する</Text>
+                  <Text style={styles.confirmLabel}>{sectionsJa.remove}</Text>
                 </Pressable>
               </View>
             ) : (
@@ -164,7 +158,7 @@ export function PodGroupManageSheet(props: {
                 style={styles.delete}
               >
                 <TrashIcon color={theme.statusAccent} size={17} />
-                <Text style={styles.deleteText}>このセクションを削除</Text>
+                <Text style={styles.deleteText}>{sectionsJa.deleteSection}</Text>
               </Pressable>
             )}
           </View>
@@ -224,7 +218,7 @@ export function PodGroupManageSheet(props: {
           </PodSortHandleRow>
         )
       )}
-      <Text style={styles.heading}>新しいセクション</Text>
+      <Text style={styles.heading}>{sectionsJa.newSection}</Text>
       <PodGroupCreate testID="pod-groups-create" groups={props.groups} onCreate={props.onCreate} />
     </PodSheet>
   )

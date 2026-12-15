@@ -22,15 +22,11 @@ export function createPodCardStyles(theme: PodTheme) {
     card: {
       alignSelf: 'flex-start',
       width: POD_BOT_COLUMN,
-      maxWidth: 440,
-      backgroundColor: theme.card,
-      borderWidth: 1,
-      borderColor: theme.cardBorder,
-      borderRadius: 20,
+      backgroundColor: theme.accentSoft,
       overflow: 'hidden'
     },
     /** The A/B/C card's own padding; its rows carry the room below the last one. */
-    askBody: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 },
+    askBody: { paddingHorizontal: 14, paddingTop: 0, paddingBottom: 2 },
     /** A Bot item's number and title: one quiet line above its question. */
     cardContext: {
       fontSize: 12,
@@ -40,8 +36,7 @@ export function createPodCardStyles(theme: PodTheme) {
       marginBottom: 6,
       includeFontPadding: false
     },
-    waitingHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
-    waitingText: { fontSize: 12, fontWeight: '600', color: theme.ink2 },
+    contextButton: { color: theme.accent, fontSize: 14, fontWeight: '500' },
     itemContext: { marginBottom: 10 },
     itemImages: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
     /** One thin line: between a card's sections, and between the questions of one card. */
@@ -63,11 +58,12 @@ export function createPodCardStyles(theme: PodTheme) {
       minHeight: POD_MIN_TAP_TARGET,
       paddingHorizontal: ROW_BLEED,
       paddingVertical: 11,
-      marginHorizontal: -ROW_BLEED,
+      backgroundColor: theme.bg,
+      marginTop: 6,
       borderRadius: 12
     },
     choicePressed: { backgroundColor: theme.surfaceSoft },
-    choicePicked: { backgroundColor: theme.surfaceSoft },
+    choicePicked: { backgroundColor: theme.surfaceSoft, borderWidth: 1, borderColor: theme.accent },
     choiceKey: {
       width: 22,
       height: 22,
@@ -147,7 +143,7 @@ export function createPodCardStyles(theme: PodTheme) {
     pillDisabled: { opacity: 0.5 },
     compactPill: {
       backgroundColor: theme.pillButton,
-      borderRadius: 999,
+      borderRadius: 10,
       paddingHorizontal: 16,
       minHeight: 36,
       justifyContent: 'center'
@@ -177,9 +173,6 @@ export function createPodCardStyles(theme: PodTheme) {
       includeFontPadding: false
     },
     approvalSpacer: { flex: 1 },
-    approvalState: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
-    approvalStateDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: theme.accent },
-    approvalStateText: { fontSize: 11.5, fontWeight: '500', color: theme.ink3 },
     approvalSection: { paddingHorizontal: 14, paddingVertical: 11 },
     approvalTitle: {
       fontSize: 15.5,
@@ -250,7 +243,7 @@ export function createPodCardStyles(theme: PodTheme) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      borderRadius: 999,
+      borderRadius: 10,
       paddingHorizontal: 7,
       paddingVertical: 2,
       flexShrink: 0,

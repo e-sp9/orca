@@ -1,8 +1,4 @@
-// The top of the talk list. Normally floating circles: the host this phone talks to (its dot says
-// whether it is connected; a tap opens the host, theme and refresh sheet), beside it the host's AI
-// usage (a dot when a window runs low or hits its limit; a tap opens 使用量とリミット), and alone on
-// the right ＋, which opens the 新規作成 sheet (a new chat with a bot picked there, or a section).
-// On the search screen the filter chips take their place, in one row that scrolls sideways.
+import { listJa } from '../locales/pod-list-ja'
 import { useMemo } from 'react'
 import {
   type GestureResponderEvent,
@@ -14,12 +10,15 @@ import {
 } from 'react-native'
 import type { PodHostLink } from '../core/pod-chat-model'
 import type { PodListFilter } from '../core/pod-bot-list'
+import { SaboLogo, Sweep } from './PodVector'
+import Svg, { Path } from 'react-native-svg'
 import { PodDemoTag } from './PodDemoTag'
-import { DesktopIcon, GaugeIcon, PlusIcon } from './PodIcons'
+import { DesktopIcon, GaugeIcon, ChevronDownIcon } from './PodIcons'
 import {
   POD_MIN_TAP_TARGET,
   POD_TOUCH,
-  podFloatShadow,
+  SABO_BLACK,
+  POD_DARK,
   usePodTheme,
   type PodTheme
 } from './pod-theme'
@@ -32,96 +31,91 @@ export type PodTalkListUsage = {
 }
 
 export function PodTalkListTop(props: {
-  /** Beside an open chat: the host's name sits by its button (the chat carries the DEMO tag). */
-  wide: boolean
-  canvas: string
+  demo?: boolean
   host: PodHostLink
   onOpenHost: (event: GestureResponderEvent) => void
   /** The usage button, where the host tells its usage. */
   usage?: PodTalkListUsage | null
-  /** The 新規作成 sheet (or one it led to) is open. */
-  newOpen: boolean
-  onOpenNew: (event: GestureResponderEvent) => void
+  onNotifications?: (event: GestureResponderEvent) => void
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
-  const hostDot =
-    props.host.state === 'connected'
-      ? theme.online
-      : props.host.state === 'connecting'
-        ? theme.accent
-        : theme.ink3
+  const usage = props.usage
+  const dot = usage?.dot === 'limit' ? POD_DARK.danger : POD_DARK.accent
   return (
     <View style={styles.top}>
-      <Pressable
-        testID="pod-host-button"
-        accessibilityRole="button"
-        accessibilityLabel={`接続先 ${props.host.name} と設定`}
-        onPress={props.onOpenHost}
-        style={styles.target}
-      >
-        <View style={[styles.circle, podFloatShadow(theme)]}>
-          <DesktopIcon color={theme.ink} size={19} />
-          <View style={[styles.hostDot, { backgroundColor: hostDot, borderColor: props.canvas }]} />
+      <Sweep />
+      <View style={styles.leading}>
+        <View style={styles.brand}>
+          <SaboLogo scale={props.demo ? 0.93 : 1} />
+          {props.demo ? <PodDemoTag /> : null}
         </View>
-      </Pressable>
-      {props.usage ? (
-        <UsageButton usage={props.usage} canvas={props.canvas} styles={styles} />
-      ) : null}
-      {props.wide ? (
-        <Text numberOfLines={1} style={styles.hostName}>
-          {props.host.name}
-        </Text>
-      ) : (
-        <View style={styles.middle}>{props.host.path === 'mock' ? <PodDemoTag /> : null}</View>
-      )}
-      <Pressable
-        testID="pod-new-open"
-        accessibilityRole="button"
-        accessibilityLabel="新規作成"
-        accessibilityHint="新しいチャットやセクションを作ります"
-        accessibilityState={{ expanded: props.newOpen }}
-        onPress={props.onOpenNew}
-        style={styles.target}
-      >
-        <View style={[styles.circle, podFloatShadow(theme)]}>
-          <PlusIcon color={theme.ink} size={20} />
-        </View>
-      </Pressable>
-    </View>
-  )
-}
-
-function UsageButton({
-  usage,
-  canvas,
-  styles
-}: {
-  usage: PodTalkListUsage
-  canvas: string
-  styles: ReturnType<typeof createStyles>
-}) {
-  const theme = usePodTheme()
-  const dot = usage.dot === 'limit' ? theme.danger : usage.dot === 'warning' ? theme.accent : null
-  return (
-    <Pressable
-      testID="pod-usage-open"
-      accessibilityRole="button"
-      accessibilityLabel={usage.label}
-      accessibilityState={{ expanded: usage.open }}
-      onPress={usage.onOpen}
-      style={styles.target}
-    >
-      <View style={[styles.circle, podFloatShadow(theme)]}>
-        <GaugeIcon color={theme.ink} size={20} />
-        {dot ? (
+        <Pressable
+          testID="pod-host-button"
+          accessibilityRole="button"
+          accessibilityLabel={listJa.hostSettings(props.host.name)}
+          onPress={props.onOpenHost}
+          style={styles.host}
+        >
+          <DesktopIcon color={POD_DARK.ink} size={16} />
+          <Text numberOfLines={1} style={styles.hostName}>
+            {props.host.name}
+          </Text>
           <View
-            testID={`pod-usage-dot-${usage.dot}`}
-            style={[styles.usageDot, { backgroundColor: dot, borderColor: canvas }]}
+            style={[
+              styles.hostDot,
+              {
+                backgroundColor:
+                  props.host.state === 'connected'
+                    ? POD_DARK.online
+                    : props.host.state === 'connecting'
+                      ? POD_DARK.accent
+                      : POD_DARK.ink2
+              }
+            ]}
           />
-        ) : null}
+          <ChevronDownIcon color={POD_DARK.ink} size={12} />
+        </Pressable>
       </View>
-    </Pressable>
+      {usage ? (
+        <Pressable
+          testID="pod-usage-open"
+          accessibilityRole="button"
+          accessibilityLabel={usage.label}
+          accessibilityState={{ expanded: usage.open }}
+          onPress={usage.onOpen}
+          style={styles.target}
+        >
+          <GaugeIcon color={POD_DARK.ink} size={22} />
+          {usage.dot !== 'none' ? (
+            <View
+              testID={`pod-usage-dot-${usage.dot}`}
+              style={[styles.usageDot, { backgroundColor: dot }]}
+            />
+          ) : null}
+        </Pressable>
+      ) : null}
+      {props.onNotifications ? (
+        <Pressable
+          testID="pod-notify-open"
+          accessibilityRole="button"
+          accessibilityLabel={listJa.notifications}
+          onPress={props.onNotifications}
+          style={styles.target}
+        >
+          <Svg width={22} height={22} viewBox="0 0 24 24">
+            <Path
+              d="M4 17C8 12 3 5 12 4C21 5 16 12 20 17ZM10 20Q12 23 14 20M12 2V4"
+              fill="none"
+              stroke={POD_DARK.ink}
+              strokeWidth={1.7}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </Svg>
+        </Pressable>
+      ) : null}
+    </View>
   )
 }
 
@@ -135,9 +129,9 @@ export function PodTalkListFilters(props: {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
   const chips: { filter: PodListFilter; label: string; count: number | null }[] = [
-    { filter: 'all', label: 'すべて', count: null },
-    { filter: 'needs-you', label: '要確認', count: props.needsTotal },
-    { filter: 'working', label: '実行中', count: props.workingTotal }
+    { filter: 'all', label: listJa.all, count: null },
+    { filter: 'needs-you', label: listJa.needsYou, count: props.needsTotal },
+    { filter: 'working', label: listJa.running, count: props.workingTotal }
   ]
   return (
     <ScrollView
@@ -179,47 +173,32 @@ function createStyles(theme: PodTheme) {
   return StyleSheet.create({
     top: {
       flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
-      paddingHorizontal: 12,
-      paddingTop: 8,
-      paddingBottom: 8
+      backgroundColor: SABO_BLACK,
+      paddingLeft: 16,
+      paddingRight: 6,
+      paddingTop: 5,
+      overflow: 'hidden'
     },
-    middle: { flex: 1, flexDirection: 'row', alignItems: 'center' },
-    hostName: { flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: '500', color: theme.ink2 },
+    leading: { flex: 1, minWidth: 0 },
+    brand: { height: 48, flexDirection: 'row', alignItems: 'center', gap: 10 },
+    host: {
+      flexDirection: 'row',
+      gap: 7,
+      alignItems: 'center',
+      minHeight: 48,
+      paddingBottom: 7,
+      alignSelf: 'flex-start',
+      maxWidth: '100%'
+    },
+    hostName: { color: POD_DARK.ink, fontSize: 13, fontWeight: '600', flexShrink: 1 },
+    hostDot: { width: 7, height: 7, borderRadius: 4 },
     target: {
       width: POD_MIN_TAP_TARGET,
       height: POD_MIN_TAP_TARGET,
       alignItems: 'center',
-      justifyContent: 'center',
-      flexShrink: 0
+      justifyContent: 'center'
     },
-    circle: {
-      width: POD_TOUCH,
-      height: POD_TOUCH,
-      borderRadius: POD_TOUCH / 2,
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexShrink: 0
-    },
-    usageDot: {
-      position: 'absolute',
-      right: 1,
-      top: 1,
-      width: 12,
-      height: 12,
-      borderRadius: 6,
-      borderWidth: 2
-    },
-    hostDot: {
-      position: 'absolute',
-      right: 1,
-      bottom: 1,
-      width: 12,
-      height: 12,
-      borderRadius: 6,
-      borderWidth: 2
-    },
+    usageDot: { position: 'absolute', right: 7, top: 7, width: 9, height: 9, borderRadius: 5 },
     chipScroll: { flexGrow: 0, flexShrink: 0 },
     chipRow: {
       flexDirection: 'row',

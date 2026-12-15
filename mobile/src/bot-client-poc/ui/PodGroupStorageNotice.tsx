@@ -1,3 +1,4 @@
+import { sectionsJa } from '../locales/pod-sections-ja'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
 import type { PodOrganize } from './use-pod-organize'
@@ -17,7 +18,7 @@ export function PodGroupStorageNotice({ storage }: { storage: PodGroupStorage })
   return (
     <View style={styles.notice}>
       <Text accessibilityLiveRegion="polite" style={[styles.detail, { color: theme.ink3 }]}>
-        {readFailed ? 'セクションを読み込めませんでした' : 'セクションを保存できませんでした'}
+        {readFailed ? sectionsJa.loadFailed : sectionsJa.saveFailed}
       </Text>
       <Pressable
         testID={readFailed ? 'pod-groups-reload' : 'pod-groups-retry-save'}

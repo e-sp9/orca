@@ -1,6 +1,7 @@
 // One chat in the chat sheet: its icon, title, last line and marks (shown, its shelf, waiting,
 // replying, when). A chat other than Home opens its tidy-up sheet on a long press (a right click on
 // the web) and on the ⋯ at the row's end, a full-size target of its own.
+import { threadsJa } from '../locales/pod-threads-ja'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { podRelativeTime } from '../core/pod-bot-list'
 import type { PodThread } from '../core/pod-chat-model'
@@ -67,7 +68,7 @@ export function PodThreadRow({
         accessibilityRole="radio"
         aria-checked={current}
         accessibilityState={{ checked: current }}
-        accessibilityHint={onActions ? '長押しで整理メニューを開きます' : undefined}
+        accessibilityHint={onActions ? threadsJa.holdToOrganize : undefined}
         onPress={(event) => onPick(thread, shelf, podPressOrigin(event))}
         delayLongPress={380}
         onLongPress={onActions ? (event) => onActions(podPressOrigin(event)) : undefined}
@@ -107,7 +108,7 @@ export function PodThreadRow({
             {current ? (
               <View style={styles.mark}>
                 <CheckIcon size={12} color={theme.ink} />
-                <Text style={[styles.small, { color: theme.ink }]}>表示中</Text>
+                <Text style={[styles.small, { color: theme.ink }]}>{threadsJa.current}</Text>
               </View>
             ) : null}
             {badge ? (
@@ -124,13 +125,13 @@ export function PodThreadRow({
                   { color: theme.statusAccent, backgroundColor: theme.accentSoft }
                 ]}
               >
-                要確認 {needs}
+                {threadsJa.needsYou} {needs}
               </Text>
             ) : null}
             {running ? (
               <View style={styles.mark}>
                 <View style={[styles.dot, { backgroundColor: theme.online }]} />
-                <Text style={[styles.small, { color: theme.ink2 }]}>実行中</Text>
+                <Text style={[styles.small, { color: theme.ink2 }]}>{threadsJa.running}</Text>
               </View>
             ) : null}
             {time ? <Text style={[styles.small, { color: theme.ink3 }]}>{time}</Text> : null}
@@ -141,7 +142,7 @@ export function PodThreadRow({
         <Pressable
           testID={`pod-thread-more-${thread.chatId}`}
           accessibilityRole="button"
-          accessibilityLabel={`${title} の整理メニュー`}
+          accessibilityLabel={threadsJa.organizeMenu(title)}
           onPress={(event) => onActions(podPressOrigin(event))}
           style={({ pressed }) => [styles.more, pressed && { backgroundColor: theme.surfaceSoft }]}
         >

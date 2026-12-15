@@ -1,6 +1,7 @@
 // What the talk list's ＋ leads to, for the shell: starting a new chat with a bot named outright
 // (from the 新規作成 sheet or any screen that shows the bot), the bots that sheet offers, and how
 // the list shows a section just made there.
+import { listJa } from '../locales/pod-list-ja'
 import type { PodListFilter } from '../core/pod-bot-list'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot, PodHostLink } from '../core/pod-chat-model'
@@ -53,7 +54,7 @@ export function usePodNewFlow(
     creatingBotId: creation.creatingBotId,
     onStart: (botId) => void creation.newThread(botId)
   }
-  /** A section made from ＋ is done with: the list shows it, past a 要確認 filter that hid it. */
+  /** A section made from ＋ is done with: the list shows it, past a Needs you filter that hid it. */
   const showMadeSection = (groupId: string) => {
     const made = organize.groups.groups.find((group) => group.id === groupId)
     if (!made) {
@@ -69,8 +70,8 @@ export function usePodNewFlow(
     }
     showToast(
       members.length === 0
-        ? `「${made.name}」を作りました。Bot を長押し・ドラッグして入れられます`
-        : `「${made.name}」に Bot を ${members.length} 件入れました`
+        ? listJa.createdSection(made.name)
+        : listJa.addedBots(made.name, members.length)
     )
   }
   return { ...creation, newBots, showMadeSection }

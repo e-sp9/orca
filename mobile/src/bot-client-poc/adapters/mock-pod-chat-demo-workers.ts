@@ -56,10 +56,13 @@ const DEMO_WORKERS: Readonly<Record<string, (now: number) => PodThreadWorker[]>>
 }
 
 /** Puts the demo's workers under their chats. */
-export function addDemoWorkers(bots: readonly MockBot[], now: number): void {
+export function addDemoWorkers(bots: readonly MockBot[], now: number, alerts = false): void {
   for (const { chats } of bots) {
     for (const chat of chats) {
-      const running = DEMO_WORKERS[chat.thread.itemsChatId]?.(now)
+      const running =
+        alerts && chat.thread.itemsChatId === 'release:home'
+          ? [demoWorker('release-check', '移行手順を確認中', 3, now, { agent: 'codex' })]
+          : DEMO_WORKERS[chat.thread.itemsChatId]?.(now)
       if (running) {
         chat.thread = { ...chat.thread, running, runningTotal: running.length }
       }

@@ -1,0 +1,32 @@
+export const threadsJa = {
+  homeNote: (name: string) =>
+    `Home は ${name} のメインの会話なので、閉じたり削除したりはできません。`,
+  newChat: '新しいチャット',
+  organize: 'チャット履歴を整理',
+  terminal: 'ターミナルで実行した記録です。接続先のデスクトップアプリで確認してください。',
+  close: 'タブから閉じる',
+  reopen: '再表示する',
+  hide: '一覧から非表示',
+  deleteChat: 'チャットを削除',
+  confirmDelete: (name: string, notice?: string | null) =>
+    `${notice ? `${notice}。` : ''}${name} のこのチャットをホストからも削除します。元に戻せません。`,
+  cancel: 'キャンセル',
+  deleting: '削除しています…',
+  confirm: '削除を確定する',
+  search: 'チャットを検索',
+  clearSearch: '検索をクリア',
+  chats: (name: string) => `${name} のチャット`,
+  reload: 'チャットを再読み込み',
+  hideCount: (count: number) => `履歴を非表示 (${count}件)`,
+  hiddenHint: 'この端末で隠したチャットです。タップすると再表示して開きます。',
+  loading: '読み込み中…',
+  holdToOrganize: '長押しで整理メニューを開きます',
+  current: '表示中',
+  needsYou: 'Needs you',
+  running: '実行中',
+  organizeMenu: (name: string) => `${name} の整理メニュー`,
+  hidden: '一覧から非表示にしました',
+  hiddenCount: (count: number) => `過去の履歴 ${count} 件を非表示にしました`,
+  undo: '元に戻す',
+  created: '新しいチャットを作りました'
+} as const

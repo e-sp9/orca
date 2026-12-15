@@ -15,7 +15,7 @@ const bot = (needsYou: number, working: boolean | null, paused = false) => ({
 
 describe('a bot’s status on its profile', () => {
   it('puts what waits on you first, then work in hand, then paused, then idle', () => {
-    expect(podBotStatusLabel(podBotStatus(bot(2, true)))).toBe('要確認 2 件')
+    expect(podBotStatus(bot(2, true))).toEqual({ kind: 'needs-you', count: 2 })
     expect(podBotStatusLabel(podBotStatus(bot(0, true, true)))).toBe('取り組み中')
     expect(podBotStatusLabel(podBotStatus(bot(0, false, true)))).toBe('一時停止中')
     expect(podBotStatusLabel(podBotStatus(bot(0, false)))).toBe('待機中')

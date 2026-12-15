@@ -1,18 +1,16 @@
-// The chat's floating header: a lead pill (back on a phone, the list's show / hide beside a chat)
-// that also carries what waits on you elsewhere as "‹ 2", the bot pill (glyph and name; a tap
-// opens its profile), the DEMO tag on the in-memory host, and the … button that drops the chat's menu.
+import { chatJa } from '../locales/pod-chat-ja'
+import Svg, { Path } from 'react-native-svg'
 import { useMemo } from 'react'
 import { type GestureResponderEvent, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { PodBot, PodGlyph, PodThread } from '../core/pod-chat-model'
 import { PodBotGlyph } from './PodBotGlyph'
-import { PodDemoTag } from './PodDemoTag'
-import { BackIcon, MoreIcon, SidebarIcon } from './PodIcons'
-import { POD_TOUCH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
 
-export const POD_CHAT_HEADER_ROW = POD_TOUCH
+import { BackIcon, SearchIcon, MoreIcon, SidebarIcon } from './PodIcons'
+import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
+
+export const POD_CHAT_HEADER_ROW = POD_MIN_TAP_TARGET
 
 export function PodChatHeader(props: {
-  compact: boolean
   top: number
   bot: PodBot
   glyph: PodGlyph
@@ -22,6 +20,9 @@ export function PodChatHeader(props: {
   /** What waits on the person outside this chat. */
   needsElsewhere: number
   demo: boolean
+  onSearch: (event: GestureResponderEvent) => void
+  onHistory: (event: GestureResponderEvent) => void
+  historyLabel: string
   onBack: () => void
   onOpenProfile: (event: GestureResponderEvent) => void
   /** The … menu is open under its button. */
@@ -40,10 +41,10 @@ export function PodChatHeader(props: {
         <Pressable
           testID={sidebar ? 'pod-sidebar-toggle' : 'pod-back'}
           accessibilityRole="button"
-          accessibilityLabel={count > 0 ? `${label}（ほかに要確認 ${count} 件）` : label}
+          accessibilityLabel={count > 0 ? chatJa.otherNeeds(label, count) : label}
           accessibilityState={sidebar ? { expanded: sidebar.open } : undefined}
           onPress={sidebar ? sidebar.onToggle : props.onBack}
-          style={[styles.lead, count > 0 && styles.leadCounted, podFloatShadow(theme)]}
+          style={[styles.lead, count > 0 && styles.leadCounted]}
         >
           {sidebar ? <SidebarIcon color={theme.ink} /> : <BackIcon color={theme.ink} />}
           {count > 0 ? (
@@ -57,18 +58,18 @@ export function PodChatHeader(props: {
         <Pressable
           testID="pod-bot-pill"
           accessibilityRole="button"
-          accessibilityLabel={`${props.bot.name} のプロフィール`}
+          accessibilityLabel={chatJa.profile(props.bot.name)}
           onPress={props.onOpenProfile}
-          style={[styles.botPill, podFloatShadow(theme)]}
+          style={[styles.botPill]}
         >
           <PodBotGlyph glyph={props.glyph} size={28} ringColor={theme.floating} />
           <View style={styles.botPillText}>
             <Text numberOfLines={1} style={styles.botPillName}>
               {props.bot.name}
             </Text>
-            {props.compact && props.demo ? (
+            {props.demo ? (
               <Text allowFontScaling={false} style={styles.demo}>
-                DEMO
+                {chatJa.demo}
               </Text>
             ) : homeThread ? null : (
               <Text numberOfLines={1} style={styles.botPillThread}>
@@ -79,14 +80,40 @@ export function PodChatHeader(props: {
         </Pressable>
       </View>
       <View style={styles.right} pointerEvents="box-none">
-        {props.demo && !props.compact ? <PodDemoTag floating /> : null}
+        <Pressable
+          testID="pod-chat-search-open"
+          accessibilityRole="button"
+          accessibilityLabel={chatJa.searchChat}
+          onPress={props.onSearch}
+          style={styles.circle}
+        >
+          <SearchIcon color={theme.ink} size={20} />
+        </Pressable>
+        <Pressable
+          testID="pod-quick-all"
+          accessibilityRole="button"
+          accessibilityLabel={props.historyLabel}
+          onPress={props.onHistory}
+          style={styles.circle}
+        >
+          <Svg width={22} height={22} viewBox="0 0 24 24">
+            <Path
+              d="M3 4V10H9 M3 10A9 9 0 1 1 4 16 M12 7V12L16 14"
+              stroke={theme.ink}
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          </Svg>
+        </Pressable>
         <Pressable
           testID="pod-chat-menu"
           accessibilityRole="button"
-          accessibilityLabel="メニュー"
+          accessibilityLabel={chatJa.menu}
           accessibilityState={{ expanded: props.menuOpen }}
           onPress={props.onOpenMenu}
-          style={[styles.circle, podFloatShadow(theme)]}
+          style={[styles.circle]}
         >
           <MoreIcon color={theme.ink} />
         </Pressable>
@@ -100,15 +127,16 @@ function createStyles(theme: PodTheme) {
   return StyleSheet.create({
     header: {
       position: 'absolute',
-      left: 12,
-      right: 12,
+      left: 0,
+      backgroundColor: theme.bg,
+      right: 0,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: 8
+      gap: 0
     },
-    left: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-    right: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
+    left: { flexDirection: 'row', alignItems: 'center', gap: 0, flexShrink: 1 },
+    right: { flexDirection: 'row', alignItems: 'center', gap: 0, flexShrink: 0 },
     circle: {
       width: row,
       height: row,
@@ -127,7 +155,7 @@ function createStyles(theme: PodTheme) {
       gap: 5,
       flexShrink: 0
     },
-    leadCounted: { paddingLeft: 11, paddingRight: 10 },
+    leadCounted: { paddingLeft: 4, paddingRight: 4 },
     leadBadge: {
       minWidth: 22,
       height: 22,
@@ -150,14 +178,14 @@ function createStyles(theme: PodTheme) {
       flexShrink: 1,
       minWidth: 0,
       borderRadius: row / 2,
-      paddingLeft: 8,
-      paddingRight: 16,
+      paddingLeft: 3,
+      paddingRight: 2,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 9
     },
     botPillText: { flexShrink: 1, minWidth: 0 },
-    botPillName: { fontSize: 16, fontWeight: '500', color: theme.ink, letterSpacing: -0.1 },
+    botPillName: { fontSize: 16, fontWeight: '600', color: theme.ink, letterSpacing: -0.1 },
     demo: { fontSize: 9, fontWeight: '700', letterSpacing: 0.8, color: theme.ink3 },
     botPillThread: { fontSize: 11, color: theme.ink3, marginTop: -1 }
   })

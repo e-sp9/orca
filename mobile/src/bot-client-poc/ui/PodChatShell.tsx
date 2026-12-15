@@ -1,3 +1,5 @@
+import { chatJa } from '../locales/pod-chat-ja'
+import { usePodUnread } from './use-pod-unread'
 // PodChat once a desktop is paired (or the demo host stands in): the talk list, the open chat, the
 // bot's profile over it, the sheets (the host's AI usage among them) and the toast, all on the
 // facade's reads. Narrow screens show one pane at a time; from POD_TWO_PANE_MIN_WIDTH (an unfolded
@@ -215,11 +217,18 @@ export function PodChatShell(
 
   const setTheme = (choice: PodThemeChoice) => props.onMode(choice === 'system' ? null : choice)
 
+  const unread = usePodUnread(
+    host,
+    demo,
+    countedBots,
+    (wide || !showMobileList) && shownTranscript ? selectedBotId : null
+  )
   const list = (
     <PodTalkList
       {...{ wide, covered: sheet !== null || menu !== null, usage: usage.list }}
       bottomInset={props.insets.bottom}
       bots={countedBots}
+      {...{ unread, demo }}
       {...podOrganizeListProps(organize, openSheet)}
       selectedBotId={wide || mobileView === 'chat' ? selectedBotId : null}
       filter={filter}
@@ -237,11 +246,16 @@ export function PodChatShell(
       onCloseSearch={() => {
         setSearchOpen(false)
         setQuery('')
-        // 実行中 is a chip of the search screen only; 要確認 has its switch on the list too.
+        // 実行中 is a chip of the search screen only; Needs you has its switch on the list too.
         setFilter((current) => (current === 'needs-you' ? current : 'all'))
       }}
       onOpenNew={(event) => openSheet({ kind: 'new' }, podPressOrigin(event))}
       newOpen={podNewFlowOpen(sheet)}
+      onNotifications={
+        notifications
+          ? (event) => openSheet({ kind: 'notifications' }, podPressOrigin(event))
+          : undefined
+      }
       onOpenHost={(event) => openHost(podPressOrigin(event))}
       onRefresh={() => {
         botList.refresh()
@@ -268,7 +282,7 @@ export function PodChatShell(
       error={reads.transcriptError}
       sidebar={wide ? { open: showSidebar, onToggle: () => setSidebarOpen((open) => !open) } : null}
       needsElsewhere={reads.needsElsewhere}
-      chatCount={tidy.chatCount}
+
       quick={{
         threads: shelves.open,
         pastCount: shelves.past.length,
@@ -315,7 +329,7 @@ export function PodChatShell(
       onNewThread={() => bot && void newThread(bot.id)}
       onRefresh={() => {
         refresh()
-        showToast('一覧を更新しています')
+        showToast(chatJa.refreshing)
       }}
       onOpenUsage={usage.openFromMenu}
       handlers={{

@@ -5,6 +5,7 @@
 // what it is doing, and the few things that can be set for it from the phone. Every row does something or reports something real; nothing here
 // stands in for a feature PodChat doesn't have. A bot keeps the picture its desktop set: a tap on
 // it picks its theme colour; any other bot's tap picks its shape and colour.
+import { profileJa } from '../locales/pod-profile-ja'
 import { useMemo, useRef, type ComponentRef } from 'react'
 import {
   type GestureResponderEvent,
@@ -50,9 +51,7 @@ import {
 } from './PodSettingsGroup'
 import {
   POD_MIN_TAP_TARGET,
-  PodThemeContext,
-  podChatTheme,
-  podFloatShadow,
+  podOutline,
   usePodTheme,
   type PodTheme,
   type PodThemeMode
@@ -102,18 +101,7 @@ const ROW = POD_CHAT_HEADER_ROW
 const HEADER_FADE = 26
 const GLYPH = 96
 
-/** The profile takes the bot's theme colour, as its chat does: the switch fills with it. */
 export function PodBotProfile(props: PodBotProfileProps) {
-  const base = usePodTheme()
-  const theme = useMemo(() => podChatTheme(base, props.glyph.color), [base, props.glyph.color])
-  return (
-    <PodThemeContext.Provider value={theme}>
-      <Profile {...props} />
-    </PodThemeContext.Provider>
-  )
-}
-
-function Profile(props: PodBotProfileProps) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
   const menuOpen = props.menu !== null
@@ -126,7 +114,7 @@ function Profile(props: PodBotProfileProps) {
   const headerBottom = headerTop + ROW
   const status = podBotStatus(bot)
   const workerRow = podProfileWorkers(bot)
-  const lookAction = props.hostLook ? 'テーマカラーを変更' : 'アバターとカラーを変更'
+  const lookAction = props.hostLook ? 'アバターの色を変更' : 'アバターとカラーを変更'
   // Solid behind the status bar and most of the two circles, then clear: the page dims away
   // under them as it scrolls instead of being cut at a line.
   const fade = useMemo<PodFadeStop[]>(
@@ -144,7 +132,7 @@ function Profile(props: PodBotProfileProps) {
   const menu: PodPopoverItem[] = [
     {
       key: 'copy-id',
-      label: 'Bot ID をコピー',
+      label: profileJa.copyId,
       icon: (color) => <CopyIcon color={color} size={19} />,
       onPress: props.onCopyId
     },
@@ -201,7 +189,7 @@ function Profile(props: PodBotProfileProps) {
               style={({ pressed }) => [styles.dress, pressed && styles.pressed]}
             >
               <Text style={styles.dressText}>
-                {props.hostLook ? 'テーマカラー' : 'アバターとカラー'}
+                {props.hostLook ? profileJa.avatarColor : profileJa.avatarAndColor}
               </Text>
             </Pressable>
           </View>
@@ -211,7 +199,7 @@ function Profile(props: PodBotProfileProps) {
               first
               testID="pod-profile-threads"
               icon={(color) => <ChatIcon color={color} />}
-              label="チャット履歴"
+              label={profileJa.history}
               value={props.chatCount === null ? null : `開いている ${props.chatCount} 件`}
               chevron
               onPress={props.onOpenThreads}
@@ -219,7 +207,7 @@ function Profile(props: PodBotProfileProps) {
             <PodGroupRow
               testID="pod-profile-host"
               icon={(color) => <DesktopIcon color={color} size={20} />}
-              label="接続先ホスト"
+              label={profileJa.host}
               value={`${host.name} · ${podHostStateLabel(host.state)}`}
               chevron
               onPress={props.onOpenHost}
@@ -227,7 +215,7 @@ function Profile(props: PodBotProfileProps) {
             <PodGroupRow
               testID="pod-profile-status"
               icon={(color) => <PulseIcon color={color} />}
-              label="ステータス"
+              label={profileJa.status}
               value={podBotStatusLabel(status)}
               valueAccent={status.kind === 'needs-you'}
             />
@@ -241,23 +229,23 @@ function Profile(props: PodBotProfileProps) {
             ) : null}
           </PodGroup>
 
-          <PodGroupHeading>Bot を設定</PodGroupHeading>
+          <PodGroupHeading>{profileJa.settings}</PodGroupHeading>
           <PodGroup>
             <PodGroupRow
               first
               testID="pod-profile-pin"
               icon={(color) => <PinIcon color={color} />}
-              label="ピン留め"
+              label={profileJa.pinned}
               control={<PodSwitch on={props.pinned} testID="pod-profile-pin-switch" />}
               accessibilityRole="switch"
               accessibilityState={{ checked: props.pinned }}
-              accessibilityLabel="ピン留め"
+              accessibilityLabel={profileJa.pinned}
               onPress={props.onTogglePin}
             />
             <PodGroupRow
               testID="pod-profile-group"
               icon={(color) => <GroupsIcon color={color} />}
-              label="セクション"
+              label={profileJa.section}
               value={props.groupName ?? 'なし'}
               chevron
               onPress={props.onOpenGroup}
@@ -265,7 +253,7 @@ function Profile(props: PodBotProfileProps) {
             <PodGroupRow
               testID="pod-profile-avatar-row"
               icon={(color) => <AvatarIcon color={color} />}
-              label={props.hostLook ? 'テーマカラー' : 'アバター・カラー'}
+              label={props.hostLook ? profileJa.avatarColor : profileJa.editAvatar}
               value={podLookCaption(props.glyph, props.hostLook, props.avatarChoice)}
               chevron
               onPress={props.onOpenAvatar}
@@ -273,7 +261,7 @@ function Profile(props: PodBotProfileProps) {
             <PodGroupRow
               testID="pod-profile-new-thread"
               icon={(color) => <ComposeIcon color={color} />}
-              label="新しいチャットを始める"
+              label={profileJa.startChat}
               chevron
               onPress={props.onNewThread}
               disabled={props.creatingThread}
@@ -281,7 +269,7 @@ function Profile(props: PodBotProfileProps) {
             <PodGroupRow
               testID="pod-profile-theme-row"
               icon={(color) => <ThemeIcon color={color} />}
-              label="外観テーマ"
+              label={profileJa.appearance}
               stacked={stacked}
               control={
                 <PodThemeSegments
@@ -292,10 +280,7 @@ function Profile(props: PodBotProfileProps) {
               }
             />
           </PodGroup>
-          <PodGroupNote>
-            ピン留めした Bot だけが一覧の上部に大きく並び、ほかは下の一覧に並びます。外観テーマは
-            Sabo 全体に適用されます。
-          </PodGroupNote>
+          <PodGroupNote>{profileJa.profileNote}</PodGroupNote>
         </ScrollView>
 
         <PodFade id="pod-fade-profile-top" color={theme.bg} edge="top" stops={fade} />
@@ -304,9 +289,9 @@ function Profile(props: PodBotProfileProps) {
             ref={back}
             testID="pod-profile-back"
             accessibilityRole="button"
-            accessibilityLabel="チャットに戻る"
+            accessibilityLabel={profileJa.returnToChat}
             onPress={props.onBack}
-            style={[styles.circle, podFloatShadow(theme)]}
+            style={[styles.circle, podOutline(theme)]}
           >
             <BackIcon color={theme.ink} />
           </Pressable>
@@ -315,10 +300,10 @@ function Profile(props: PodBotProfileProps) {
             <Pressable
               testID="pod-profile-menu"
               accessibilityRole="button"
-              accessibilityLabel="メニュー"
+              accessibilityLabel={profileJa.menu}
               accessibilityState={{ expanded: menuOpen }}
               onPress={(event) => props.onOpenMenu(podPressOrigin(event))}
-              style={[styles.circle, podFloatShadow(theme)]}
+              style={[styles.circle, podOutline(theme)]}
             >
               <MoreIcon color={theme.ink} />
             </Pressable>

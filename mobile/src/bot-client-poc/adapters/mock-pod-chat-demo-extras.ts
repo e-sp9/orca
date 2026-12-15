@@ -1,3 +1,4 @@
+import { demoJa } from '../locales/pod-demo-ja'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import { demoProposalAsk, demoComparison } from './mock-pod-chat-demo-proposals'
 // The demo host's documents and Bot item asks (its pictures: mock-pod-chat-demo-images). Generic on
@@ -20,7 +21,7 @@ export function demoItemAsks(now: number): Record<string, PodItemAskMessage[]> {
         {
           uid: 'demo-item-12',
           number: 12,
-          title: 'ステージング DB の移行タイミング',
+          title: demoJa.migration,
           chat: { id: 'release:home' }
         },
         {
@@ -33,12 +34,12 @@ export function demoItemAsks(now: number): Record<string, PodItemAskMessage[]> {
                 question: '本番の移行はいつ実行しますか？',
                 replies: [
                   {
-                    label: '今夜 22 時に実行',
+                    label: demoJa.tonight,
                     detail: '利用者が少ない時間帯。所要 15 分',
                     recommended: true
                   },
-                  { label: '明朝 7 時に実行', detail: '監視担当が揃う時間帯', recommended: false },
-                  { label: '来週まで延期', recommended: false }
+                  { label: demoJa.morning, detail: '監視担当が揃う時間帯', recommended: false },
+                  { label: demoJa.postpone, recommended: false }
                 ]
               }
             ]
@@ -100,7 +101,7 @@ export function demoLongNameBot(now: number): MockBot {
         thread: {
           chatId: 'vendor:home',
           itemsChatId: 'vendor:home',
-          title: 'Home',
+          title: demoJa.home,
           home: true,
           live: 'idle',
           lastActiveAt: at,
@@ -124,7 +125,7 @@ export function demoLongNameBot(now: number): MockBot {
 }
 
 /** Every bot of the demo host, each with its desktop avatar. */
-export function demoHostBots(now: number): MockBot[] {
+export function demoHostBots(now: number, alerts = false): MockBot[] {
   const bots = [
     ...demoBots(now),
     demoCardsBot(now),
@@ -133,7 +134,7 @@ export function demoHostBots(now: number): MockBot[] {
     demoLongNameBot(now)
   ]
   bots.forEach(({ bot }) => dressDemoBot(bot))
-  addDemoWorkers(bots, now)
+  addDemoWorkers(bots, now, alerts)
   return bots
 }
 

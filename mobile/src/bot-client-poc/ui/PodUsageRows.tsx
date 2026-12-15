@@ -2,6 +2,7 @@
 // bar filling from the left as it is used, and when it resets on the phone's own clock, under the
 // small heading of its group (Gemini's own models, the Claude and GPT ones it serves). Used for the
 // card of the login in use and for another login's opened row alike.
+import { usageJa } from '../locales/pod-usage-ja'
 import { StyleSheet, Text, View } from 'react-native'
 import { POD_USAGE_GROUP_NAMES, podUsageRowView, type PodUsageTone } from '../core/pod-usage'
 import type { PodUsageGroup, PodUsageProviderId, PodUsageWindow } from '../core/pod-usage-model'
@@ -43,13 +44,15 @@ function UsageRow({
       <View style={[styles.rowHead, stacked && styles.rowHeadStacked]}>
         <Text style={[styles.rowLabel, { color: theme.ink }]}>{view.label}</Text>
         <View style={[styles.rowValues, stacked && styles.rowValuesStacked]}>
-          <Text style={[styles.used, { color: theme.ink }]}>{`${view.shown}% 使用`}</Text>
+          <Text style={[styles.used, { color: theme.ink }]}>{usageJa.used(view.shown)}</Text>
           {view.tone === 'limit' ? null : (
-            <Text style={[styles.left, { color: theme.ink3 }]}>{`・ 残り ${view.remaining}%`}</Text>
+            <Text style={[styles.left, { color: theme.ink3 }]}>
+              {usageJa.remaining(view.remaining)}
+            </Text>
           )}
           {view.tone === 'normal' ? null : (
             <Text style={[styles.badge, { color }]}>
-              {view.tone === 'limit' ? '上限到達' : '残りわずか'}
+              {view.tone === 'limit' ? usageJa.limit : usageJa.low}
             </Text>
           )}
         </View>

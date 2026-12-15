@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { PodOverlayBackground } from './PodOverlay'
 import { PodToast, type PodToastAction } from './PodToast'
-import { POD_LIST_PANE_WIDTH, usePodTheme } from './pod-theme'
+import { SABO_BLACK, POD_LIST_PANE_WIDTH, usePodTheme } from './pod-theme'
 
 export function PodChatLayout({
   wide,
@@ -31,7 +31,15 @@ export function PodChatLayout({
 }) {
   const theme = usePodTheme()
   return (
-    <View style={[styles.root, { paddingTop: !wide && showMobileList ? topInset : 0 }]}>
+    <View
+      style={[
+        styles.root,
+        {
+          paddingTop: !wide && showMobileList ? topInset : 0,
+          backgroundColor: !wide && showMobileList ? SABO_BLACK : theme.bg
+        }
+      ]}
+    >
       <PodOverlayBackground covered={sheet != null} style={styles.root}>
         {wide ? (
           <View style={styles.twoPane}>

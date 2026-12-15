@@ -10,7 +10,7 @@ import {
   POD_GLYPH_MARK_LIGHT
 } from './pod-glyph-contrast'
 import { POD_MAX_TIME_MS, podValidTime } from './pod-time'
-import { POD_TIMELINE_PAUSE_MS, podTimeLabel, podTimeline } from './pod-timeline'
+import { podChatRows, POD_TIMELINE_PAUSE_MS, podTimeLabel, podTimeline } from './pod-timeline'
 
 const MINUTE = 60_000
 // 2026-12-06 09:30 local time.
@@ -223,4 +223,32 @@ describe('time values', () => {
       shape([say('a', ten), say('b', ten - 60 * MINUTE), say('c', ten + 20 * MINUTE)])
     ).toEqual(['time:今日 10:00', 'a:none', 'b:group', 'c:group'])
   })
+})
+
+it('moves only outstanding questions to the dock and returns an answer to its journal position', () => {
+  const ask = {
+    kind: 'ask',
+    id: 'one',
+    itemId: 'ask',
+    revision: 1,
+    questions: [],
+    state: 'pending',
+    answered: {},
+    at: NOW
+  } as const
+  const first: PodMessage = { ...ask, questions: [] }
+  const other: PodMessage = { ...first, id: 'two' }
+  const settled: PodMessage = { ...first, state: 'answered' }
+  const later = say('reply', NOW + MINUTE)
+  const before = podChatRows([first, later, other], NOW)
+  expect(before.waiting).toEqual([first, other])
+  expect(before.entries.flatMap((row) => (row.kind === 'message' ? [row.message.id] : []))).toEqual(
+    ['reply']
+  )
+  const after = podChatRows([settled, later, other], NOW)
+  expect(after.waiting).toEqual([other])
+  expect(after.entries.flatMap((row) => (row.kind === 'message' ? [row.message.id] : []))).toEqual([
+    'one',
+    'reply'
+  ])
 })

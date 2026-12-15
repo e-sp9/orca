@@ -17,12 +17,7 @@ import {
   type PodPoint,
   type PodRect
 } from './pod-dnd'
-import {
-  podStageGlyphSize,
-  podStageHeightsFor,
-  podStageLayout,
-  podStageTypicalHeight
-} from './pod-dnd-stage'
+import { podStageLayout, podStageTypicalHeight } from './pod-dnd-stage'
 
 /** Rows of a vertical list, 72dp tall, one under another. */
 const rows: PodRect[] = [0, 1, 2, 3].map((index) => ({
@@ -110,57 +105,14 @@ describe('slot cores', () => {
   })
 })
 
-describe('the pinned stage grid', () => {
-  const heights = (count: number) => Array.from({ length: count }, () => 130)
-
-  it('centres one, shares a row between two and wraps three to a row', () => {
-    const [one] = podStageLayout(390, heights(1))
-    expect(one?.width).toBeCloseTo(370 * 0.62)
-    expect(podStageLayout(840, heights(1))[0]?.width).toBe(240)
-    expect((one?.x ?? 0) + (one?.width ?? 0) / 2).toBeCloseTo(195)
-    const two = podStageLayout(390, heights(2))
-    expect(two.map((rect) => rect.y)).toEqual([10, 10])
-    expect(two[0]?.width).toBeCloseTo(370 * 0.44)
-    const seven = podStageLayout(390, heights(7))
-    expect(seven.map((rect) => rect.y)).toEqual([10, 10, 10, 142, 142, 142, 274])
-    // The last row's single tile stands in the middle.
-    expect((seven[6]?.x ?? 0) + (seven[6]?.width ?? 0) / 2).toBeCloseTo(195)
-  })
-
-  it('makes each row as tall as its tallest tile', () => {
-    const rects = podStageLayout(390, [120, 150, 120, 120])
-    expect(rects.map((rect) => rect.height)).toEqual([150, 150, 150, 120])
-    expect(rects[3]?.y).toBe(10 + 150 + 2)
-  })
-
-  it('fits more columns only where the widest column leaves room', () => {
-    expect(new Set(podStageLayout(1000, heights(6)).map((rect) => rect.y)).size).toBe(2)
-    expect(podStageLayout(0, [])).toEqual([])
-  })
-
-  it('swaps only inside a tile’s core on a diagonal, sideways and straight drag', () => {
-    const grid = podStageLayout(390, heights(6))
-    const centre = (index: number) => {
-      const rect = grid[index]
-      return rect ? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 } : { x: 0, y: 0 }
-    }
-    expect(walk(grid, 0, line(centre(0), centre(4), 300)).over).toBe(4)
-    expect(walk(grid, 0, line(centre(0), centre(2), 300)).changes).toEqual([1, 2])
-    expect(walk(grid, 1, line(centre(1), centre(4), 300)).changes).toEqual([4])
-    // Trembling on the corner where four tiles meet changes nothing.
-    const corner = { x: (grid[0]?.x ?? 0) + (grid[0]?.width ?? 0), y: 142 }
-    const tremble = Array.from({ length: 120 }, (_, step) => ({
-      x: corner.x + (step % 2 ? 8 : -8),
-      y: corner.y + (step % 3 ? 8 : -8)
-    }))
-    expect(walk(grid, 0, tremble).changes).toEqual([])
-  })
-
-  it('grows and shrinks each tile with the glyph as the count changes', () => {
-    expect(podStageHeightsFor([130, 140], 2, 3, false)).toEqual([
-      130 + podStageGlyphSize(3, false) - podStageGlyphSize(2, false),
-      140 + podStageGlyphSize(3, false) - podStageGlyphSize(2, false)
+describe('the pinned column', () => {
+  it('preserves measured row heights and full width across pane sizes', () => {
+    expect(podStageLayout(300, [72, 80, 72])).toEqual([
+      { x: 0, y: 36, width: 300, height: 72 },
+      { x: 0, y: 108, width: 300, height: 80 },
+      { x: 0, y: 188, width: 300, height: 72 }
     ])
+    expect(podStageLayout(840, [72])[0]?.width).toBe(840)
     expect(podStageTypicalHeight([120, 160, 130], 99)).toBe(130)
     expect(podStageTypicalHeight([], 99)).toBe(99)
   })

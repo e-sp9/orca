@@ -1,6 +1,7 @@
 // The blocks that sit on their own surface in a reply: code (scrolls sideways, with a copy button
 // and a soft fade at its right edge while more lies that way) and tables (ruled between rows,
 // columns sized to their widest cell, scrolling sideways when they don't fit).
+import { chatJa } from '../locales/pod-chat-ja'
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Platform, Pressable, ScrollView, Text, View } from 'react-native'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
@@ -93,7 +94,7 @@ export function MdCode({
         {draw.interactive ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={copied ? 'コピーしました' : 'コードをコピー'}
+            accessibilityLabel={copied ? chatJa.copiedCode : chatJa.copyCode}
             hitSlop={6}
             onPress={copy}
             style={({ pressed }) => [styles.copyButton, pressed && styles.copyButtonPressed]}
@@ -103,7 +104,7 @@ export function MdCode({
             ) : (
               <CopyIcon color={theme.ink3} size={14} />
             )}
-            <Text style={styles.copyText}>{copied ? 'コピー済み' : 'コピー'}</Text>
+            <Text style={styles.copyText}>{copied ? chatJa.copied : chatJa.copy}</Text>
           </Pressable>
         ) : null}
       </View>

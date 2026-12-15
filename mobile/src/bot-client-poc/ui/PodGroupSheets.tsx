@@ -2,6 +2,7 @@
 // menu, the chat's … menu or its profile; a new group can be made right there, and the bot goes
 // into it), and picking the bots of a group (from an empty group's own screen, or right after the
 // section was made from ＋), ended by 完了.
+import { sectionsJa } from '../locales/pod-sections-ja'
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { podGroupOf, type PodBotGroups } from '../core/pod-bot-groups'
@@ -37,7 +38,7 @@ export function PodGroupPickSheet(
   const mark = <CheckIcon color={theme.ink} size={17} />
   return (
     <PodSheet
-      title={`${props.bot.name} のセクション`}
+      title={sectionsJa.botSection(props.bot.name)}
       onClose={props.onClose}
       bottomInset={props.bottomInset}
       topInset={props.topInset}
@@ -48,7 +49,7 @@ export function PodGroupPickSheet(
           <PodSheetRow
             testID="pod-group-pick-manage"
             icon={(color) => <PencilIcon color={color} size={15} />}
-            label="セクションを整理"
+            label={sectionsJa.organize}
             onPress={props.onManage}
           />
         ) : undefined
@@ -58,7 +59,7 @@ export function PodGroupPickSheet(
       <PodSheetRow
         testID="pod-group-pick-none"
         icon={(color) => <CloseIcon color={color} size={14} />}
-        label="なし"
+        label={sectionsJa.none}
         current={current === null}
         control={current === null ? mark : undefined}
         onPress={() => props.onAssign(null)}
@@ -74,7 +75,7 @@ export function PodGroupPickSheet(
           onPress={() => props.onAssign(group.id)}
         />
       ))}
-      <Text style={[styles.heading, { color: theme.ink3 }]}>新しいセクションを作って入れる</Text>
+      <Text style={[styles.heading, { color: theme.ink3 }]}>{sectionsJa.createAndAdd}</Text>
       <PodGroupCreate
         testID="pod-group-pick-create"
         groups={props.groups}
@@ -109,7 +110,7 @@ export function PodGroupAddSheet(
   ]
   return (
     <PodSheet
-      title="Bot を追加"
+      title={sectionsJa.addBot}
       subtitle={props.group.name}
       onClose={props.onClose}
       bottomInset={props.bottomInset}
@@ -136,12 +137,10 @@ export function PodGroupAddSheet(
     >
       {props.storageNotice}
       {props.bots.length > 0 ? (
-        <Text style={[styles.lead, { color: theme.ink3 }]}>
-          タップで入れたり外したりできます。1 つの Bot は 1 つのセクションに入ります。
-        </Text>
+        <Text style={[styles.lead, { color: theme.ink3 }]}>{sectionsJa.hint}</Text>
       ) : null}
       {props.bots.length === 0 ? (
-        <Text style={[styles.notice, { color: theme.ink3 }]}>Bot がまだありません</Text>
+        <Text style={[styles.notice, { color: theme.ink3 }]}>{sectionsJa.noBots}</Text>
       ) : null}
       {listed.map((bot) => {
         const current = podGroupOf(props.groups, bot.id)

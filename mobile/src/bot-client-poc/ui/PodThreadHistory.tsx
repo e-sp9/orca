@@ -2,6 +2,7 @@
 // waits, what this phone opened); finished runs, mail chats whose tab closed and ended chats wait
 // under 過去の履歴, and a search looks through both. Each chat but Home has its tidy-up sheet on a
 // long press and on its ⋯; the history can be hidden in one sweep and brought back from 非表示.
+import { threadsJa } from '../locales/pod-threads-ja'
 import { useEffect, useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
@@ -34,7 +35,7 @@ const FILTERS: Record<PodThreadFilter, string> = {
   open: '開いている',
   past: '過去の履歴',
   run: '定期実行',
-  needs: '要確認',
+  needs: 'Needs you',
   hidden: '非表示'
 }
 
@@ -124,8 +125,8 @@ export function PodThreadHistory(props: {
             <SearchIcon size={15} color={theme.ink3} />
             <TextInput
               testID="pod-thread-search"
-              accessibilityLabel="チャットを検索"
-              placeholder="チャットを検索"
+              accessibilityLabel={threadsJa.search}
+              placeholder={threadsJa.search}
               placeholderTextColor={theme.ink3}
               value={query}
               onChangeText={setQuery}
@@ -135,7 +136,7 @@ export function PodThreadHistory(props: {
               <Pressable
                 testID="pod-thread-clear"
                 accessibilityRole="button"
-                accessibilityLabel="検索をクリア"
+                accessibilityLabel={threadsJa.clearSearch}
                 onPress={() => setQuery('')}
                 style={styles.clear}
               >
@@ -188,7 +189,7 @@ export function PodThreadHistory(props: {
         : '一致するチャットはありません'
   return (
     <PodSheet
-      title={`${props.bot.name} のチャット`}
+      title={threadsJa.chats(props.bot.name)}
       testID="pod-sheet-threads"
       origin={props.origin}
       topInset={props.topInset}
@@ -199,7 +200,7 @@ export function PodThreadHistory(props: {
       footer={
         <PodSheetRow
           icon={(color) => <ComposeIcon color={color} size={18} />}
-          label="新しいチャット"
+          label={threadsJa.newChat}
           disabled={props.creatingThread}
           testID="pod-thread-new"
           onPress={props.onNewThread}
@@ -208,7 +209,7 @@ export function PodThreadHistory(props: {
     >
       {failed ? (
         <PodSheetRow
-          label="チャットを再読み込み"
+          label={threadsJa.reload}
           detail="一覧を取得できませんでした"
           onPress={reload}
         />
@@ -217,16 +218,14 @@ export function PodThreadHistory(props: {
         <PodSheetRow
           testID="pod-thread-sweep"
           icon={(color) => <SweepIcon color={color} size={18} />}
-          label={`履歴を非表示 (${sweep.length}件)`}
+          label={threadsJa.hideCount(sweep.length)}
           multiline
           detail="この端末だけで隠します。非表示からいつでも戻せます"
           onPress={() => props.onHideMany(sweep)}
         />
       ) : null}
       {filter === 'hidden' && !query ? (
-        <Text style={[styles.note, { color: theme.ink3 }]}>
-          この端末で隠したチャットです。タップすると再表示して開きます。
-        </Text>
+        <Text style={[styles.note, { color: theme.ink3 }]}>{threadsJa.hiddenHint}</Text>
       ) : null}
       {matches.map(({ thread, shelf }) => (
         <PodThreadRow
@@ -247,7 +246,9 @@ export function PodThreadHistory(props: {
         />
       ))}
       {!matches.length && !failed ? (
-        <Text style={[styles.empty, { color: theme.ink3 }]}>{loaded ? empty : '読み込み中…'}</Text>
+        <Text style={[styles.empty, { color: theme.ink3 }]}>
+          {loaded ? empty : threadsJa.loading}
+        </Text>
       ) : null}
     </PodSheet>
   )

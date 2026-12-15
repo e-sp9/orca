@@ -1,8 +1,4 @@
-// A bot's look, large at the top with what can be picked under it. A bot whose desktop set a
-// picture (or an emoji) keeps it: only its theme colour is picked here, "自動" taking the
-// picture's own colour. Any other bot picks one of the twelve shapes and one of twelve colours. A
-// tap applies at once (the list, the chat and its theme colour follow), and "初期値に戻す" puts the
-// bot back in the look PodChat gave it.
+import { profileJa } from '../locales/pod-profile-ja'
 import { useMemo, useState } from 'react'
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { podBotThemeColor } from '../core/pod-bot-theme'
@@ -92,7 +88,7 @@ export function PodAvatarSheet(props: {
       accessibilityRole="radio"
       aria-checked={autoSelected}
       accessibilityState={{ checked: autoSelected }}
-      accessibilityLabel={`テーマカラー: ${autoLabel}`}
+      accessibilityLabel={profileJa.avatarColorNamed(autoLabel)}
       onPress={() => props.onChoose({ color: null })}
       style={[styles.autoRow, autoSelected && styles.tileSelected]}
     >
@@ -113,7 +109,7 @@ export function PodAvatarSheet(props: {
         <Swatch
           key={color}
           testID={`pod-avatar-color-${color.slice(1)}`}
-          label={`カラー: ${label}`}
+          label={profileJa.colorNamed(label)}
           selected={hostLook ? picked === color : color === glyph.color.toUpperCase()}
           color={color}
           cell={cell}
@@ -125,7 +121,7 @@ export function PodAvatarSheet(props: {
   )
   return (
     <PodSheet
-      title={hostLook ? 'テーマカラー' : 'アバターとカラー'}
+      title={hostLook ? profileJa.avatarColor : profileJa.avatarAndColor}
       onClose={props.onClose}
       bottomInset={props.bottomInset}
       topInset={props.topInset}
@@ -135,7 +131,7 @@ export function PodAvatarSheet(props: {
         <PodSheetRow
           testID="pod-avatar-reset"
           icon={(color) => <RefreshIcon color={color} size={18} />}
-          label="初期値に戻す"
+          label={profileJa.reset}
           disabled={choice === undefined}
           onPress={props.onReset}
         />
@@ -152,15 +148,18 @@ export function PodAvatarSheet(props: {
       {hostLook ? (
         <>
           <Text accessibilityRole="header" style={styles.heading}>
-            テーマカラー
+            {profileJa.avatarColor}
           </Text>
-          <Text style={styles.note}>{sourceNote}送信ボタンと Dark の吹き出しの色を選べます。</Text>
+          <Text style={styles.note}>
+            {sourceNote}
+            {profileJa.avatarHint}
+          </Text>
           {colorGrid}
         </>
       ) : (
         <>
           <Text accessibilityRole="header" style={styles.heading}>
-            シェイプ
+            {profileJa.shape}
           </Text>
           <View accessibilityRole="radiogroup" style={styles.grid}>
             {POD_SHAPES.map((shape) => {
@@ -172,7 +171,7 @@ export function PodAvatarSheet(props: {
                     accessibilityRole="radio"
                     aria-checked={selected}
                     accessibilityState={{ checked: selected }}
-                    accessibilityLabel={`シェイプ: ${POD_SHAPE_LABELS[shape]}`}
+                    accessibilityLabel={profileJa.shapeNamed(POD_SHAPE_LABELS[shape])}
                     onPress={() => props.onChoose({ shape })}
                     style={[styles.tile, selected && styles.tileSelected]}
                   >
@@ -187,7 +186,7 @@ export function PodAvatarSheet(props: {
             })}
           </View>
           <Text accessibilityRole="header" style={styles.heading}>
-            カラー
+            {profileJa.color}
           </Text>
           {colorGrid}
         </>

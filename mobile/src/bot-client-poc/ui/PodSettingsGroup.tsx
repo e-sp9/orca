@@ -2,6 +2,7 @@
 // line between its rows, each row an icon, a label and what it holds on the right (a state in
 // words, a chevron, a switch, or the theme's three choices). Also the quiet heading above a group
 // and the small note under it.
+import { chatJa } from '../locales/pod-chat-ja'
 import { useState, type ReactNode } from 'react'
 import {
   type GestureResponderEvent,
@@ -220,7 +221,7 @@ export function PodThemeSegments({
             accessibilityRole="radio"
             aria-checked={selected}
             accessibilityState={{ checked: selected }}
-            accessibilityLabel={`外観テーマ: ${each.label}`}
+            accessibilityLabel={chatJa.appearanceNamed(each.label)}
             onPress={() => onChoice(each.choice)}
             onLayout={(event) => {
               if (!column && event.nativeEvent.layout.y > SEGMENTS_PADDING + 2) {

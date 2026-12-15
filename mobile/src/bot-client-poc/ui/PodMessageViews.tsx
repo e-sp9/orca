@@ -1,15 +1,15 @@
 import type { GestureResponderEvent } from 'react-native'
-// What a chat draws: a quiet time line where a day starts or after a pause, bot bubbles on the left
-// and your own on the right (close together within a run, apart where the turn passes; a short line
-// as a compact pill), and the cards the bot asks through (A/B/C choices, an approval, an HTML
-// document) right inside the conversation.
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { Text, View } from 'react-native'
-import { podIsPillReply, podIsPillText } from '../core/pod-bubble-shape'
+import { PodBotGlyph } from './PodBotGlyph'
+
+import { usePodTheme } from './pod-theme'
+import { podValidTime } from '../core/pod-time'
 import { podParseMarkdown } from '../core/pod-markdown'
-import { podCloseStreamingTail, podMarkdownIsWide } from '../core/pod-markdown-layout'
+import { podCloseStreamingTail } from '../core/pod-markdown-layout'
 import { podIsWaiting } from '../core/pod-waiting-jump'
 import type {
+  PodGlyph,
   PodImageMessage,
   PodMessage,
   PodTextMessage,
@@ -18,10 +18,30 @@ import type {
 import type { PodTimelineEntry, PodTimelineGap } from '../core/pod-timeline'
 import { PodHostImage, type PodImageLoader, type PodOpenImage } from './PodHostImage'
 import { PodMediaContext, VisualCard } from './PodMediaCards'
-import { podHasMedia } from '../core/pod-media'
+
 import { PodMarkdown } from './PodMarkdown'
 import { PodApprovalCard, PodAskCard, type PodPromptControls } from './PodPromptCards'
 import { usePodMessageStyles } from './pod-message-styles'
+
+type Author = { name: string; glyph: PodGlyph }
+function ReplyHeading({ author, at }: { author: Author; at: number | null }) {
+  const theme = usePodTheme()
+  const styles = usePodMessageStyles()
+  const date = at === null || podValidTime(at) === null ? null : new Date(at)
+  return (
+    <View style={styles.author}>
+      <PodBotGlyph size={23} glyph={author.glyph} ringColor={theme.bg} />
+      <Text numberOfLines={1} style={styles.authorName}>
+        {author.name}
+      </Text>
+      {date ? (
+        <Text style={styles.authorTime}>
+          {date.getHours()}:{String(date.getMinutes()).padStart(2, '0')}
+        </Text>
+      ) : null}
+    </View>
+  )
+}
 
 export type PodMessageHandlers = PodPromptControls & {
   onOpenVisual: (visual: PodVisualMessage, event: GestureResponderEvent) => void
@@ -31,11 +51,13 @@ export type PodMessageHandlers = PodPromptControls & {
 }
 
 export function PodTimelineView({
+  author,
   entries,
   handlers,
   highlightId,
   onRowLayout
 }: {
+  author?: Author
   entries: readonly PodTimelineEntry[]
   handlers: PodMessageHandlers
   /** The row a search inside the chat stopped on: a soft band behind it. */
@@ -79,6 +101,7 @@ export function PodTimelineView({
             <MessageRow
               key={entry.message.id}
               message={entry.message}
+              author={entry.side === 'bot' && entry.gap !== 'group' ? author : undefined}
               gap={entry.gap}
               highlight={entry.message.id === highlightId}
               handlers={
@@ -94,18 +117,20 @@ export function PodTimelineView({
         )}
       </PodMediaContext.Provider>
     ),
-    [actions, entries, highlightId, layout, prompts, styles]
+    [actions, author, entries, highlightId, layout, prompts, styles]
   )
 }
 
 const MessageRow = memo(function MessageRow({
   message,
+  author,
   gap,
   highlight,
   handlers,
   onRowLayout
 }: {
   message: PodMessage
+  author?: Author
   gap: PodTimelineGap
   highlight: boolean
   handlers: PodMessageHandlers
@@ -128,6 +153,7 @@ const MessageRow = memo(function MessageRow({
           style={styles.searchHit}
         />
       ) : null}
+      {author ? <ReplyHeading author={author} at={message.at} /> : null}
       {'itemHeading' in message && message.itemHeading ? (
         <Text style={styles.itemHeading} accessibilityRole="header">
           {message.itemHeading}
@@ -172,10 +198,7 @@ function TextBubble({ message }: { message: PodTextMessage }) {
   if (message.role === 'user') {
     // Your own words are shown exactly as typed: `**` and `_` stay.
     return (
-      <View
-        style={[styles.userBubble, podIsPillText(message.text) && styles.bubblePill]}
-        testID={`pod-msg-${message.id}`}
-      >
+      <View style={styles.userBubble} testID={`pod-msg-${message.id}`}>
         <Text selectable style={styles.userText}>
           {message.text}
           {message.streaming ? <Text style={styles.caret}> ▍</Text> : null}
@@ -193,16 +216,8 @@ function BotTextBubble({ message }: { message: PodTextMessage }) {
     () => podParseMarkdown(message.streaming ? podCloseStreamingTail(message.text) : message.text),
     [message.text, message.streaming]
   )
-  const wide = podMarkdownIsWide(blocks) || blocks.some(podHasMedia)
   return (
-    <View
-      style={[
-        styles.botBubble,
-        wide && styles.botBubbleWide,
-        !wide && podIsPillReply(blocks) && styles.bubblePill
-      ]}
-      testID={`pod-msg-${message.id}`}
-    >
+    <View style={styles.botBubble} testID={`pod-msg-${message.id}`}>
       <PodMarkdown text={message.text} blocks={blocks} streaming={message.streaming} selectable />
     </View>
   )

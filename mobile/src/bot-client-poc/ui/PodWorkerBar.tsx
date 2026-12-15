@@ -1,7 +1,5 @@
-// The open chat's workers, right above the composer: one quiet line while any of them is out
-// ("ワーカー実行中 · its task · 6分", "ワーカー 2件が実行中 · the newest task", "ワーカー確認待ち"),
-// and on a tap the list of them, each with its state, its task, its agent and how long it has run.
-// It is the workers' line, not the bot's: the bot's own reply keeps "取り組み中" in the chat.
+import { chatJa } from '../locales/pod-chat-ja'
+import { Wave } from './PodVector'
 import { useMemo, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import type { PodThread, PodThreadWorker } from '../core/pod-chat-model'
@@ -16,16 +14,7 @@ import {
 } from '../core/pod-workers'
 import { ChevronDownIcon } from './PodIcons'
 import { ChevronUpIcon } from './PodMenuIcons'
-import {
-  POD_CHAT_MAX_WIDTH,
-  POD_TOUCH,
-  podFloatShadow,
-  usePodTheme,
-  type PodTheme
-} from './pod-theme'
-
-/** The room between the bar and the composer under it. */
-export const POD_WORKER_BAR_GAP = 8
+import { POD_TOUCH, usePodTheme, type PodTheme } from './pod-theme'
 
 export type PodWorkerDock = {
   workers: PodThreadWorkers
@@ -47,7 +36,7 @@ export function usePodWorkerDock(thread: PodThread | null, covered: number): Pod
   const workers = useMemo(() => podThreadWorkers(thread), [thread])
   const [expanded, setExpanded] = useState(false)
   const [measured, setMeasured] = useState(0)
-  const shown = workers.unsettled > 0
+  const shown = workers.active > 0
   return {
     workers,
     shown,
@@ -78,20 +67,20 @@ export function PodWorkerBar(props: { dock: PodWorkerDock; now: number }) {
       style={styles.column}
       onLayout={(event) => dock.onHeight(event.nativeEvent.layout.height)}
     >
-      <View style={[styles.card, podFloatShadow(theme)]} testID="pod-worker-bar">
+      <View style={styles.card} testID="pod-worker-bar">
         <Pressable
           testID="pod-worker-bar-toggle"
           accessibilityRole="button"
           aria-expanded={expanded}
           accessibilityState={{ expanded }}
           accessibilityLabel={podWorkerSpoken(workers, now)}
-          accessibilityHint={expanded ? 'ワーカーの一覧を閉じます' : 'ワーカーの一覧を開きます'}
+          accessibilityHint={expanded ? chatJa.collapseWorkers : chatJa.expandWorkers}
           onPress={dock.toggle}
           style={({ pressed }) => [styles.head, pressed && { backgroundColor: theme.surfaceHover }]}
         >
-          <View style={[styles.dot, { backgroundColor: tone }]} />
+          <Wave color={tone} size={18} />
           <Text numberOfLines={1} style={styles.headText}>
-            <Text style={styles.headStrong}>{line.head}</Text>
+            <Text style={styles.headStrong}>{chatJa.activeWorkers(workers.active)}</Text>
             {line.task ? ` · ${line.task}` : ''}
           </Text>
           {elapsed ? <Text style={styles.elapsed}>{elapsed}</Text> : null}
@@ -110,7 +99,7 @@ export function PodWorkerBar(props: { dock: PodWorkerDock; now: number }) {
             ))}
             {workers.unlisted > 0 ? (
               <Text style={styles.unlisted} testID="pod-worker-bar-unlisted">
-                ほかに {workers.unlisted} 件（詳細を取得できません）
+                {chatJa.otherWorkers(workers.unlisted)}
               </Text>
             ) : null}
           </ScrollView>
@@ -168,14 +157,8 @@ function toneColor(theme: PodTheme, tone: 'active' | 'needs' | 'quiet'): string 
 
 function createStyles(theme: PodTheme) {
   return StyleSheet.create({
-    column: {
-      width: '100%',
-      maxWidth: POD_CHAT_MAX_WIDTH + 24,
-      alignSelf: 'center',
-      paddingHorizontal: 12,
-      paddingBottom: POD_WORKER_BAR_GAP
-    },
-    card: { borderRadius: 20, overflow: 'hidden' },
+    column: { width: '100%' },
+    card: { backgroundColor: theme.surfaceSoft },
     head: {
       minHeight: POD_TOUCH,
       flexDirection: 'row',
@@ -187,7 +170,7 @@ function createStyles(theme: PodTheme) {
     },
     dot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
     headText: { flex: 1, minWidth: 0, fontSize: 13.5, lineHeight: 19, color: theme.ink2 },
-    headStrong: { color: theme.ink, fontWeight: '600' },
+    headStrong: { color: theme.online, fontWeight: '600' },
     elapsed: {
       flexShrink: 0,
       fontSize: 12.5,

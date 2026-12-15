@@ -1,4 +1,4 @@
-import { mediaJa } from '../locales/pod-media-ja'
+import { chatJa } from '../locales/pod-chat-ja'
 import { PodMediaCards } from './PodMediaCards'
 // The cards a bot asks through, inside the chat: A/B/C choices (one tap answers a single question),
 // the same card for a Bot item waiting on the owner, and an approval with its allow / send-back
@@ -157,6 +157,7 @@ export function PodAskCard({
 }) {
   const { onAnswer } = handlers
   const styles = usePodCardStyles()
+  const [showContext, setShowContext] = useState(false)
   const [pick, setPick] = useState<PodPromptPick>({ optionIds: {} })
   const { optionIds: picks, freeText = {} } = pick
   const notice = promptNotice(handlers, message.id)
@@ -186,21 +187,27 @@ export function PodAskCard({
   return (
     <View style={styles.card} testID={testID}>
       <View style={styles.askBody}>
-        <View
-          style={styles.waitingHead}
-          accessible
-          accessibilityRole="header"
-          accessibilityLabel={mediaJa.waitingForAnswer}
-        >
-          <View style={styles.approvalStateDot} />
-          <Text style={styles.waitingText}>{mediaJa.waitingForAnswer}</Text>
-        </View>
         {message.kind === 'item-ask' ? (
           <>
-            <Text numberOfLines={1} style={styles.cardContext}>
-              #{message.itemNumber} {message.itemTitle}
-            </Text>
-            <ItemAskBody message={message} handlers={handlers} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text numberOfLines={1} style={[styles.cardContext, { flex: 1 }]}>
+                #{message.itemNumber} {message.itemTitle}
+              </Text>
+              {message.context || message.images.length || message.visuals?.length ? (
+                <Pressable
+                  testID="pod-ask-context"
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showContext }}
+                  onPress={() => setShowContext((open) => !open)}
+                  style={{ minHeight: 44, justifyContent: 'center' }}
+                >
+                  <Text style={styles.contextButton}>
+                    {showContext ? chatJa.hideContext : chatJa.showContext}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+            {showContext ? <ItemAskBody message={message} handlers={handlers} /> : null}
           </>
         ) : null}
         <PodAskQuestions
@@ -228,7 +235,7 @@ export function PodAskCard({
         {!oneTap || picked || typed ? (
           <View style={styles.askFooter}>
             <Text style={styles.askHint}>
-              {missing ? `必須の質問が ${missing} 問未回答` : askHint(message, picks, freeText)}
+              {missing ? chatJa.unanswered(missing) : askHint(message, picks, freeText)}
             </Text>
             <PromptAction
               testID={`pod-ask-submit-${message.id}`}
@@ -236,7 +243,7 @@ export function PodAskCard({
               disabled={!canSend || notice.locked}
               onPress={() => onAnswer(message, pick)}
             >
-              送信
+              {chatJa.send}
             </PromptAction>
           </View>
         ) : null}
@@ -327,7 +334,7 @@ export function PodApprovalCard({
           <TerminalIcon color={theme.ink2} size={16} />
         )}
         <Text numberOfLines={1} style={styles.approvalKind}>
-          {message.detailProse ? '計画の確認' : '実行の承認'}
+          {message.detailProse ? chatJa.confirmPlan : chatJa.confirmAction}
         </Text>
         {message.toolName ? (
           <Text numberOfLines={1} style={styles.approvalTool}>
@@ -336,10 +343,6 @@ export function PodApprovalCard({
         ) : (
           <View style={styles.approvalSpacer} />
         )}
-        <View style={styles.approvalState} accessibilityLabel="承認待ち">
-          <View style={styles.approvalStateDot} />
-          <Text style={styles.approvalStateText}>承認待ち</Text>
-        </View>
       </View>
       <View style={styles.divider} />
       <ApprovalDetail message={message} />
@@ -359,13 +362,13 @@ export function PodApprovalCard({
             editable={!notice.locked}
             value={feedback}
             onChangeText={setFeedback}
-            placeholder="差し戻す理由（Bot に伝わります）"
+            placeholder={chatJa.reason}
             placeholderTextColor={theme.ink3}
             style={styles.declineField}
           />
           <View style={styles.approvalFooter}>
             <PromptAction disabled={notice.locked} onPress={() => setDeclining(false)}>
-              やめる
+              {chatJa.cancel}
             </PromptAction>
             <PromptAction
               testID={`pod-approval-decline-send-${message.id}`}
@@ -373,7 +376,7 @@ export function PodApprovalCard({
               disabled={notice.locked}
               onPress={() => deny && decide(deny.id, feedback)}
             >
-              差し戻す
+              {chatJa.sendBack}
             </PromptAction>
           </View>
         </>

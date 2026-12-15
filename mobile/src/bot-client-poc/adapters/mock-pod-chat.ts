@@ -1,5 +1,6 @@
 // An in-memory host for previews and tests: same interface as the RPC adapter, with a streamed
 // reply so the UI's streaming path is exercised without a desktop. Demo data is generic on purpose.
+import { demoJa } from '../locales/pod-demo-ja'
 import { mockPodAlertHost } from './mock-pod-alerts'
 import { botChatPreviewText } from '../../../../src/shared/bots/bot-chat-preview-text'
 import type { PodChatFacade, PodTranscriptListener } from '../core/pod-chat-facade'
@@ -52,7 +53,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
         setTimeout(run, ms)
       }
     })
-  const bots = demoHostBots(now())
+  const bots = demoHostBots(now(), options.demoAlerts)
   for (const { bot, chats } of bots) {
     bot.preview = mockPreview(bot.preview)
     for (const { thread } of chats) {
@@ -202,7 +203,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     async send(chatId, message) {
       const found = findChat(chatId)
       if (!found) {
-        return { status: 'rejected', message: 'チャットが見つかりません' }
+        return { status: 'rejected', message: demoJa.missingChat }
       }
       for (const path of message.imagePaths) {
         found.chat.messages.push({
@@ -247,7 +248,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
     async answer(chatId, prompt, pick) {
       const build = podAnswerRequest(prompt, pick)
       if (!build.ok) {
-        return { status: 'rejected', message: '選択内容を確認してください' }
+        return { status: 'rejected', message: demoJa.checkChoices }
       }
       if (prompt.kind === 'item-ask' && build.request.method === 'bots.items.owner.comment') {
         const asks = Object.values(itemAsks).find((list) =>
@@ -255,7 +256,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
         )
         const at = asks?.findIndex((ask) => ask.id === prompt.id) ?? -1
         if (!asks || at === -1 || asks[at]?.state !== 'pending') {
-          return { status: 'rejected', message: 'この項目は回答前に変わりました' }
+          return { status: 'rejected', message: demoJa.itemChanged }
         }
         const answered = podPromptAnsweredLocally(prompt, pick)
         if (answered.kind === 'item-ask') {
@@ -273,7 +274,7 @@ export function createMockPodChat(options: MockPodChatOptions = {}): PodChatFaca
       const found = findChat(chatId)
       const index = found?.chat.messages.findIndex((message) => message.id === prompt.id) ?? -1
       if (!found || index === -1) {
-        return { status: 'rejected', message: 'この質問は見つかりません' }
+        return { status: 'rejected', message: demoJa.missingQuestion }
       }
       found.chat.messages[index] = podPromptAnsweredLocally(prompt, pick)
       found.chat.thread = { ...found.chat.thread, live: 'idle' }

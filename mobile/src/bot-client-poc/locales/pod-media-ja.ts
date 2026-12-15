@@ -1,8 +1,4 @@
 export const mediaJa = {
-  waitingCount: (count: number) => `要確認 ${count}`,
-  jumpToWaiting: (count: number) => `上にある要確認 ${count} 件へ移動`,
-  latestReply: '最新の返信',
-  waitingForAnswer: '回答待ち',
   documentName: 'HTML 資料',
   preview: 'プレビュー',
   open: (name: string) => `${name} を開く`,

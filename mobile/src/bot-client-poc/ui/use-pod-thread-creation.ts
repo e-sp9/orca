@@ -1,3 +1,4 @@
+import { threadsJa } from '../locales/pod-threads-ja'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import {
@@ -65,7 +66,7 @@ export function usePodThreadCreation({
       if (sameRoute && current.visit === started.visit) {
         current.onCreated(botId, created)
       } else {
-        showToast('新しいチャットを作りました')
+        showToast(threadsJa.created)
       }
     } catch (failure) {
       if (latest.current.facade.getHost().hostId === host.hostId) {

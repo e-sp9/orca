@@ -1,3 +1,4 @@
+import { chatJa } from '../locales/pod-chat-ja'
 import { podBlockMedia } from '../core/pod-media'
 import { PodMediaContext, PodMediaCards } from './PodMediaCards'
 import { useContext, useMemo, type ReactNode } from 'react'
@@ -177,7 +178,7 @@ function ListMarker({
       <View
         accessible
         accessibilityRole="image"
-        accessibilityLabel={item.checked ? '完了' : '未完了'}
+        accessibilityLabel={item.checked ? chatJa.complete : chatJa.incomplete}
         style={styles.taskCol}
       >
         <View style={[styles.taskBox, item.checked && styles.taskBoxDone]}>

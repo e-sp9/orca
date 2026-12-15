@@ -1,8 +1,9 @@
 // The small round button that brings a chat scrolled well up back to its newest row. It floats just
 // above the dock (the waiting chip, the workers' line and the composer), so it never covers them.
+import { chatJa } from '../locales/pod-chat-ja'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { ChevronDownIcon } from './PodIcons'
-import { podFloatShadow, usePodTheme } from './pod-theme'
+import { podOutline, usePodTheme } from './pod-theme'
 
 export function PodJumpLatest({ bottom, onPress }: { bottom: number; onPress: () => void }) {
   const theme = usePodTheme()
@@ -11,10 +12,10 @@ export function PodJumpLatest({ bottom, onPress }: { bottom: number; onPress: ()
       <Pressable
         testID="pod-jump-latest"
         accessibilityRole="button"
-        accessibilityLabel="最新のメッセージへ"
+        accessibilityLabel={chatJa.latest}
         hitSlop={8}
         onPress={onPress}
-        style={[styles.button, podFloatShadow(theme)]}
+        style={[styles.button, podOutline(theme)]}
       >
         <ChevronDownIcon color={theme.ink} size={16} />
       </Pressable>

@@ -1,3 +1,4 @@
+import { chatJa } from '../locales/pod-chat-ja'
 import { mergeBotItemEvents } from '../../../../src/shared/bots/bot-item-merge'
 import { mapWithConcurrency } from '../../../../src/shared/concurrency/map-with-concurrency'
 import { podItemActivity, type PodItemActivity } from './pod-item-media'
@@ -248,6 +249,6 @@ export async function answerPodItemAsk(
         message: outcome.code === 'item_changed' ? outcome.message || CHANGED : outcome.message
       }
     case 'not-sent':
-      return { status: 'rejected', message: 'ホストに接続できないため送れませんでした' }
+      return { status: 'rejected', message: chatJa.disconnected }
   }
 }

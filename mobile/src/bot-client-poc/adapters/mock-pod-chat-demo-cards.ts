@@ -2,6 +2,7 @@
 // with nested bullets, an approval sent back, a plan waiting for approval and a card with two
 // questions (several choices, typed words). Every state a card can be in has a sample here.
 // Generic on purpose: no real people, places or products.
+import { demoJa } from '../locales/pod-demo-ja'
 import type { PodAskOption, PodMessage } from '../core/pod-chat-model'
 import type { MockBot } from './mock-pod-chat-demo-data'
 
@@ -38,15 +39,15 @@ const choice = (id: string, label: string, description: string | null = null): P
 })
 
 const decisions: PodAskOption[] = [
-  { id: 'allow', label: '承認する', description: null, recommended: true, intent: 'allow' },
+  { id: 'allow', label: demoJa.approve, description: null, recommended: true, intent: 'allow' },
   {
     id: 'session',
-    label: 'セッション中の実行を許可',
+    label: demoJa.allowSession,
     description: null,
     recommended: false,
     intent: 'allow'
   },
-  { id: 'reject', label: '差し戻す', description: null, recommended: false, intent: 'deny' },
+  { id: 'reject', label: demoJa.sendBack, description: null, recommended: false, intent: 'deny' },
   choice('cancel', 'Stop')
 ]
 
@@ -79,7 +80,7 @@ export function demoCardsBot(now: number): MockBot {
         thread: {
           chatId: 'planner:home',
           itemsChatId: 'planner:home',
-          title: 'Home',
+          title: demoJa.home,
           home: true,
           live: 'needs-you',
           lastActiveAt: at(4),
@@ -128,8 +129,7 @@ export function demoCardsBot(now: number): MockBot {
             id: 'e8',
             itemId: 'e8',
             revision: 2,
-            title:
-              '参加人数と送迎の希望をまとめ、湖畔のロッジに来月の合宿の仮予約を依頼するメールを送信する',
+            title: demoJa.reserveLodge,
             toolName: 'mail send',
             detail: null,
             detailProse: false,
@@ -147,9 +147,9 @@ export function demoCardsBot(now: number): MockBot {
             id: 'e10',
             itemId: 'e10',
             revision: 1,
-            title: '合宿の**進行案**を確認してください',
+            title: demoJa.reviewTrip,
             toolName: null,
-            description: '湖畔のロッジを前提にした 1 日の流れです。',
+            description: demoJa.tripPlan,
             detail: SCHEDULE_PLAN,
             detailProse: true,
             options: decisions,

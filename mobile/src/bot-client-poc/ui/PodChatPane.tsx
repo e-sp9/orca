@@ -1,7 +1,4 @@
-// One conversation: the floating header (PodChatHeader) over the messages, and the composer at the
-// bottom. A chip leads back to earlier questions in the pending group, and a button brings a
-// chat scrolled well up back to its newest row. The header's … opens the chat's menu right under
-// it; "チャット内を検索" puts a search row under the header that scrolls to each hit.
+import { chatJa } from '../locales/pod-chat-ja'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Platform,
@@ -24,7 +21,7 @@ import type {
   PodThread,
   PodTranscript
 } from '../core/pod-chat-model'
-import { podTimeline } from '../core/pod-timeline'
+import { podChatRows } from '../core/pod-timeline'
 import { podJumpOffset, type PodRowBox } from '../core/pod-waiting-jump'
 import { PodBotGlyph } from './PodBotGlyph'
 import { POD_CHAT_HEADER_ROW, PodChatHeader } from './PodChatHeader'
@@ -34,12 +31,12 @@ import { POD_CHAT_SEARCH_ROW, PodChatSearchBar } from './PodChatSearchBar'
 import { PodFade, podFadeStops } from './PodFade'
 import { ChatComposer, type PodDraftText, type PodFailedSend } from './PodComposer'
 import { PodTimelineView, type PodMessageHandlers } from './PodMessageViews'
-import { POD_LIST_PANE_WIDTH, PodThemeContext, podChatTheme, usePodTheme } from './pod-theme'
+import { POD_LIST_PANE_WIDTH, usePodTheme } from './pod-theme'
 import { usePodChatFollow } from './use-pod-chat-follow'
 import { usePodChatSearch } from './use-pod-chat-search'
 import { POD_LAYER, usePodDismiss } from './use-pod-dismiss'
 import { usePodKeyboardHeight } from './use-pod-keyboard'
-import { POD_WAITING_CHIP_ROW, PodWaitingChip, usePodWaitingJumps } from './PodWaitingChip'
+import { PodWaitingDock } from './PodWaitingDock'
 import { PodOverlayBackground, podPressOrigin, type PodFocusTarget } from './PodOverlay'
 import { podChatPaneStyles } from './pod-chat-pane-styles'
 import { PodWorking } from './PodWorking'
@@ -52,13 +49,10 @@ export type PodChatPaneProps = {
   thread: PodThread | null
   transcript: PodTranscript | null
   error: string | null
-  /** Beside the list (two panes): the lead pill shows or hides the list instead of going back. */
+  /** Beside the list (two panes): the back button shows or hides the list instead of going back. */
   sidebar: { open: boolean; onToggle: () => void } | null
-  /** What waits on the person outside this chat; the lead pill carries the count. */
+  /** What waits on the person outside this chat; the back button carries the count. */
   needsElsewhere: number
-  /** Its open chats (the open ones once read; the list's count until then): over one, or with
-   *  another chat shown, the quick bar shows. */
-  chatCount: number
   /** The quick bar's open chats and counts, and what a tap or a long press on a tab does (a long
    *  press opens the chat's tidy-up sheet, the … menu's too). */
   quick: Pick<PodQuickThreadsProps, 'threads' | 'pastCount' | 'counts' | 'onPick' | 'onActions'>
@@ -101,7 +95,6 @@ export type PodChatPaneProps = {
   handlers: PodMessageHandlers
 }
 
-const DOCK_FADE = 44
 /** The room between the chat and the dock's first row. */
 const DOCK_TOP = 8
 /** The search row and the room above it, under the header. */
@@ -110,23 +103,14 @@ const SEARCH_BAND = POD_CHAT_SEARCH_ROW + 8
 export function PodChatPane(props: PodChatPaneProps) {
   const theme = usePodTheme()
   const glyph = props.bot ? props.glyphOf(props.bot) : null
-  // The open bot lends its colour to this chat's send arrow and, in Dark, to your own bubbles.
-  const chatTheme = useMemo(
-    () => (glyph ? podChatTheme(theme, glyph.color) : theme),
-    [theme, glyph?.color]
-  )
   if (!props.bot || !glyph) {
     return (
       <View style={[paneStyles.empty, { backgroundColor: theme.bg }]}>
-        <Text style={{ color: theme.ink3, fontSize: 14 }}>Bot を選ぶと会話が開きます</Text>
+        <Text style={{ color: theme.ink3, fontSize: 14 }}>{chatJa.chooseBot}</Text>
       </View>
     )
   }
-  return (
-    <PodThemeContext.Provider value={chatTheme}>
-      <ChatPane {...props} bot={props.bot} glyph={glyph} />
-    </PodThemeContext.Provider>
-  )
+  return <ChatPane {...props} bot={props.bot} glyph={glyph} />
 }
 
 const paneStyles = StyleSheet.create({
@@ -146,17 +130,25 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const [webComposerFocused, setWebComposerFocused] = useState(false)
   const [searchOrigin, setSearchOrigin] = useState<PodFocusTarget>(null)
   const messages = useMemo(() => props.transcript?.messages ?? [], [props.transcript])
-  const entries = useMemo(() => podTimeline(messages, props.now), [messages, props.now])
+  const { waiting, entries } = useMemo(
+    () => podChatRows(messages, props.now),
+    [messages, props.now]
+  )
+  const author = useMemo(
+    () => ({ name: props.bot.name, glyph: props.glyph }),
+    [props.bot.name, props.glyph]
+  )
+  const [waitingHeight, setWaitingHeight] = useState(0)
   const replying = props.transcript?.replying === true
   const working =
     replying && !messages.some((message) => message.kind === 'text' && message.streaming)
-  const { width, fontScale } = useWindowDimensions()
+  const { width, height, fontScale } = useWindowDimensions()
   const paneWidth = width - (props.sidebar?.open ? POD_LIST_PANE_WIDTH : 0)
   const compact = paneWidth < 365 * Math.max(1, fontScale)
-  const headerTop = props.topInset + 8
+  const headerTop = props.topInset + 4
   const headerBottom = headerTop + POD_CHAT_HEADER_ROW
 
-  // Every row's place in the scroll content: waiting cards are jumped back to, search hits too.
+  // Search hits are positioned relative to the visible thread header.
   const boxes = useRef(new Map<string, PodRowBox>())
   const scrollY = useRef(0)
   const pendingSearchJump = useRef<string | null>(null)
@@ -167,6 +159,11 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
       pendingSearchJump.current = id !== null && !jumpToRow.current(id) ? id : null
     }, [])
   )
+  const openSearch = (origin: PodFocusTarget) => {
+    setSearchOrigin(() => origin)
+    search.openSearch()
+    props.onSearchOpen(true)
+  }
   const closeSearch = () => {
     pendingSearchJump.current = null
     search.close()
@@ -175,26 +172,10 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
     setSearchFocused(false)
   }
   usePodDismiss(search.open ? closeSearch : null, POD_LAYER.search)
-  // What the header (and the search row under it) covers: the solid part of the top fade.
-  const quickShown = !props.canCompose || props.chatCount > 1 || props.thread?.home === false
+
   // Home is never closed or deleted, so the menu offers it only for another chat.
   const organizable = props.thread && !props.thread.home ? props.thread : null
-  const quickBottom = headerBottom + (quickShown ? POD_QUICK_HEIGHT : 0)
-  const chromeBottom = quickBottom + (search.open ? SEARCH_BAND : 0)
-  // Content under the header and its fade can't be read: a card counts as seen below this line.
-  const coveredTop = chromeBottom + 10
-  const { latestReply, replyAbove, above, measureAbove } = usePodWaitingJumps(
-    messages,
-    boxes,
-    scrollY,
-    coveredTop
-  )
-
-  // The dock: the waiting chip's row (when cards wait out of sight), the workers' line, the
-  // composer, and the room under it. Android (edge to edge) reports the keyboard without the
-  // navigation bar strip under it; iOS counts the home indicator in. The chip's row is worked out
-  // here rather than measured, so the chat's padding and fade move in the same pass as the chip.
-  const chipShown = (above.length > 0 || replyAbove !== null) && keyboard === 0
+  const quickBottom = headerBottom + POD_QUICK_HEIGHT
   // The search row's keyboard is not the composer's: the dock stays put under it.
   const keyboardLift =
     keyboard > 0 && !searchFocused
@@ -207,11 +188,13 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
     web: searchFocused || webComposerFocused ? 'none' : 'on-drag',
     default: 'on-drag'
   })
-  // The chat's workers: a line over the composer while any is out, opened to a list on a tap.
   const workerDock = usePodWorkerDock(props.thread, keyboardLift + props.topInset)
-  const chipRow = chipShown ? POD_WAITING_CHIP_ROW : 0
-  const dockHeight = DOCK_TOP + chipRow + workerDock.height + composerHeight + dockBottom
-
+  const searchTop = quickBottom + workerDock.height
+  const chromeBottom = searchTop + (search.open ? SEARCH_BAND : 0)
+  const coveredTop = chromeBottom + 8
+  const dockHeight = DOCK_TOP + (waiting.length ? waitingHeight : 0) + composerHeight + dockBottom
+  const available = height - dockBottom - composerHeight - quickBottom - DOCK_TOP
+  const limit = Math.max(100, Math.min(height * 0.38, available - (workerDock.shown ? 48 : 0) - 30))
   // Keep the composer in view when its keyboard opens without scrolling away from card inputs.
   useEffect(() => {
     if (keyboard > 0 && composerFocused.current) {
@@ -223,19 +206,12 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
   const follow = usePodChatFollow({
     scroll,
     offsetY: scrollY,
-    onMoved: measureAbove,
     onJumpVisibility: setAwayFromLatest
   })
   const dockWas = useRef(dockHeight)
 
-  const topStops = useMemo(() => podFadeStops(chromeBottom, 34), [chromeBottom])
-  // The waiting chip and the workers' line have rows of their own in the dock: the canvas stays
-  // solid behind them.
-  const solidDock = chipShown || workerDock.shown
-  const bottomStops = useMemo(
-    () => podFadeStops(solidDock ? dockHeight : dockHeight - 26, DOCK_FADE),
-    [solidDock, dockHeight]
-  )
+  const topStops = useMemo(() => podFadeStops(chromeBottom, 8), [chromeBottom])
+  const bottomStops = useMemo(() => podFadeStops(dockHeight, 8), [dockHeight])
 
   const jumpTo = (id: string | undefined): boolean => {
     const box = id ? boxes.current.get(id) : undefined
@@ -265,7 +241,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           style={styles.messages}
           contentContainerStyle={[
             styles.messagesContent,
-            { paddingTop: chromeBottom + 26, paddingBottom: dockHeight + 22 }
+            { paddingTop: chromeBottom + 10, paddingBottom: dockHeight + 14 }
           ]}
           onScroll={onScroll}
           scrollEventThrottle={64}
@@ -285,7 +261,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
         >
           {props.error ? <Text style={styles.notice}>{props.error}</Text> : null}
           {!props.transcript && !props.error ? (
-            <Text style={styles.notice}>会話を読み込み中…</Text>
+            <Text style={styles.notice}>{chatJa.loadingChat}</Text>
           ) : null}
           {props.transcript && messages.length === 0 && !replying ? (
             <View style={styles.hello} testID="pod-chat-empty">
@@ -293,21 +269,19 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               <Text numberOfLines={2} style={styles.helloName}>
                 {props.bot.name}
               </Text>
-              <Text style={styles.helloText}>話しかけると、ここで会話が始まります</Text>
+              <Text style={styles.helloText}>{chatJa.sayHello}</Text>
             </View>
           ) : null}
           <PodTimelineView
             entries={entries}
+            author={author}
             handlers={{ ...props.handlers, onToggleDetail: follow.holdForDetail }}
             highlightId={search.currentId}
-            onRowLayout={(id, top, height, isWaiting) => {
+            onRowLayout={(id, top, height) => {
               boxes.current.set(id, { top, height })
               if (id === search.currentId && id === pendingSearchJump.current) {
                 pendingSearchJump.current = null
                 jumpTo(id)
-              }
-              if (isWaiting || id === latestReply) {
-                measureAbove()
               }
             }}
           />
@@ -320,7 +294,6 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
 
         <PodFade id="pod-fade-chat-top" color={theme.bg} edge="top" stops={topStops} />
         <PodChatHeader
-          compact={compact}
           top={headerTop}
           bot={props.bot}
           glyph={props.glyph}
@@ -328,25 +301,37 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           sidebar={props.sidebar}
           needsElsewhere={props.needsElsewhere}
           demo={props.demo}
+          onHistory={(event) => props.onOpenThreads(podPressOrigin(event))}
+          historyLabel={`チャット履歴（開いているチャット ${props.quick.threads.length} 件、過去の履歴 ${props.quick.pastCount} 件）`}
+          onSearch={(event) => openSearch(podPressOrigin(event))}
           onBack={props.onBack}
           onOpenProfile={(event) => props.onOpenProfile(podPressOrigin(event))}
           menuOpen={menuOpen}
           onOpenMenu={(event) => props.onOpenMenu(podPressOrigin(event))}
         />
-        {quickShown ? (
-          <PodQuickThreads
-            compact={compact}
-            top={headerBottom}
-            {...props.quick}
-            current={props.thread}
-            onAll={(event) => props.onOpenThreads(podPressOrigin(event))}
-            onNew={props.onNewThread}
-            creating={props.creatingThread}
-          />
+
+        <PodQuickThreads
+          compact={compact}
+          top={headerBottom}
+          {...props.quick}
+          current={props.thread}
+          onNew={props.onNewThread}
+          creating={props.creatingThread}
+        />
+        {workerDock.shown ? (
+          <View style={{ position: 'absolute', left: 0, right: 0, top: quickBottom }}>
+            <PodWorkerBar
+              dock={{
+                ...workerDock,
+                listMax: Math.min(workerDock.listMax, Math.max(48, available - waitingHeight - 68))
+              }}
+              now={props.now}
+            />
+          </View>
         ) : null}
         {search.open ? (
           <PodChatSearchBar
-            top={quickBottom + 8}
+            top={searchTop + 8}
             origin={searchOrigin}
             covered={menuOpen}
             query={search.query}
@@ -372,16 +357,15 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
             dockWas.current = layout.height
           }}
         >
-          {chipShown ? (
-            <View style={styles.chipColumn}>
-              <PodWaitingChip
-                count={above.length}
-                onPress={() => jumpTo(above[0])}
-                onReply={replyAbove ? () => jumpTo(replyAbove) : undefined}
-              />
-            </View>
+          {waiting.length ? (
+            <PodWaitingDock
+              messages={waiting}
+              maxHeight={limit}
+              onHeight={setWaitingHeight}
+              handlers={props.handlers}
+              searchId={search.currentId}
+            />
           ) : null}
-          {workerDock.shown ? <PodWorkerBar dock={workerDock} now={props.now} /> : null}
           <View onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}>
             <ChatComposer
               botName={props.bot.name}
@@ -422,11 +406,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
           origin={props.menu.origin}
           onClose={props.onCloseMenu}
           onOpenProfile={() => props.onOpenProfile(props.menu?.origin ?? null)}
-          onSearch={() => {
-            setSearchOrigin(() => props.menu?.origin ?? null)
-            search.openSearch()
-            props.onSearchOpen(true)
-          }}
+          onSearch={() => openSearch(props.menu?.origin ?? null)}
           onOpenThreads={() => props.onOpenThreads(props.menu?.origin ?? null)}
           onThreadActions={
             organizable

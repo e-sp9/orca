@@ -220,9 +220,14 @@ export function podGlyphAssignments(
     const picture = pictures?.get(bot.id)
     const color = hostColor(bot) ?? (podHasUpload(bot) ? picture?.color : null) ?? spread
     const choice = choices?.get(bot.id)
+    const glyph = withPicture(
+      { shape: choice?.shape ?? shape, color: choice?.color ?? color },
+      bot,
+      picture
+    )
     glyphs.set(
       bot.id,
-      withPicture({ shape: choice?.shape ?? shape, color: choice?.color ?? color }, bot, picture)
+      glyph.picture && choice?.color ? { ...glyph, pictureBorder: choice.color } : glyph
     )
   }
   return glyphs

@@ -5,6 +5,7 @@
 // rows scroll when there are more than its height holds, and an optional footer stays under them.
 // A tap outside, Android's back or Esc closes it. A sheet opened from another one has ‹ in the ✕'s
 // place (the ✕ moves to the right): ‹, Android's back and Esc go back one sheet.
+import { chatJa } from '../locales/pod-chat-ja'
 import {
   useRef,
   type ComponentProps,
@@ -97,7 +98,7 @@ export function PodSheet({
       ref={onBack ? undefined : close}
       testID={testID ? `${testID}-close` : undefined}
       accessibilityRole="button"
-      accessibilityLabel="閉じる"
+      accessibilityLabel={chatJa.close}
       onPress={onClose}
       style={styles.close}
     >
@@ -155,7 +156,7 @@ export function PodSheet({
                 ref={close}
                 testID={testID ? `${testID}-back` : undefined}
                 accessibilityRole="button"
-                accessibilityLabel="戻る"
+                accessibilityLabel={chatJa.back}
                 onPress={onBack}
                 style={styles.close}
               >
@@ -340,22 +341,22 @@ const styles = StyleSheet.create({
     width: '100%',
     paddingHorizontal: SHEET_PADDING,
     paddingTop: 14,
-    borderWidth: StyleSheet.hairlineWidth * 2
+    borderWidth: 1
   },
   bottom: {
     maxWidth: SHEET_BOTTOM_MAX,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
     borderBottomWidth: 0,
     maxHeight: '82%'
   },
-  centred: { maxWidth: SHEET_CENTRED_MAX, borderRadius: 28, paddingBottom: 14, maxHeight: '86%' },
+  centred: { maxWidth: SHEET_CENTRED_MAX, borderRadius: 18, paddingBottom: 14, maxHeight: '86%' },
   expanded: { maxHeight: '96%' },
   full: {
     width: '96%',
     maxWidth: 900,
     height: '88%',
-    borderRadius: 28,
+    borderRadius: 18,
     paddingBottom: 12
   },
   historyCentred: { height: '86%' },

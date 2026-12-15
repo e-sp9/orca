@@ -1,7 +1,3 @@
-// Shared styles for the chat's bubbles and its document card: borderless bot bubbles, your own
-// bubble in ink (Light) or the bot's theme colour (Dark), a short line drawn as a compact pill, and
-// a document as a tight two-line card in the bots' column. The cards a bot asks through have their
-// own sheet (pod-card-styles.ts).
 import { useMemo } from 'react'
 import { StyleSheet } from 'react-native'
 import { usePodTheme, type PodTheme } from './pod-theme'
@@ -12,7 +8,7 @@ export function usePodMessageStyles() {
 }
 
 /** Bot bubbles, document cards and prompt cards share one column, so a run of them lines up. */
-export const POD_BOT_COLUMN = '88%'
+export const POD_BOT_COLUMN = '100%'
 
 export function createPodMessageStyles(theme: PodTheme) {
   return StyleSheet.create({
@@ -42,18 +38,10 @@ export function createPodMessageStyles(theme: PodTheme) {
       borderRadius: 24,
       backgroundColor: theme.searchHit
     },
-    botBubble: {
-      alignSelf: 'flex-start',
-      maxWidth: POD_BOT_COLUMN,
-      backgroundColor: theme.botBubble,
-      paddingHorizontal: 14,
-      paddingTop: 9,
-      paddingBottom: 10,
-      borderRadius: 20
-    },
-    /** A reply with code, a table, a list or a quote takes the full column: those blocks scroll
-     *  inside it or fill the room it gives them (podMarkdownIsWide). */
-    botBubbleWide: { width: POD_BOT_COLUMN },
+    botBubble: { width: POD_BOT_COLUMN },
+    author: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 9 },
+    authorName: { flexShrink: 1, fontSize: 13, fontWeight: '600', color: theme.ink },
+    authorTime: { fontSize: 12, color: theme.ink2, fontVariant: ['tabular-nums'] },
     userBubble: {
       alignSelf: 'flex-end',
       maxWidth: '80%',
@@ -61,11 +49,9 @@ export function createPodMessageStyles(theme: PodTheme) {
       paddingHorizontal: 14,
       paddingTop: 8,
       paddingBottom: 9,
-      borderRadius: 20
+      borderRadius: 16,
+      borderBottomRightRadius: 4
     },
-    /** One short line: tighter padding, and a radius past half the line's height, so it draws as a
-     *  full pill (and keeps sane corners if a large text size wraps it). */
-    bubblePill: { paddingTop: 7, paddingBottom: 7, borderRadius: 22 },
     userText: {
       color: theme.userText,
       fontSize: 15.5,

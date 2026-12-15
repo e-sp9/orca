@@ -1,5 +1,5 @@
 // The usage sheet's logins, where a provider has two or more: the card of the one in use names it
-// (its name, the email under it, and 使用中 in a frame, never in colour alone), and ほかのアカウント
+// (its name, a detail for duplicate names, and 使用中 in a frame, never in colour alone), and ほかのアカウント
 // lists the others under it. Looking and switching are two different things here: a row shows its
 // summary at once, a tap opens its windows and nothing else (it sends nothing to the host), and
 // only the button inside an opened row asks, in the same place, before anything is switched. The
@@ -10,6 +10,7 @@
 // Where the host's list is read again while it is asked, the question stays with 切り替える waiting,
 // and says why under the buttons (the list is being read, or its read failed and 今すぐ更新 reads
 // it again), so nothing has to be withdrawn to find out.
+import { usageJa } from '../locales/pod-usage-ja'
 import { useRef, type ComponentRef } from 'react'
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import {
@@ -39,28 +40,30 @@ import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
 export function PodUsageActiveHead({
   provider,
   account,
+  all,
   stacked
 }: {
   provider: PodUsageProviderId
   account: PodUsageAccount
+  all?: readonly PodUsageAccount[]
   stacked: boolean
 }) {
   const theme = usePodTheme()
+  const twin = podUsageAccountTitle(account, all ?? []) !== account.name
+  const detail = twin || account.kind !== 'saved' ? account.detail : null
   return (
     <View
       testID={`pod-usage-active-${provider}`}
       accessible
-      accessibilityLabel={`${POD_USAGE_PROVIDER_NAMES[provider]}、使用中のアカウント、${account.name}${account.detail ? `、${account.detail}` : ''}`}
+      accessibilityLabel={usageJa.active(POD_USAGE_PROVIDER_NAMES[provider], account.name, detail)}
       style={[styles.activeHead, stacked && styles.activeHeadStacked]}
     >
       <View style={[styles.names, stacked && styles.namesStacked]}>
         <Text style={[styles.name, { color: theme.ink }]}>{account.name}</Text>
-        {account.detail ? (
-          <Text style={[styles.detail, { color: theme.ink3 }]}>{account.detail}</Text>
-        ) : null}
+        {detail ? <Text style={[styles.detail, { color: theme.ink3 }]}>{detail}</Text> : null}
       </View>
       <View style={[styles.inUse, { borderColor: theme.ink2 }]}>
-        <Text style={[styles.inUseText, { color: theme.ink2 }]}>使用中</Text>
+        <Text style={[styles.inUseText, { color: theme.ink2 }]}>{usageJa.inUse}</Text>
       </View>
     </View>
   )
@@ -113,11 +116,7 @@ function SwitchArea(props: {
     return null
   }
   if (!props.switchable) {
-    return (
-      <Text style={[styles.note, { color: theme.ink3 }]}>
-        この接続先ではここから切り替えられません
-      </Text>
-    )
+    return <Text style={[styles.note, { color: theme.ink3 }]}>{usageJa.unavailable}</Text>
   }
   const switching = view.switchingKey === account.key
   if (view.offline && !switching) {
@@ -154,7 +153,7 @@ function SwitchArea(props: {
           importantForAccessibility="no-hide-descendants"
           style={[styles.target, { borderTopColor: theme.groupLine }]}
         >
-          <Text style={[styles.targetLabel, { color: theme.ink3 }]}>切り替え先</Text>
+          <Text style={[styles.targetLabel, { color: theme.ink3 }]}>{usageJa.target}</Text>
           <Text style={[styles.targetName, { color: theme.ink }]}>{title}</Text>
         </View>
         <View
@@ -173,15 +172,15 @@ function SwitchArea(props: {
               switching && styles.disabled
             ]}
           >
-            <Text style={[styles.actionText, { color: theme.ink }]}>やめる</Text>
+            <Text style={[styles.actionText, { color: theme.ink }]}>{usageJa.cancel}</Text>
           </Pressable>
           <Pressable
             testID={`${testID}-confirm`}
             accessibilityRole="button"
             accessibilityLabel={
               switching
-                ? '切り替え中'
-                : `${POD_USAGE_PROVIDER_NAMES[provider]} を ${title} に切り替える`
+                ? usageJa.switching
+                : usageJa.switchTo(POD_USAGE_PROVIDER_NAMES[provider], title)
             }
             aria-disabled={switching || !view.ready}
             aria-busy={switching}
@@ -189,12 +188,12 @@ function SwitchArea(props: {
             onPress={props.onConfirm}
             style={[
               styles.action,
-              { borderColor: theme.ink, backgroundColor: theme.ink },
+              { borderColor: theme.accent, backgroundColor: theme.accent },
               !switching && !view.ready && styles.disabled
             ]}
           >
-            <Text style={[styles.actionText, styles.actionStrong, { color: theme.surface }]}>
-              {switching ? '切り替え中…' : '切り替える'}
+            <Text style={[styles.actionText, styles.actionStrong, { color: theme.onAccent }]}>
+              {switching ? usageJa.switchingProgress : usageJa.switchAccount}
             </Text>
           </Pressable>
         </View>
@@ -216,7 +215,7 @@ function SwitchArea(props: {
     <Pressable
       testID={`${testID}-switch`}
       accessibilityRole="button"
-      accessibilityLabel={`${POD_USAGE_PROVIDER_NAMES[provider]} を ${title} に切り替える`}
+      accessibilityLabel={usageJa.switchTo(POD_USAGE_PROVIDER_NAMES[provider], title)}
       aria-disabled={!view.ready}
       disabled={!view.ready}
       onPress={props.onAsk}
@@ -228,8 +227,8 @@ function SwitchArea(props: {
     >
       {/* Two parts, so a narrow line breaks between them and never inside a word. */}
       <View style={styles.label}>
-        <Text style={[styles.actionText, { color: theme.ink }]}>このアカウントに</Text>
-        <Text style={[styles.actionText, { color: theme.ink }]}>切り替える</Text>
+        <Text style={[styles.actionText, { color: theme.ink }]}>{usageJa.toAccount}</Text>
+        <Text style={[styles.actionText, { color: theme.ink }]}>{usageJa.switchAccount}</Text>
       </View>
     </Pressable>
   )
@@ -257,7 +256,7 @@ export function PodUsageOtherAccounts(props: {
   return (
     <View testID={`pod-usage-others-${provider}`}>
       <Text accessibilityRole="header" style={[styles.othersHeading, { color: theme.ink3 }]}>
-        ほかのアカウント
+        {usageJa.others}
       </Text>
       <PodGroup>
         {others.map((account, index) => {
@@ -278,9 +277,7 @@ export function PodUsageOtherAccounts(props: {
                 testID={`pod-usage-account-${account.key}`}
                 accessibilityRole="button"
                 accessibilityLabel={podUsageAccountSpeech(provider, account, title, now)}
-                accessibilityHint={
-                  open ? '詳細を閉じます' : '詳細を開きます。使用中のアカウントは変わりません'
-                }
+                accessibilityHint={open ? usageJa.collapse : usageJa.expand}
                 aria-expanded={open}
                 onPress={() => props.onToggle(account.key)}
                 style={({ pressed }) => [
@@ -291,7 +288,7 @@ export function PodUsageOtherAccounts(props: {
                 <View style={styles.otherTop}>
                   <View style={styles.names}>
                     <Text style={[styles.otherName, { color: theme.ink }]}>{account.name}</Text>
-                    {account.detail && (open || twin) ? (
+                    {account.detail && (twin || (open && account.kind !== 'saved')) ? (
                       <Text style={[styles.detail, { color: theme.ink3 }]}>{account.detail}</Text>
                     ) : null}
                   </View>

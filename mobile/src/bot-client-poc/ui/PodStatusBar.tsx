@@ -1,8 +1,6 @@
-// The phone's status bar icons follow PodChat's own theme (light icons on the Dark canvas), even
-// when the menu picks a theme the system isn't using.
-import { StatusBar } from 'expo-status-bar'
+// The web preview has no status bar to style.
 import type { PodThemeMode } from './pod-theme'
 
-export function PodStatusBar({ mode }: { mode: PodThemeMode }) {
-  return <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
+export function PodStatusBar(_props: { mode: PodThemeMode }) {
+  return null
 }

@@ -141,7 +141,7 @@ describe('the logins of a provider with two or more', () => {
     expect(words).toEqual(
       expect.arrayContaining([
         '会社',
-        'work@example.com',
+
         '使用中',
         'ほかのアカウント',
         'personal@example.jp',
@@ -155,6 +155,7 @@ describe('the logins of a provider with two or more', () => {
         'サインインが必要です'
       ])
     )
+    expect(words).not.toContain('work@example.com')
     // Closed rows: their second lines and every switch button stay out of sight.
     expect(words).not.toContain('cli@example.jp')
     expect(
@@ -211,14 +212,17 @@ describe('the logins of a provider with two or more', () => {
       tree = create(sheet(multi(), vi.fn<Switch>()), {
         // Host nodes on the page, each a focusable element only where the sheet makes it one.
         createNodeMock: (element) => {
-          const prop = (name: string): unknown => Reflect.get(Object(element.props), name)
           const node = document.createElement('div')
-          if (prop('tabIndex') !== undefined) {
-            node.setAttribute('tabindex', String(prop('tabIndex')))
-          }
-          const testID = prop('data-testid') ?? prop('testID')
-          if (typeof testID === 'string') {
-            nodes.set(testID, node)
+          const props = element.props
+          if (props && typeof props === 'object') {
+            if ('tabIndex' in props && props.tabIndex !== undefined) {
+              node.setAttribute('tabindex', String(props.tabIndex))
+            }
+            if ('data-testid' in props && typeof props['data-testid'] === 'string') {
+              nodes.set(props['data-testid'], node)
+            } else if ('testID' in props && typeof props.testID === 'string') {
+              nodes.set(props.testID, node)
+            }
           }
           document.body.append(node)
           return node
@@ -474,9 +478,7 @@ describe('the logins of a provider with two or more', () => {
     const head = tree?.root
       .findAllByType(View)
       .find((node) => node.props.testID === 'pod-usage-active-claude')
-    expect(head?.props.accessibilityLabel).toBe(
-      'Claude、使用中のアカウント、会社、work@example.com'
-    )
+    expect(head?.props.accessibilityLabel).toBe('Claude、使用中のアカウント、会社')
     const frame = head
       ?.findAllByType(View)
       .find((node) => StyleSheet.flatten(node.props.style)?.borderWidth === 1)

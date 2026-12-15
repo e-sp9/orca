@@ -1,6 +1,7 @@
 // What a bot on the talk list answers to besides a tap, the same on a pinned tile and on a row: a
 // long press (a right click in the web preview) opens its quick menu, and a screen reader gets the
 // menu and the pin as actions of their own, with the bot's state read out in its label.
+import { listJa } from '../locales/pod-list-ja'
 import type { PodBot } from '../core/pod-chat-model'
 import { podBotWorkerSpoken } from '../core/pod-workers'
 import type { PodFocusTarget } from './PodOverlay'
@@ -16,10 +17,14 @@ export function podBotPress(
   pinned: boolean,
   groupName: string | null,
   press: PodBotPress,
-  origin: PodFocusTarget
+  origin: PodFocusTarget,
+  unread = false
 ) {
   const workers = podBotWorkerSpoken(bot)
   const state = [pinned ? 'ピン留め済み' : 'ピン留めなし']
+  if (unread) {
+    state.push('新着あり')
+  }
   if (bot.working === null) {
     state.push('実行状況を取得できません')
   } else if (bot.working) {
@@ -31,7 +36,7 @@ export function podBotPress(
     state.push(workers)
   }
   if (bot.needsYou > 0) {
-    state.push(`要確認 ${bot.needsYou} 件`)
+    state.push(`Needs you ${bot.needsYou} 件`)
   }
   if (bot.chatCount && bot.chatCount > 1) {
     state.push(`${bot.chatCount} チャット`)
@@ -42,9 +47,9 @@ export function podBotPress(
   const openMenu = () => press.onMenu(bot.id, origin)
   return {
     accessibilityLabel: `${bot.name}（${state.join('、')}）`,
-    accessibilityHint: '長押しでメニューを開きます',
+    accessibilityHint: listJa.holdMenu,
     accessibilityActions: [
-      { name: 'openMenu', label: 'メニューを開く' },
+      { name: 'openMenu', label: listJa.openMenu },
       { name: 'togglePin', label: pinned ? 'ピン留めを外す' : 'ピン留めする' }
     ],
     onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => {

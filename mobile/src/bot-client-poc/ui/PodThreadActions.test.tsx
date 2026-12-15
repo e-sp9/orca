@@ -233,8 +233,6 @@ describe('tidying chats from a long press', () => {
     await press('pod-chat-popover-organize')
     await press('pod-thread-actions-close-tab')
     expect(closed).toEqual(['triage:followup'])
-    // Only Home is open now: the quick bar steps aside, and the chat shown is Home.
-    expect(shown('pod-quick-threads')).toBe(false)
     await openMenu()
     expect(pressable('pod-chat-popover-organize')).toBeUndefined()
     await press('pod-chat-popover-threads')
@@ -486,7 +484,6 @@ describe('the chat sheet', () => {
 
   it('opens a past chat as a tab of its own, kept until it is closed', async () => {
     await render(createMockPodChat({ streamDelayMs: 0 }), 'research')
-    expect(shown('pod-quick-threads')).toBe(false)
     await openMenu()
     await press('pod-chat-popover-threads')
     await press('pod-thread-filter-past')
@@ -497,6 +494,5 @@ describe('the chat sheet', () => {
     expect(quickIds()).toEqual(['pod-quick-research:home', 'pod-quick-research:run-2'])
     await press('pod-quick-research:run-2', 'long')
     await press('pod-thread-actions-close-tab')
-    expect(shown('pod-quick-threads')).toBe(false)
   })
 })

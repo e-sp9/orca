@@ -1,3 +1,4 @@
+import { chatJa } from '../locales/pod-chat-ja'
 import { podPromptAnsweredLocally } from './pod-ask-answer'
 import type { PodMessage, PodPromptMessage, PodPromptPick, PodWriteOutcome } from './pod-chat-model'
 
@@ -97,7 +98,7 @@ export function podReopenUnlanded(
           ...local,
           phase: 'rejected',
           // Also for a question that had dropped off the list (ended-unknown) and came back.
-          error: '回答が届いていませんでした。もう一度回答できます'
+          error: chatJa.notAnswered
         })
       } else if ('state' in message && message.state === 'answered') {
         next ??= new Map(answers)

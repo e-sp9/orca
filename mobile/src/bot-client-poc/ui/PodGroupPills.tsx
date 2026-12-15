@@ -3,6 +3,7 @@
 // chip at the end that opens the groups for editing. One row that scrolls sideways. With two
 // groups or more a pill can be dragged along the row to change the order; a bot dragged over a
 // pill lights it up, and letting go there puts the bot in that group.
+import { sectionsJa } from '../locales/pod-sections-ja'
 import { useLayoutEffect, useMemo, type Ref, type RefObject } from 'react'
 import {
   type GestureResponderEvent,
@@ -50,7 +51,7 @@ export function PodGroupPills(props: {
   const dropId = target?.zone === 'pill' && props.drag?.drop ? target.groupId : null
   const label = (pill: { name: string; count: number | null; mark: PodGroupPill['mark'] }) => {
     const state =
-      pill.mark === 'needs-you' ? '、要確認あり' : pill.mark === 'working' ? '、実行中あり' : ''
+      pill.mark === 'needs-you' ? '、Needs youあり' : pill.mark === 'working' ? '、実行中あり' : ''
     return pill.count === null ? pill.name : `${pill.name}（${pill.count} 件${state}）`
   }
   const face = (pill: { name: string; mark: PodGroupPill['mark'] }, active: boolean) => (
@@ -122,7 +123,7 @@ export function PodGroupPills(props: {
           accessibilityRole="button"
           aria-selected={allActive}
           accessibilityState={{ selected: allActive }}
-          accessibilityLabel="すべて"
+          accessibilityLabel={sectionsJa.all}
           hitSlop={6}
           onPress={() => props.onGroup(null)}
           style={[styles.pill, allActive && styles.pillActive]}
@@ -186,13 +187,13 @@ export function PodGroupPills(props: {
         <Pressable
           testID="pod-group-manage"
           accessibilityRole="button"
-          accessibilityLabel="セクションを整理"
+          accessibilityLabel={sectionsJa.organize}
           hitSlop={6}
           onPress={props.onManage}
           style={[styles.pill, styles.manage]}
         >
           <PencilIcon color={theme.ink2} size={13} />
-          <Text style={styles.manageText}>編集</Text>
+          <Text style={styles.manageText}>{sectionsJa.edit}</Text>
         </Pressable>
       </ScrollView>
     </View>
@@ -208,7 +209,7 @@ function createStyles(theme: PodTheme) {
       alignItems: 'center',
       gap: 8,
       paddingHorizontal: 12,
-      paddingTop: 2,
+      paddingTop: 8,
       paddingBottom: 6
     },
     pill: {
@@ -217,17 +218,17 @@ function createStyles(theme: PodTheme) {
       gap: 6,
       minHeight: PILL,
       maxWidth: 190,
-      borderRadius: PILL / 2,
+      borderRadius: 9,
       paddingHorizontal: 14,
       paddingVertical: 6,
-      backgroundColor: theme.surfaceHover
+      backgroundColor: theme.surfaceSoft
     },
-    pillActive: { backgroundColor: theme.pillButton },
+    pillActive: { backgroundColor: theme.accentSoft },
     pillPressed: { backgroundColor: theme.borderStrong },
     // A bot held over this pill: a ring the width of the pill's own edge, so nothing moves.
     pillLit: { outlineWidth: 2, outlineStyle: 'solid', outlineColor: theme.ink, outlineOffset: 2 },
     text: { flexShrink: 1, fontSize: 14, fontWeight: '500', color: theme.ink },
-    textActive: { color: theme.pillButtonText },
+    textActive: { color: theme.accent },
     dot: { width: 7, height: 7, borderRadius: 3.5, flexShrink: 0 },
     manage: {
       backgroundColor: 'transparent',

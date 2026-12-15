@@ -31,6 +31,7 @@ export type PodGlyph = {
   shape: PodShapeId
   color: string
   picture?: PodBotPicture | null
+  pictureBorder?: string
   emoji?: string | null
 }
 

@@ -63,11 +63,7 @@ export function PodSortHandleRow(props: {
           styles.row,
           { transform: [{ scale }] },
           props.active && {
-            backgroundColor: theme.floating,
-            boxShadow:
-              theme.mode === 'dark'
-                ? '0px 10px 24px rgba(0,0,0,0.45)'
-                : '0px 10px 24px rgba(0,0,0,0.14), 0px 2px 6px rgba(0,0,0,0.06)'
+            backgroundColor: theme.accentSoft
           }
         ]}
       >

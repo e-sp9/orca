@@ -2,6 +2,7 @@
 // tree the list already reads says: which are at work now and which wait, the bot's totals, and what
 // the list, the tabs, the sheets and the chat's worker bar say about them. Kept pure so the counts
 // and the wording are tested without a renderer.
+import { chatJa } from '../locales/pod-chat-ja'
 import type {
   PodBot,
   PodThread,
@@ -295,12 +296,12 @@ export function podProfileWorkers(
     const title = bot.runningWorkerTitle ?? null
     const more = running - 1
     return {
-      label: '実行中のワーカー',
+      label: chatJa.runningWorkers,
       value: title ? (more > 0 ? `${title} ほか ${more} 件` : title) : `${running} 件`
     }
   }
   const waiting = bot.unsettledWorkerCount ?? 0
-  return waiting > 0 ? { label: 'ワーカー', value: `未完了 ${waiting} 件` } : null
+  return waiting > 0 ? { label: chatJa.worker, value: `未完了 ${waiting} 件` } : null
 }
 
 /** The tidy-up sheet's warning over a chat with workers out, so it isn't deleted under them; null

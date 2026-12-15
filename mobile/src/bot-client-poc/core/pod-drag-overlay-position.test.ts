@@ -2,8 +2,8 @@ import { expect, it } from 'vitest'
 import { podDragNoteOffset, podDragOverlayX } from './pod-drag-overlay-position'
 
 it('anchors the measured badge 8dp above a lifted row or a transformed tile', () => {
-  expect(podDragNoteOffset(0, 72, 30)).toBeCloseTo(-39.44)
-  expect(podDragNoteOffset(-44, 160, 30)).toBeCloseTo(-85.2)
+  expect(podDragNoteOffset(0, 72, 30)).toBeCloseTo(-37.28)
+  expect(podDragNoteOffset(-44, 160, 30)).toBeCloseTo(-80.4)
 })
 
 it('clamps the chip using its own width, including when it fills the available pane', () => {

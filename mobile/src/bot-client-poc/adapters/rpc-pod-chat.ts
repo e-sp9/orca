@@ -1,6 +1,7 @@
 // PodChat over the official phone transport. Every call goes through an operation or helper the
 // official app already uses (typed RPC operations, the structured-session mutation envelope, the
 // attachment uploader, the visual reader), so Direct / Relay, E2EE and reconnect stay upstream's.
+import { chatJa } from '../locales/pod-chat-ja'
 import { rpcPodAlerts } from './rpc-pod-alerts'
 import { agentSessionAttachmentUploadIdOfPath } from '../../../../src/shared/agent-session/agent-session-attachments'
 import type { AgentSessionSendResult } from '../../../../src/shared/agent-session/agent-session-wire'
@@ -98,7 +99,7 @@ function writeOutcome(
 
 const NOT_OPEN: PodWriteOutcome = {
   status: 'rejected',
-  message: '会話の読み込みが終わってから送信してください'
+  message: chatJa.waitForChat
 }
 
 export function createRpcPodChat(deps: {

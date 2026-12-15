@@ -1,5 +1,6 @@
 // Making a group: a name typed into one field, or one tap on a suggested name (those not made yet).
 // A name that is already taken, or a thirteenth group, says so under the field.
+import { sectionsJa } from '../locales/pod-sections-ja'
 import { useMemo, useState } from 'react'
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import {
@@ -36,13 +37,13 @@ export function PodGroupCreate(props: {
         <View style={[styles.field, focused && styles.fieldFocused]}>
           <TextInput
             testID={`${props.testID}-input`}
-            accessibilityLabel="新しいセクション名"
+            accessibilityLabel={sectionsJa.newName}
             value={name}
             onChangeText={(text) => setName(podGroupInputName(text))}
             onSubmitEditing={create}
             onFocus={() => setFocused(Platform.OS === 'web')}
             onBlur={() => setFocused(false)}
-            placeholder="セクション名"
+            placeholder={sectionsJa.name}
             placeholderTextColor={theme.ink3}
             returnKeyType="done"
             editable={!full}
@@ -52,13 +53,13 @@ export function PodGroupCreate(props: {
         <Pressable
           testID={`${props.testID}-add`}
           accessibilityRole="button"
-          accessibilityLabel="セクションを追加"
+          accessibilityLabel={sectionsJa.addSection}
           accessibilityState={{ disabled: problem !== null }}
           disabled={problem !== null}
           onPress={create}
           style={[styles.add, problem !== null && styles.addDisabled]}
         >
-          <Text style={styles.addText}>追加</Text>
+          <Text style={styles.addText}>{sectionsJa.add}</Text>
         </Pressable>
       </View>
       {full || (typed && problem !== null) ? (
@@ -73,7 +74,7 @@ export function PodGroupCreate(props: {
               key={preset}
               testID={`${props.testID}-preset-${preset}`}
               accessibilityRole="button"
-              accessibilityLabel={`セクション「${preset}」を作成`}
+              accessibilityLabel={sectionsJa.createNamed(preset)}
               onPress={() => props.onCreate(preset)}
               style={({ pressed }) => [styles.preset, pressed && styles.presetPressed]}
             >

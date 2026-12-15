@@ -5,7 +5,6 @@ import { Pressable } from 'react-native'
 import { expect, it, vi } from 'vitest'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodThread } from '../core/pod-chat-model'
 import { PodChatShell } from './PodChatShell'
 
 const dimensions = vi.hoisted(() => ({ width: 840, height: 880, scale: 1, fontScale: 1 }))
@@ -103,26 +102,6 @@ it.each([840, 320])('switches bots and creates a chat at width %i', async (width
       '新しいチャット'
     )
     expect((await mock.listThreads('design')).map((thread) => thread.title)).toEqual(['Home'])
-  } finally {
-    await act(async () => tree?.unmount())
-  }
-})
-
-it('shows the quick bar using the bot count until the host lists only Home', async () => {
-  dimensions.width = 320
-  const mock = createMockPodChat()
-  const home = (await mock.listThreads('release')).filter((thread) => thread.home)
-  const pending = Promise.withResolvers<PodThread[]>()
-  const facade = { ...mock, listThreads: () => pending.promise }
-  let tree: ReactTestRenderer | undefined
-  try {
-    await act(async () => {
-      tree = create(chatShell(facade, 'release'))
-    })
-    expect(tree?.root.findAllByProps({ testID: 'pod-quick-threads' }).length).toBeGreaterThan(0)
-    expect(tree?.root.findAllByProps({ testID: 'pod-quick-release:notes' })).toEqual([])
-    await act(async () => pending.resolve(home))
-    expect(tree?.root.findAllByProps({ testID: 'pod-quick-threads' })).toEqual([])
   } finally {
     await act(async () => tree?.unmount())
   }

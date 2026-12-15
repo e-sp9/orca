@@ -101,11 +101,7 @@ export function PodPopover({
               width: Math.max(0, Math.min(244, pane.width - right - insets.left - gutter)),
               maxHeight: Math.max(0, bottom - menuTop),
               backgroundColor: theme.popover,
-              borderColor: theme.popoverBorder,
-              boxShadow:
-                theme.mode === 'dark'
-                  ? '0px 10px 30px rgba(0,0,0,0.45)'
-                  : '0px 12px 34px rgba(0,0,0,0.13), 0px 2px 6px rgba(0,0,0,0.05)'
+              borderColor: theme.popoverBorder
             }
           ]}
         >

@@ -1,14 +1,23 @@
-// The bottom of the talk list, in the thumb's reach: a quick switch to what waits on you beside a
-// wide search pill. On the search screen it becomes the search field with a ✕ to leave, and rides
-// on the soft keyboard. The list scrolls and fades out under it.
+import { listJa } from '../locales/pod-list-ja'
+import { Diamond } from './PodVector'
 import { useMemo, useState, type Ref } from 'react'
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import { CloseIcon, FilterIcon, SearchIcon } from './PodIcons'
+import {
+  type GestureResponderEvent,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View
+} from 'react-native'
+import { CloseIcon, PlusIcon, SearchIcon } from './PodIcons'
 import type { PodView } from './PodOverlay'
-import { POD_TOUCH, podFloatShadow, usePodTheme, type PodTheme } from './pod-theme'
+import { POD_TOUCH, podOutline, usePodTheme, type PodTheme } from './pod-theme'
 import { usePodKeyboardHeight } from './use-pod-keyboard'
 
 export function PodTalkListDock(props: {
+  onOpenNew: (event: GestureResponderEvent) => void
+  newOpen: boolean
   bottomInset: number
   fallbackRef: Ref<PodView>
   searchOpen: boolean
@@ -40,7 +49,7 @@ export function PodTalkListDock(props: {
     >
       {props.searchOpen ? (
         <>
-          <View style={[styles.pill, podFloatShadow(theme), focused && styles.focused]}>
+          <View style={[styles.pill, podOutline(theme), focused && styles.focused]}>
             <SearchIcon color={theme.ink2} size={18} />
             <TextInput
               testID="pod-search-input"
@@ -49,7 +58,7 @@ export function PodTalkListDock(props: {
               onBlur={() => setFocused(false)}
               value={props.query}
               onChangeText={props.onQuery}
-              placeholder="検索"
+              placeholder={listJa.search}
               placeholderTextColor={theme.ink3}
               returnKeyType="search"
               autoCapitalize="none"
@@ -61,9 +70,9 @@ export function PodTalkListDock(props: {
             ref={props.fallbackRef}
             testID="pod-search-close"
             accessibilityRole="button"
-            accessibilityLabel="検索を閉じる"
+            accessibilityLabel={listJa.closeSearch}
             onPress={props.onCloseSearch}
-            style={[styles.circle, podFloatShadow(theme)]}
+            style={styles.circle}
           >
             <CloseIcon color={theme.ink} size={16} />
           </Pressable>
@@ -71,26 +80,39 @@ export function PodTalkListDock(props: {
       ) : (
         <>
           <Pressable
-            testID="pod-filter-needs-you"
-            accessibilityRole="button"
-            accessibilityState={{ selected: props.needsActive }}
-            accessibilityLabel={`要確認のみ表示（${props.needsTotal} 件）`}
-            onPress={props.onToggleNeeds}
-            style={[styles.circle, podFloatShadow(theme), props.needsActive && styles.circleActive]}
-          >
-            <FilterIcon color={props.needsActive ? theme.pillButtonText : theme.ink} size={19} />
-            {props.needsTotal > 0 && !props.needsActive ? <View style={styles.circleDot} /> : null}
-          </Pressable>
-          <Pressable
             ref={props.fallbackRef}
             testID="pod-search-open"
             accessibilityRole="button"
-            accessibilityLabel="検索"
+            accessibilityLabel={listJa.search}
             onPress={props.onOpenSearch}
-            style={[styles.pill, podFloatShadow(theme)]}
+            style={styles.circle}
           >
-            <SearchIcon color={theme.ink2} size={18} />
-            <Text style={styles.hint}>検索</Text>
+            <SearchIcon color={theme.ink} size={22} />
+          </Pressable>
+          <Pressable
+            testID="pod-filter-needs-you"
+            accessibilityRole="button"
+            accessibilityState={{ selected: props.needsActive }}
+            accessibilityLabel={listJa.onlyNeeds(props.needsTotal)}
+            onPress={props.onToggleNeeds}
+            style={[styles.filter, props.needsActive && { backgroundColor: theme.accentSoft }]}
+          >
+            <Diamond color={theme.accent} />
+            <Text style={styles.hint}>
+              {listJa.needsYou}
+              {props.needsTotal > 0 ? `  ${props.needsTotal}` : ''}
+            </Text>
+          </Pressable>
+          <Pressable
+            testID="pod-new-open"
+            accessibilityRole="button"
+            accessibilityLabel={listJa.create}
+            accessibilityState={{ expanded: props.newOpen }}
+            onPress={props.onOpenNew}
+            style={styles.create}
+          >
+            <PlusIcon color={theme.bg} size={15} />
+            <Text style={styles.createText}>{listJa.create}</Text>
           </Pressable>
         </>
       )}
@@ -107,42 +129,47 @@ function createStyles(theme: PodTheme) {
       bottom: 0,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
-      paddingHorizontal: 12,
-      paddingTop: 8
+      gap: 3,
+      paddingHorizontal: 6,
+      paddingTop: 8,
+      borderTopWidth: 1,
+      borderColor: theme.border,
+      backgroundColor: theme.bg
     },
-    circle: {
-      width: POD_TOUCH,
-      height: POD_TOUCH,
-      borderRadius: POD_TOUCH / 2,
+    circle: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+    filter: {
+      minHeight: 48,
+      flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
-      flexShrink: 0
+      gap: 4,
+      paddingHorizontal: 5,
+      borderRadius: 10,
+      flexShrink: 1
     },
-    circleActive: { backgroundColor: theme.pillButton, borderColor: theme.pillButton },
-    circleDot: {
-      position: 'absolute',
-      top: 7,
-      right: 7,
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      backgroundColor: theme.accent,
-      borderWidth: 2,
-      borderColor: theme.floating
+    create: {
+      minWidth: 48,
+      marginLeft: 'auto',
+      minHeight: 48,
+      paddingHorizontal: 10,
+      borderRadius: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: theme.ink
     },
+    createText: { fontSize: 13, fontWeight: '600', color: theme.bg },
     pill: {
       flex: 1,
       minWidth: 0,
       height: POD_TOUCH + 2,
-      borderRadius: (POD_TOUCH + 2) / 2,
+      borderRadius: 12,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
       paddingHorizontal: 16
     },
     focused: { outlineColor: theme.ink, outlineStyle: 'solid', outlineWidth: 2 },
-    hint: { fontSize: 16, color: theme.ink3 },
+    hint: { flexShrink: 1, fontSize: 13, fontWeight: '600', color: theme.accent },
     input: {
       flex: 1,
       minWidth: 0,

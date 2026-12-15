@@ -3,6 +3,7 @@
 // can be written while the first is sent. A failed send never overwrites that next message: into an
 // empty composer it comes back as the draft; over a draft already started it waits beside it as a
 // failed message, to send again, put back into the draft (joined, nothing lost) or drop.
+import { chatJa } from '../locales/pod-chat-ja'
 import type { PodImageDraft } from './pod-chat-model'
 import { podImageAdmissionError } from './pod-image-fit'
 
@@ -112,7 +113,7 @@ export function podComposeUnknown(compose: PodCompose): PodCompose {
     outbox: {
       ...compose.outbox,
       status: 'unknown',
-      message: '届いたか確認できませんでした。再送すると重複することがあります'
+      message: chatJa.deliveryUnknown
     }
   }
 }

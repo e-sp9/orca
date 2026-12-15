@@ -94,11 +94,7 @@ export function PodDragItem(props: {
   const liftStyle = lifted
     ? {
         borderRadius: props.radius,
-        backgroundColor: theme.floating,
-        boxShadow:
-          theme.mode === 'dark'
-            ? '0px 10px 24px rgba(0,0,0,0.45)'
-            : '0px 12px 28px rgba(0,0,0,0.16), 0px 2px 6px rgba(0,0,0,0.08)'
+        backgroundColor: theme.accentSoft
       }
     : null
   return (

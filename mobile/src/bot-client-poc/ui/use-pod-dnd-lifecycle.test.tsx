@@ -22,7 +22,7 @@ vi.mock('./use-pod-keyboard', () => ({ usePodKeyboardHeight: () => 0 }))
 
 const stageIds = ['a', 'b', 'c']
 const start = { x: 35, y: 106 }
-const end = { x: 235, y: 106 }
+const end = { x: 35, y: 250 }
 
 let tree: ReactTestRenderer | undefined
 
@@ -76,10 +76,10 @@ function mountTalk(delay?: { source?: (() => void)[]; layout?: (() => void)[] })
   })
   board.refs.pane.current = measured(0, 0, 300, 500)
   board.refs.viewport.current = measured(0, 50, 300, 450, delay?.layout)
-  board.refs.stage.current = measured(0, 50, 300, 110)
-  stageIds.forEach((id, index) => board.refs.tiles.ref(id)(measured(index * 100, 60, 100, 88)))
+  board.refs.stage.current = measured(0, 50, 300, 252)
+  stageIds.forEach((id, index) => board.refs.tiles.ref(id)(measured(0, 86 + index * 72, 300, 72)))
   const sensor = board.sensorFor({ kind: 'pin', botId: 'a', groupId: null, sectionId: null }, () =>
-    measured(0, 60, 100, 88, delay?.source)
+    measured(0, 86, 300, 72, delay?.source)
   )
   return {
     get board() {
@@ -180,6 +180,7 @@ async function mountTalkList(override?: (props: PodTalkListProps) => Partial<Pod
   const ignore = () => {}
   const defaults: PodTalkListProps = {
     covered: false,
+    unread: new Set(),
     wide: false,
     bottomInset: 0,
     bots,
@@ -244,13 +245,13 @@ it('suppresses the inner list presses for the duration of a pin landing', async 
   const stage = tree!.root.findByType(PodTalkListStage).props
   const tileRef: Parameters<typeof PodTalkListStage>[0]['tileRef'] = stage.tileRef
   const sensorOf: Parameters<typeof PodTalkListStage>[0]['sensorOf'] = stage.sensorOf
-  pinned.forEach((bot, index) => tileRef(bot.id)(measured(index * 100, 30, 100, 88)))
+  pinned.forEach((bot, index) => tileRef(bot.id)(measured(0, 36 + index * 72, 300, 72)))
   const sensor = sensorOf(pinned[0]!)
   await act(async () => {
     sensor.onPressIn?.()
     sensor.onDragStart?.({ x: 40, y: 64 }, 'mouse')
   })
-  act(() => sensor.onDrop?.({ x: 240, y: 64 }))
+  act(() => sensor.onDrop?.({ x: 40, y: 208 }))
   const blocked = getButtons()
   expect(blocked.length).toBeGreaterThan(3)
   expect(blocked.every((button) => button.props.disabled === true)).toBe(true)
@@ -286,18 +287,18 @@ async function liftRow(onDropBot: PodTalkListProps['onDropBot']) {
   const pills = tree!.root.findByType(PodGroupPills).props
   pills.rowRef.current = measured(0, 0, 300, 30)
   const stage = tree!.root.findByType(PodTalkListStage).props
-  stage.stageRef.current = measured(0, 30, 300, 110)
+  stage.stageRef.current = measured(0, 30, 300, 180)
   const tileRef: Parameters<typeof PodTalkListStage>[0]['tileRef'] = stage.tileRef
-  props.pinned.forEach((bot, index) => tileRef(bot.id)(measured(27 + index * 123, 40, 123, 88)))
+  props.pinned.forEach((bot, index) => tileRef(bot.id)(measured(0, 66 + index * 72, 300, 72)))
   const section = listSections().sections[0]!
-  listSections().sectionRef(section.id)(measured(0, 140, 300, 160))
-  listSections().rowRef(first!.id)(measured(0, 180, 300, 60))
-  listSections().rowRef(second!.id)(measured(0, 240, 300, 60))
+  listSections().sectionRef(section.id)(measured(0, 210, 300, 160))
+  listSections().rowRef(first!.id)(measured(0, 250, 300, 72))
+  listSections().rowRef(second!.id)(measured(0, 322, 300, 72))
   const sensor = listSections().sensorOf(first!, section.id)
   await act(async () => {
     sensor.onPressIn?.()
-    sensor.onLift?.({ x: 50, y: 200 }, 'mouse')
-    sensor.onDragStart?.({ x: 50, y: 200 }, 'mouse')
+    sensor.onLift?.({ x: 50, y: 270 }, 'mouse')
+    sensor.onDragStart?.({ x: 50, y: 270 }, 'mouse')
   })
   expect(listSections().drag?.item.botId).toBe(first!.id)
   return { props, sensor, first: first!, second: second! }
@@ -311,13 +312,14 @@ function receiveReply({ props, first, second }: Awaited<ReturnType<typeof liftRo
   return updated
 }
 
-const thirdPin = { x: 250, y: 70 }
+const thirdPin = { x: 50, y: 244 }
 
 it('keeps the row order through landing and pins the dragged row at the measured index', async () => {
   const onDropBot = vi.fn<PodTalkListProps['onDropBot']>()
   const list = await liftRow(onDropBot)
   const { props, sensor, first } = list
   const updated = receiveReply(list)
+  act(() => sensor.onDragMove?.({ x: 50, y: 155 }))
   act(() => sensor.onDragMove?.(thirdPin))
   expect(listSections().drag?.target).toEqual({ zone: 'stage', index: 2 })
   act(() => sensor.onDrop?.(thirdPin))

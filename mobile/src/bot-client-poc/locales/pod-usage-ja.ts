@@ -1,0 +1,26 @@
+export const usageJa = {
+  active: (provider: string, name: string, detail?: string | null) =>
+    `${provider}、使用中のアカウント、${name}${detail ? `、${detail}` : ''}`,
+  inUse: '使用中',
+  unavailable: 'この接続先ではここから切り替えられません',
+  target: '切り替え先',
+  cancel: 'やめる',
+  switching: '切り替え中',
+  switchTo: (provider: string, name: string) => `${provider} を ${name} に切り替える`,
+  switchingProgress: '切り替え中…',
+  switchAccount: '切り替える',
+  toAccount: 'このアカウントに',
+  others: 'ほかのアカウント',
+  collapse: '詳細を閉じます',
+  expand: '詳細を開きます。使用中のアカウントは変わりません',
+  used: (value: number | string) => `${value}% 使用`,
+  remaining: (value: number | string) => `・ 残り ${value}%`,
+  limit: '上限到達',
+  low: '残りわずか',
+  heading: '使用量とリミット',
+  disconnected: 'ホストに接続すると表示されます',
+  unsupported: 'このホストでは使用量を読み取れません',
+  oldVersion: 'このバージョンでは使用量を表示できません',
+  loading: '使用量を読み込み中…',
+  noProviders: 'このホストでは Claude・ChatGPT・Gemini が設定されていません'
+} as const

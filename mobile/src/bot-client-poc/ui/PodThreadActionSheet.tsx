@@ -4,6 +4,7 @@
 // sheet's 非表示 filter), or delete it on the host. Delete asks once more in place, so it takes two
 // taps and says it can't be undone. Home is the bot's main conversation: its sheet says so and
 // leads to a new chat or the history instead.
+import { threadsJa } from '../locales/pod-threads-ja'
 import { useMemo, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { podRelativeTime } from '../core/pod-bot-list'
@@ -75,7 +76,7 @@ export function PodThreadActionSheet(props: {
   const state = [
     thread.home ? 'メインの会話' : shelf === 'open' ? '開いているチャット' : null,
     podThreadPastBadge(thread, shelf),
-    props.needs > 0 ? `要確認 ${props.needs}` : null,
+    props.needs > 0 ? `Needs you ${props.needs}` : null,
     thread.live === 'replying' ? '実行中' : null,
     time || null
   ].filter((part) => part !== null)
@@ -154,34 +155,30 @@ export function PodThreadActionSheet(props: {
       {thread.home ? (
         <>
           <Text style={styles.notice} testID="pod-thread-actions-home">
-            Home は {props.bot.name} のメインの会話なので、閉じたり削除したりはできません。
+            {threadsJa.homeNote(props.bot.name)}
           </Text>
           <PodSheetRow
             testID="pod-thread-actions-new"
             icon={(color) => <ComposeIcon color={color} size={18} />}
-            label="新しいチャット"
+            label={threadsJa.newChat}
             disabled={props.creatingThread}
             onPress={props.onNewThread}
           />
           <PodSheetRow
             testID="pod-thread-actions-history"
             icon={(color) => <SwitchIcon color={color} size={18} />}
-            label="チャット履歴を整理"
+            label={threadsJa.organize}
             onPress={props.onOpenHistory}
           />
         </>
       ) : (
         <>
-          {terminal ? (
-            <Text style={styles.notice}>
-              ターミナルで実行した記録です。接続先のデスクトップアプリで確認してください。
-            </Text>
-          ) : null}
+          {terminal ? <Text style={styles.notice}>{threadsJa.terminal}</Text> : null}
           {shelf === 'open' && props.target.closable ? (
             <PodSheetRow
               testID="pod-thread-actions-close-tab"
               icon={(color) => <TabCloseIcon color={color} size={18} />}
-              label="タブから閉じる"
+              label={threadsJa.close}
               detail="会話はチャット一覧に残ります"
               disabled={busy}
               onPress={() => void closeTab()}
@@ -191,7 +188,7 @@ export function PodThreadActionSheet(props: {
             <PodSheetRow
               testID="pod-thread-actions-unhide"
               icon={(color) => <ShowIcon color={color} size={18} />}
-              label="再表示する"
+              label={threadsJa.reopen}
               detail="もとの一覧に戻します"
               disabled={busy}
               onPress={props.onUnhide}
@@ -200,7 +197,7 @@ export function PodThreadActionSheet(props: {
             <PodSheetRow
               testID="pod-thread-actions-hide"
               icon={(color) => <HideIcon color={color} size={18} />}
-              label="一覧から非表示"
+              label={threadsJa.hide}
               detail="この端末だけで隠します。あとで戻せます"
               disabled={busy}
               onPress={props.onHide}
@@ -226,7 +223,7 @@ export function PodThreadActionSheet(props: {
                 <TrashIcon color={theme.danger} size={18} />
               </View>
               <View style={styles.deleteBody}>
-                <Text style={styles.deleteLabel}>チャットを削除</Text>
+                <Text style={styles.deleteLabel}>{threadsJa.deleteChat}</Text>
                 <Text style={styles.deleteDetail}>{deleteDetail}</Text>
               </View>
             </Pressable>
@@ -234,8 +231,7 @@ export function PodThreadActionSheet(props: {
           {offersDelete && confirming ? (
             <View style={styles.confirmBox} testID="pod-thread-actions-confirm">
               <Text style={styles.confirmText}>
-                {deletionProblem ??
-                  `${workerNotice ? `${workerNotice}。` : ''}${props.bot.name} のこのチャットをホストからも削除します。元に戻せません。`}
+                {deletionProblem ?? threadsJa.confirmDelete(props.bot.name, workerNotice)}
               </Text>
               <View style={styles.confirmRow}>
                 <Pressable
@@ -245,7 +241,7 @@ export function PodThreadActionSheet(props: {
                   onPress={() => setConfirming(false)}
                   style={[styles.cancel, deleting && styles.dimmed]}
                 >
-                  <Text style={styles.cancelLabel}>キャンセル</Text>
+                  <Text style={styles.cancelLabel}>{threadsJa.cancel}</Text>
                 </Pressable>
                 <Pressable
                   testID="pod-thread-actions-delete-confirm"
@@ -256,7 +252,7 @@ export function PodThreadActionSheet(props: {
                   style={[styles.confirm, deleteDisabled && styles.dimmed]}
                 >
                   <Text style={styles.confirmLabel}>
-                    {deleting ? '削除しています…' : '削除を確定する'}
+                    {deleting ? threadsJa.deleting : threadsJa.confirm}
                   </Text>
                 </Pressable>
               </View>

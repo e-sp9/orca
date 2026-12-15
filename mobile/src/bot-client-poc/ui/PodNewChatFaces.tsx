@@ -2,6 +2,7 @@
 // star, then the most recent others; a row too long for the sheet scrolls sideways with a half
 // tile showing at the edge and ends on すべての Bot. A tap starts the chat at once: the tapped
 // face spins until the host answers and the others wait, dimmed, so one tap makes one chat.
+import { listJa } from '../locales/pod-list-ja'
 import { useMemo } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
@@ -90,7 +91,7 @@ export function PodNewChatFaces(props: {
         <Pressable
           testID="pod-new-face-all"
           accessibilityRole="button"
-          accessibilityLabel="すべての Bot から相手を選ぶ"
+          accessibilityLabel={listJa.chooseBot}
           accessibilityState={{ disabled: busy }}
           disabled={busy}
           onPress={props.onAll}
@@ -105,7 +106,7 @@ export function PodNewChatFaces(props: {
             <AllBotsIcon color={theme.ink2} size={22} />
           </View>
           <Text numberOfLines={2} style={[styles.name, { color: theme.ink2 }]}>
-            すべての Bot
+            {listJa.allBots}
           </Text>
         </Pressable>
       ) : null}

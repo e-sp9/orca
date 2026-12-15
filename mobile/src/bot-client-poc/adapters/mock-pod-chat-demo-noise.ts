@@ -3,6 +3,7 @@
 // of a message, the bot's quiet marker). The rows go through the same projection the RPC adapter
 // uses, so the demo shows what a paired desktop's chat shows. Every name and number is made up;
 // only the shapes are the host's.
+import { demoJa } from '../locales/pod-demo-ja'
 import type {
   AgentJournalItemBody,
   AgentJournalRenderItem
@@ -74,7 +75,7 @@ const AGENT = {
       name: null
     }
   ],
-  orchestration: { message: 'mail-notice', mailbox: 'demo', dispatchId: null, messages: [] }
+  orchestration: { message: demoJa.mailNotice, mailbox: 'demo', dispatchId: null, messages: [] }
 } as const
 
 export function demoNoiseBot(now: number): MockBot {
@@ -263,7 +264,7 @@ export function demoNoiseBot(now: number): MockBot {
         thread: {
           chatId: 'triage:home',
           itemsChatId: 'triage:home',
-          title: 'Home',
+          title: demoJa.home,
           home: true,
           live: 'idle',
           lastActiveAt: at(2),
@@ -279,7 +280,7 @@ export function demoNoiseBot(now: number): MockBot {
         thread: {
           chatId: 'triage:mail',
           itemsChatId: 'triage:mail',
-          title: '週次レポート',
+          title: demoJa.weekly,
           home: false,
           live: 'idle',
           lastActiveAt: at(33),

@@ -1,6 +1,7 @@
 // A bot's quick menu, opened by a long press on the talk list (a right click in the web preview):
 // pin or unpin it, move its pin along the stage, put it in a group, start a chat, open its
 // profile. Moving a pin keeps the sheet open, so a bot can be walked along the stage in a few taps.
+import { profileJa } from '../locales/pod-profile-ja'
 import { StyleSheet, Text, View } from 'react-native'
 import { podBotStatus, podBotStatusLabel } from '../core/pod-bot-profile'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
@@ -69,7 +70,7 @@ export function PodBotActionsSheet(props: {
         <PodSheetRow
           testID="pod-bot-actions-threads"
           icon={(color) => <SwitchIcon color={color} size={18} />}
-          label="チャットを切り替え"
+          label={profileJa.switchChat}
           trailing={bot.chatCount ? `開いている ${bot.chatCount}` : null}
           onPress={props.onOpenThreads}
         />
@@ -77,7 +78,7 @@ export function PodBotActionsSheet(props: {
       <PodSheetRow
         testID="pod-bot-actions-pin"
         icon={(color) => <PinIcon color={color} size={18} />}
-        label={props.pinned ? 'ピン留めを外す' : 'ピン留めする'}
+        label={props.pinned ? profileJa.unpin : profileJa.pin}
         disabled={!props.pinsReady}
         onPress={props.onTogglePin}
       />
@@ -86,14 +87,14 @@ export function PodBotActionsSheet(props: {
           <PodSheetRow
             testID="pod-bot-actions-earlier"
             icon={(color) => <MoveEarlierIcon color={color} size={18} />}
-            label="ピン留めを前へ移動"
+            label={profileJa.moveEarlier}
             disabled={pin.index === 0}
             onPress={() => props.onMovePin(-1)}
           />
           <PodSheetRow
             testID="pod-bot-actions-later"
             icon={(color) => <MoveLaterIcon color={color} size={18} />}
-            label="ピン留めを次へ移動"
+            label={profileJa.moveLater}
             disabled={pin.index >= pin.count - 1}
             onPress={() => props.onMovePin(1)}
           />
@@ -102,21 +103,21 @@ export function PodBotActionsSheet(props: {
       <PodSheetRow
         testID="pod-bot-actions-group"
         icon={(color) => <GroupsIcon color={color} size={18} />}
-        label="セクションを設定…"
+        label={profileJa.chooseSection}
         trailing={props.groupName ?? 'なし'}
         onPress={props.onOpenGroup}
       />
       <PodSheetRow
         testID="pod-bot-actions-new-thread"
         icon={(color) => <ComposeIcon color={color} size={18} />}
-        label="新しいチャット"
+        label={profileJa.newChat}
         disabled={props.creatingThread}
         onPress={props.onNewThread}
       />
       <PodSheetRow
         testID="pod-bot-actions-profile"
         icon={(color) => <ProfileIcon color={color} size={18} />}
-        label="プロフィールを表示"
+        label={profileJa.showProfile}
         onPress={props.onOpenProfile}
       />
     </PodSheet>

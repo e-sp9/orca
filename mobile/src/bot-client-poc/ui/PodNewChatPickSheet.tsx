@@ -1,6 +1,7 @@
 // Every bot to start a new chat with, reached from the 新規作成 sheet's すべて見る: a name search of
 // its own (the talk list's search stays as it was), the pins in their order, then the others by
 // their latest activity. ‹ goes back to 新規作成; a tap on a row starts the chat, as a face does.
+import { listJa } from '../locales/pod-list-ja'
 import { useState } from 'react'
 import {
   ActivityIndicator,
@@ -68,7 +69,7 @@ export function PodNewChatPickSheet(props: {
   const nothing = picks.pinned.length === 0 && picks.recent.length === 0
   return (
     <PodSheet
-      title="新しいチャットの相手"
+      title={listJa.chatWith}
       testID="pod-sheet-new-pick"
       bottomInset={props.bottomInset}
       topInset={props.topInset}
@@ -88,8 +89,8 @@ export function PodNewChatPickSheet(props: {
             <SearchIcon size={15} color={theme.ink3} />
             <TextInput
               testID="pod-new-pick-search"
-              accessibilityLabel="Bot を検索"
-              placeholder="Bot を検索"
+              accessibilityLabel={listJa.searchBot}
+              placeholder={listJa.searchBot}
               placeholderTextColor={theme.ink3}
               value={query}
               onChangeText={setQuery}
@@ -104,7 +105,7 @@ export function PodNewChatPickSheet(props: {
               <Pressable
                 testID="pod-new-pick-clear"
                 accessibilityRole="button"
-                accessibilityLabel="検索をクリア"
+                accessibilityLabel={listJa.clearSearch}
                 onPress={() => setQuery('')}
                 style={styles.clear}
               >
@@ -120,20 +121,20 @@ export function PodNewChatPickSheet(props: {
     >
       {picks.pinned.length > 0 ? (
         <Text accessibilityRole="header" style={[styles.heading, { color: theme.ink3 }]}>
-          ピン留め
+          {listJa.pinned}
         </Text>
       ) : null}
       {picks.pinned.map((bot) => row(bot, true))}
       {picks.recent.length > 0 ? (
         <Text accessibilityRole="header" style={[styles.heading, { color: theme.ink3 }]}>
-          最近の順
+          {listJa.recent}
         </Text>
       ) : null}
       {picks.recent.map((bot) => row(bot, false))}
       {nothing ? (
         <View style={styles.empty} testID="pod-new-pick-empty">
           <Text style={[styles.emptyText, { color: theme.ink3 }]}>
-            {query ? '該当する Bot がありません' : 'Bot がまだありません'}
+            {query ? listJa.noResults : listJa.noBots}
           </Text>
           {query ? (
             <Pressable
@@ -146,7 +147,9 @@ export function PodNewChatPickSheet(props: {
                 pressed && { backgroundColor: theme.surfaceHover }
               ]}
             >
-              <Text style={[styles.emptyButtonText, { color: theme.ink }]}>検索をクリア</Text>
+              <Text style={[styles.emptyButtonText, { color: theme.ink }]}>
+                {listJa.clearSearch}
+              </Text>
             </Pressable>
           ) : null}
         </View>

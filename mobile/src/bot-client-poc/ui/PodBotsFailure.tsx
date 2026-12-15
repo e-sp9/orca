@@ -1,6 +1,7 @@
 // What the talk list shows when its bot list failed after the transport's own repeats: a card with
 // 再試行 where there are no bots to show (never beside "no bots"), or a slim row above a list it
 // couldn't refresh. Monochrome like the rest of the list; each 再試行 is a full 44pt target.
+import { listJa } from '../locales/pod-list-ja'
 import { useMemo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { PodReadFailure } from '../core/pod-read-recovery'
@@ -13,7 +14,7 @@ export function PodBotsFailure({ failure, onRetry }: Props) {
   const styles = useMemo(() => createStyles(theme), [theme])
   return (
     <View testID="pod-bots-failure" style={styles.failure}>
-      <Text style={styles.failureTitle}>Bot 一覧を読み込めませんでした</Text>
+      <Text style={styles.failureTitle}>{listJa.failed}</Text>
       {failure.reason ? <Text style={styles.failureReason}>{failure.reason}</Text> : null}
       {failure.detail ? (
         <Text selectable numberOfLines={3} style={styles.failureDetail}>
@@ -23,11 +24,11 @@ export function PodBotsFailure({ failure, onRetry }: Props) {
       <Pressable
         testID="pod-bots-retry"
         accessibilityRole="button"
-        accessibilityLabel="Bot 一覧を再試行"
+        accessibilityLabel={listJa.retryList}
         onPress={onRetry}
         style={({ pressed }) => [styles.retry, pressed && styles.pressed]}
       >
-        <Text style={styles.retryText}>再試行</Text>
+        <Text style={styles.retryText}>{listJa.retry}</Text>
       </Pressable>
     </View>
   )
@@ -41,19 +42,19 @@ export function PodBotsStaleRow({ failure, onRetry }: Props) {
       testID="pod-bots-stale"
       style={styles.staleRow}
       accessible
-      accessibilityLabel={`最新の一覧を読み込めませんでした${failure.reason ? `。${failure.reason}` : ''}`}
+      accessibilityLabel={listJa.stale(failure.reason)}
     >
       <Text numberOfLines={2} style={styles.staleText}>
-        最新の一覧を読み込めませんでした
+        {listJa.staleMessage}
       </Text>
       <Pressable
         testID="pod-bots-stale-retry"
         accessibilityRole="button"
-        accessibilityLabel="Bot 一覧を再試行"
+        accessibilityLabel={listJa.retryList}
         onPress={onRetry}
         style={({ pressed }) => [styles.staleRetry, pressed && styles.pressed]}
       >
-        <Text style={styles.staleRetryText}>再試行</Text>
+        <Text style={styles.staleRetryText}>{listJa.retry}</Text>
       </Pressable>
     </View>
   )

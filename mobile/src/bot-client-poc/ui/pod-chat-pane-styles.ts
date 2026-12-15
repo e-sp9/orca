@@ -23,12 +23,13 @@ export function podChatPaneStyles(theme: PodTheme, dockTop: number) {
     },
     helloText: { color: theme.ink3, fontSize: 13.5, textAlign: 'center' },
     workingGap: { marginTop: 14 },
-    dock: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: dockTop },
-    chipColumn: {
-      width: '100%',
-      maxWidth: POD_CHAT_MAX_WIDTH + 24,
-      alignSelf: 'center',
-      paddingHorizontal: 16
+    dock: {
+      backgroundColor: theme.bg,
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      paddingTop: dockTop
     }
   })
 }

@@ -1,18 +1,13 @@
 // Search inside the open chat: a compact floating row under the chat's header. The pill holds the
 // words to look for, which hit is shown of how many ("2 / 3") and the arrows to the hit before and
 // after it; the circle beside it closes the search. The look matches the talk list's search pill.
+import { chatJa } from '../locales/pod-chat-ja'
 import { useMemo, useRef, useState, type ComponentRef } from 'react'
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { CloseIcon, ChevronDownIcon, SearchIcon } from './PodIcons'
 import { ChevronUpIcon } from './PodMenuIcons'
 import { usePodOverlayFocus, type PodFocusTarget } from './PodOverlay'
-import {
-  POD_CHAT_MAX_WIDTH,
-  POD_TOUCH,
-  podFloatShadow,
-  usePodTheme,
-  type PodTheme
-} from './pod-theme'
+import { POD_CHAT_MAX_WIDTH, POD_TOUCH, podOutline, usePodTheme, type PodTheme } from './pod-theme'
 
 export const POD_CHAT_SEARCH_ROW = POD_TOUCH
 
@@ -41,12 +36,12 @@ export function PodChatSearchBar(props: {
   return (
     <View style={[styles.wrap, { top: props.top }]} pointerEvents="box-none">
       <View style={styles.row} pointerEvents="box-none" testID="pod-chat-search">
-        <View style={[styles.pill, podFloatShadow(theme), ringed && styles.ringed]}>
+        <View style={[styles.pill, podOutline(theme), ringed && styles.ringed]}>
           <SearchIcon color={theme.ink2} size={17} />
           <TextInput
             testID="pod-chat-search-input"
             ref={input}
-            accessibilityLabel="チャット内を検索"
+            accessibilityLabel={chatJa.searchChat}
             value={props.query}
             onChangeText={props.onQuery}
             onFocus={() => {
@@ -73,7 +68,7 @@ export function PodChatSearchBar(props: {
                   }
                 : undefined
             }
-            placeholder="チャット内を検索"
+            placeholder={chatJa.searchChat}
             placeholderTextColor={theme.ink3}
             returnKeyType="search"
             autoCapitalize="none"
@@ -84,7 +79,7 @@ export function PodChatSearchBar(props: {
             <Text
               testID="pod-chat-search-count"
               accessibilityLiveRegion="polite"
-              accessibilityLabel={`検索結果 ${props.count}`}
+              accessibilityLabel={chatJa.results(props.count)}
               allowFontScaling={false}
               style={styles.count}
             >
@@ -94,7 +89,7 @@ export function PodChatSearchBar(props: {
           <Pressable
             testID="pod-chat-search-prev"
             accessibilityRole="button"
-            accessibilityLabel="前の検索結果"
+            accessibilityLabel={chatJa.previousResult}
             accessibilityState={{ disabled: !props.canStep }}
             disabled={!props.canStep}
             hitSlop={{ top: 6, bottom: 6 }}
@@ -106,7 +101,7 @@ export function PodChatSearchBar(props: {
           <Pressable
             testID="pod-chat-search-next"
             accessibilityRole="button"
-            accessibilityLabel="次の検索結果"
+            accessibilityLabel={chatJa.nextResult}
             accessibilityState={{ disabled: !props.canStep }}
             disabled={!props.canStep}
             hitSlop={{ top: 6, bottom: 6 }}
@@ -119,9 +114,9 @@ export function PodChatSearchBar(props: {
         <Pressable
           testID="pod-chat-search-close"
           accessibilityRole="button"
-          accessibilityLabel="検索を閉じる"
+          accessibilityLabel={chatJa.closeSearch}
           onPress={props.onClose}
-          style={[styles.circle, podFloatShadow(theme)]}
+          style={[styles.circle, podOutline(theme)]}
         >
           <CloseIcon color={theme.ink} size={16} />
         </Pressable>
@@ -146,7 +141,7 @@ function createStyles(theme: PodTheme) {
       flex: 1,
       minWidth: 0,
       height: row,
-      borderRadius: row / 2,
+      borderRadius: 12,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
@@ -183,7 +178,7 @@ function createStyles(theme: PodTheme) {
     circle: {
       width: row,
       height: row,
-      borderRadius: row / 2,
+      borderRadius: 12,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0

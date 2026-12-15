@@ -4,7 +4,7 @@
 // itself near its top and bottom edges. Letting go glides the floating copy into its slot, and
 // only then is the new order committed, in the same render that drops the slides: nothing jumps.
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Animated, LayoutAnimation } from 'react-native'
+import { LayoutAnimation } from 'react-native'
 import type { PodPoint, PodRect } from '../core/pod-dnd'
 import type { PodPointerKind } from '../core/pod-dnd-sensor'
 import type { PodListSection } from '../core/pod-group-view'
@@ -25,8 +25,6 @@ import {
   podRaiseTalkDrag,
   podStopTalkDrag,
   podTalkEdge,
-  podTalkReplan,
-  podTalkTileSize,
   type PodTalkDragView,
   type PodTalkSession
 } from './pod-talk-drag'
@@ -40,7 +38,6 @@ type Press = PodDragPress & {
   stageIds: readonly string[]
   layout: PodTalkLayoutRead | null
   drag: PodTalkSession | null
-  tileHeight: number | null
 }
 
 export { type PodTalkDragView } from './pod-talk-drag'
@@ -215,14 +212,9 @@ export function usePodTalkDnd(input: {
       clear()
       return
     }
-    current.layout =
-      press.tileHeight === null ? layout : { ...layout, incomingHeight: press.tileHeight }
+    current.layout = { ...layout, incomingHeight: current.view.size.height }
     current.view = {
       ...current.view,
-      tile: {
-        ...podTalkTileSize(layout),
-        ...(press.tileHeight === null ? {} : { height: press.tileHeight })
-      },
       rowHeight: layout.rowHeight ?? current.view.rowHeight
     }
     setDrag(current.view)
@@ -250,7 +242,7 @@ export function usePodTalkDnd(input: {
           layout: null,
           drag: null,
           pointer: null,
-          tileHeight: null,
+
           release: null
         }
       },
@@ -276,27 +268,6 @@ export function usePodTalkDnd(input: {
       }
     )
 
-  /** The incoming row's tile has been laid out: its real height places its slot exactly. */
-  const noteTile = (position: Animated.ValueXY, height: number) => {
-    const press = active.current
-    const current = press?.drag
-    if (!press || current?.view.position !== position || press.release) {
-      return
-    }
-    press.tileHeight = height
-    if (
-      !current?.layout ||
-      current.view.landing ||
-      Math.abs((current.layout.incomingHeight ?? 0) - height) < 0.5
-    ) {
-      return
-    }
-    current.layout = { ...current.layout, incomingHeight: height }
-    current.view = { ...current.view, tile: { ...current.view.tile, height } }
-    current.view = podTalkReplan(current, current.position)
-    setDrag(current.view)
-  }
-
   useLayoutEffect(() => {
     const restart = () => {
       const press = active.current
@@ -312,5 +283,5 @@ export function usePodTalkDnd(input: {
     }
   })
 
-  return { drag, locked, context, sections, refs, list, strip, sensorFor, noteTile }
+  return { drag, locked, context, sections, refs, list, strip, sensorFor }
 }

@@ -6,6 +6,7 @@
 // question is withdrawn when the row closes, another opens, the sheet closes, Esc or back is
 // pressed, or the list it was asked about changes. A question just asked is scrolled into sight,
 // its first line first. Everything said here is PodChat's own words.
+import { usageJa } from '../locales/pod-usage-ja'
 import { useRef, type ComponentRef } from 'react'
 import { Pressable, StyleSheet, Text, View, type ScrollView } from 'react-native'
 import {
@@ -103,7 +104,12 @@ function ProviderSection({
       {active || provider.groups.length > 0 ? (
         <PodGroup>
           {active ? (
-            <PodUsageActiveHead provider={provider.id} account={active} stacked={stacked} />
+            <PodUsageActiveHead
+              provider={provider.id}
+              account={active}
+              all={list?.list}
+              stacked={stacked}
+            />
           ) : null}
           {active && stateWord ? (
             <Text
@@ -294,7 +300,7 @@ export function PodUsageSheet(props: {
     providers.length > 0 && providers.every((provider) => provider.state === 'not-set-up')
   return (
     <PodSheet
-      title="使用量とリミット"
+      title={usageJa.heading}
       onClose={props.onClose}
       bottomInset={props.bottomInset}
       topInset={props.topInset}
@@ -331,18 +337,16 @@ export function PodUsageSheet(props: {
         {state.usage === null ? (
           <SheetNotice>
             {!connected
-              ? 'ホストに接続すると表示されます'
+              ? usageJa.disconnected
               : state.status === 'unavailable'
-                ? 'このホストでは使用量を読み取れません'
+                ? usageJa.unsupported
                 : state.status === 'unreadable'
-                  ? 'このバージョンでは使用量を表示できません'
-                  : '使用量を読み込み中…'}
+                  ? usageJa.oldVersion
+                  : usageJa.loading}
           </SheetNotice>
         ) : (
           <>
-            {nothingSetUp ? (
-              <SheetNotice>このホストでは Claude・ChatGPT・Gemini が設定されていません</SheetNotice>
-            ) : null}
+            {nothingSetUp ? <SheetNotice>{usageJa.noProviders}</SheetNotice> : null}
             {providers.map((provider) => (
               <ProviderSection
                 key={provider.id}

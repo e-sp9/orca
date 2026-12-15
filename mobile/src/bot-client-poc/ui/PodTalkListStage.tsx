@@ -1,26 +1,13 @@
-// The pinned stage at the top of the talk list: the bots the person pinned, large, and no others.
-// One stands alone in the middle, two share a row, three fill it, and from four on they wrap three
-// to a row. Each wears its star; a green dot says it is working and a small orange one that it
-// waits on the person. A pin can be dragged: the others slide aside on the grid to make room, a
-// row from the list opens a seat where it would land, and a full stage says so instead.
+import { listJa } from '../locales/pod-list-ja'
 import type { Ref } from 'react'
-import { Animated, Pressable, StyleSheet, View } from 'react-native'
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { PodBot, PodGlyph } from '../core/pod-chat-model'
-import {
-  POD_STAGE_PAD_BOTTOM,
-  POD_STAGE_PAD_TOP,
-  POD_STAGE_PAD_X,
-  POD_STAGE_ROW_GAP,
-  podStageColumn,
-  podStageGlyphSize
-} from '../core/pod-dnd-stage'
+import { POD_STAGE_PAD_TOP } from '../core/pod-dnd-stage'
 import { PodDragItem, type PodDragGhost } from './PodDragItem'
 import type { PodView } from './PodOverlay'
-import { POD_TILE_RADIUS, PodStageTileFace, usePodTalkFaceStyles } from './PodTalkFaces'
+import { POD_ROW_RADIUS, PodBotRowFace, usePodTalkFaceStyles } from './PodTalkFaces'
 import type { PodDragSensorConfig } from './use-pod-drag-sensor'
 import type { PodTalkDragView } from './use-pod-talk-dnd'
-
-export { podStageGlyphSize }
 
 function ghostOf(drag: PodTalkDragView | null, botId: string): PodDragGhost {
   if (drag?.item.kind !== 'pin' || drag.item.botId !== botId) {
@@ -31,6 +18,8 @@ function ghostOf(drag: PodTalkDragView | null, botId: string): PodDragGhost {
 
 export function PodTalkListStage(props: {
   bots: readonly PodBot[]
+  now: number
+  unread: ReadonlySet<string>
   wide: boolean
   canvas: string
   selectedBotId: string | null
@@ -46,26 +35,24 @@ export function PodTalkListStage(props: {
 }) {
   const look = usePodTalkFaceStyles()
   const { styles, theme } = look
-  const count = props.bots.length
-  const size = podStageGlyphSize(count, props.wide)
-  const column = podStageColumn(count)
-  const columnStyle = { width: `${column.share * 100}%` as const, maxWidth: column.max }
   const { drag } = props
   const seat = drag?.item.kind === 'row' && drag.target?.zone === 'stage' ? drag.slot : null
   return (
     <>
       <View ref={props.stageRef} style={stageStyles.stage} testID="pod-pinned-stage">
+        <Text accessibilityRole="header" style={[stageStyles.heading, { color: theme.ink2 }]}>
+          {listJa.pinned} {props.bots.length}
+        </Text>
         {props.bots.map((bot) => {
           const selected = bot.id === props.selectedBotId
           return (
             <PodDragItem
               key={bot.id}
-              style={columnStyle}
               sensor={props.sensorOf(bot)}
               measureRef={props.tileRef(bot.id)}
               slide={drag?.slides.get(bot.id)}
               ghost={ghostOf(drag, bot.id)}
-              radius={POD_TILE_RADIUS}
+              radius={POD_ROW_RADIUS}
             >
               {(pressed) => (
                 <Pressable
@@ -73,13 +60,14 @@ export function PodTalkListStage(props: {
                   accessibilityRole="button"
                   {...props.pressOf(bot)}
                   onPress={() => props.onSelectBot(bot.id)}
-                  style={[styles.tile, (selected || pressed) && styles.selected]}
+                  style={[styles.row, pressed && styles.pressed, selected && styles.selected]}
                 >
-                  <PodStageTileFace
+                  <PodBotRowFace
+                    unread={props.unread.has(bot.id)}
                     bot={bot}
                     glyph={props.glyphOf(bot)}
-                    size={size}
-                    selected={selected}
+                    wide={props.wide}
+                    now={props.now}
                     ringColor={selected || pressed ? theme.surfaceHover : props.canvas}
                     look={look}
                   />
@@ -131,18 +119,17 @@ export function PodTalkListStage(props: {
 }
 
 const stageStyles = StyleSheet.create({
-  stage: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    rowGap: POD_STAGE_ROW_GAP,
-    paddingHorizontal: POD_STAGE_PAD_X,
-    paddingTop: POD_STAGE_PAD_TOP,
-    paddingBottom: POD_STAGE_PAD_BOTTOM
+  stage: { width: '100%' },
+  heading: {
+    height: POD_STAGE_PAD_TOP,
+    lineHeight: POD_STAGE_PAD_TOP,
+    fontSize: 13,
+    fontWeight: '600',
+    paddingHorizontal: 16
   },
   seat: {
     position: 'absolute',
-    borderRadius: POD_TILE_RADIUS,
+    borderRadius: POD_ROW_RADIUS,
     borderWidth: 1.5,
     borderStyle: 'dashed'
   },
