@@ -22,6 +22,10 @@ export function previewAlerts(
     }
   })
   return {
+    async clearAll() {
+      shown.clear()
+    },
+    checkPermission: async () => params.get('permission') !== 'denied',
     requestPermission: async () => params.get('permission') !== 'denied',
     openSettings: async () => {},
     async show(alert) {

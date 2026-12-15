@@ -6,9 +6,14 @@ export const notifyJa = {
   awayOnly: 'Mac を使っている間は通知しない',
   openSettings: '端末の通知設定を開く',
   settingsFailure: '端末の設定を開けませんでした',
-  retry: '設定を反映できませんでした。再試行',
+  retryLoad: '通知の設定を読み込めませんでした。もう一度試す',
+  retrySave: '通知の設定を保存できませんでした。もう一度試す',
+  revoked: '端末の設定で Sabo の通知を許可してください。',
   denied: '端末の設定で通知を許可してから、もう一度オンにしてください。',
-  delivery: 'Sabo を開いている間と閉じた直後に届きます。戻ったときに未読分を最大3件受け取ります。',
+  delivery:
+    'Sabo を開いている間と、閉じた直後に届きます。届かなかった通知は、Sabo に戻ったときに最大3件まで表示します。',
+  missingHost: '接続先が見つからないため、一覧を開きました',
+  missingBot: 'Bot が見つからないため、一覧を開きました',
   missingChat: 'チャットが見つからないため、Home を開きました',
   readFailure: 'チャットを読み込めなかったため、Home を開きました',
   demo: {

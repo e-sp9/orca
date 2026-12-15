@@ -3,6 +3,7 @@ import { createPodJsonStore, type PodKeyValueStorage } from './pod-stored'
 import { podWatermark } from './pod-notify-model'
 
 const settings = z.object({
+  enabledAt: z.number().optional(),
   enabled: z.boolean().default(false),
   replies: z.boolean().default(true),
   questions: z.boolean().default(true),
@@ -35,9 +36,18 @@ export function podWatermarkKey(hostId: string) {
   return `podchat.notify.watermark.v1.${hostId}`
 }
 
-export function podNotifyWatermark(storage: PodKeyValueStorage, hostId: string) {
+const storedWatermark = podWatermark.extend({ enabledAt: settings.shape.enabledAt })
+
+export function podNotifyWatermark(
+  storage: PodKeyValueStorage,
+  hostId: string,
+  enabledAt?: number
+) {
   return createPodJsonStore(storage, podWatermarkKey(hostId), {
-    parse: (raw) => read(raw, podWatermark),
-    serialize: JSON.stringify
+    parse(raw) {
+      const saved = read(raw, storedWatermark)
+      return saved && saved.enabledAt === enabledAt ? { epoch: saved.epoch, seq: saved.seq } : null
+    },
+    serialize: (mark: z.infer<typeof podWatermark>) => JSON.stringify({ ...mark, enabledAt })
   })
 }

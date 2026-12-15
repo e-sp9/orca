@@ -16,7 +16,7 @@ export function podAlertTarget(
   const chatId = chatPaneKeySessionId(event.paneKey ?? '')
   const base = { v: 1, hostId, botId: bot?.id ?? null, itemUid: null } as const
   if (event.source === 'agent-task-complete') {
-    if (event.agentState === 'blocked' && !bot) {
+    if (event.agentState === 'blocked' && (!bot || !chatId)) {
       return { ...base, kind: 'blocked', chatId: null }
     }
     if (bot && chatId && (event.agentState === 'done' || event.agentState === 'blocked')) {
@@ -40,12 +40,14 @@ export function podAlreadyViewing(target: PodAlertTarget, view: PodAlertView | n
     view !== null &&
     target.hostId === view.hostId &&
     target.botId === view.botId &&
-    (target.kind === 'item' || (target.chatId !== null && target.chatId === view.chatId))
+    (target.kind === 'item' ||
+      (target.chatId !== null &&
+        (target.chatId === view.chatId || target.chatId === view.itemsChatId)))
   )
 }
 
 export type PodAlertDestination =
-  | { kind: 'list' }
+  | { kind: 'list'; notice?: string }
   | { kind: 'bot'; botId: string; thread: PodThread | null; notice?: string }
 
 export async function podAlertDestination(
@@ -55,8 +57,11 @@ export async function podAlertDestination(
   signal: AbortSignal
 ): Promise<PodAlertDestination> {
   const bot = bots.find((each) => each.id === target.botId)
-  if (facade.getHost().hostId !== target.hostId || !bot) {
-    return { kind: 'list' }
+  if (facade.getHost().hostId !== target.hostId) {
+    return { kind: 'list', notice: notifyJa.missingHost }
+  }
+  if (!bot) {
+    return target.botId ? { kind: 'list', notice: notifyJa.missingBot } : { kind: 'list' }
   }
   const home = { kind: 'bot', botId: bot.id, thread: null } as const
   try {

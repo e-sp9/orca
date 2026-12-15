@@ -20,7 +20,12 @@ it('resolves taps against the correct host, including non-home threads, item car
     thread: { title: '公開ノート' }
   })
   expect(await podAlertDestination(facade, bots, { ...target, hostId: 'wrong' }, signal)).toEqual({
-    kind: 'list'
+    kind: 'list',
+    notice: expect.stringContaining('接続先')
+  })
+  expect(await podAlertDestination(facade, bots, { ...target, botId: 'deleted' }, signal)).toEqual({
+    kind: 'list',
+    notice: expect.stringContaining('Bot')
   })
   expect(await podAlertDestination(facade, bots, { ...target, botId: null }, signal)).toEqual({
     kind: 'list'

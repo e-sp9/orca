@@ -11,6 +11,16 @@ const stroke = (color: string, width = 1.9) => ({
   fill: 'none'
 })
 
+export function SettingsIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M3 7h3m5 0h10M3 17h10m5 0h3" {...stroke(color)} />
+      <Circle cx={8.5} cy={7} r={2.5} {...stroke(color)} />
+      <Circle cx={15.5} cy={17} r={2.5} {...stroke(color)} />
+    </Svg>
+  )
+}
+
 /** A person in a circle: the bot's profile. */
 export function ProfileIcon({ color, size = 20 }: IconProps) {
   return (

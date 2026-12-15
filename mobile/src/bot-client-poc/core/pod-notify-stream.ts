@@ -15,57 +15,74 @@ export function startPodAlerts(
 ) {
   const stop = new AbortController()
   let mark: PodWatermark | null | undefined
-  let since: PodWatermark | null = null
+  let liveSeq: number | undefined
   const concurrent = new Map<string, number>()
   let epoch: string | undefined
   let sync: AbortController | undefined
   let pending: PodAlertEvent[] = []
   let ordered = Promise.resolve()
+  let skipped = false
   const enqueue = (run: () => Promise<void>) => {
     ordered = ordered
       .then(async () => {
-        if (!stop.signal.aborted) {
-          await run()
+        if (stop.signal.aborted) {
+          skipped = true
+          return
         }
+        await run()
       })
       .catch(() => {})
   }
-  function deliver(event: PodAlertEvent) {
-    enqueue(async () => {
-      const context = current()
-      if (event.type === 'dismiss') {
-        await presenter.dismiss(podAlertId(context.hostId, event))
-      } else {
-        const alert = podAlertFor(event, context)
-        if (alert) {
-          await presenter.show(alert)
-        }
-      }
-    })
-  }
   function save(next: PodWatermark) {
     mark = next
-    enqueue(() => store.save(next))
+    // Flush completed deliveries after close, without advancing past a cancelled delivery.
+    ordered = ordered.then(() => (skipped ? undefined : store.save(next))).catch(() => {})
   }
+
+  async function deliver(event: PodAlertEvent) {
+    const context = current()
+    if (event.type === 'dismiss') {
+      await presenter.dismiss(podAlertId(context.hostId, event))
+    } else {
+      const alert = podAlertFor(event, context)
+      if (alert) {
+        await presenter.show(alert)
+      }
+    }
+  }
+
   function live(event: PodAlertEvent) {
     if (
       event.notificationEpoch !== epoch ||
+      event.notificationSeq <= (liveSeq ?? 0) ||
       (mark?.epoch === epoch && event.notificationSeq <= mark.seq)
     ) {
       return
     }
-    if (sync) {
-      concurrent.set(podAlertId(current().hostId, event), event.notificationSeq)
+    enqueue(() => deliver(event))
+    if (liveSeq !== undefined) {
+      // Keep the durable cursor before the gap until a replay succeeds, even across retries.
+      liveSeq = event.notificationSeq
+      const id = podAlertId(current().hostId, event)
+      concurrent.delete(id)
+      concurrent.set(id, liveSeq)
+      // The desktop replay buffer retains at most 256 events, even during a prolonged outage.
+      if (concurrent.size > 256) {
+        const oldest = concurrent.keys().next()
+        if (!oldest.done) {
+          concurrent.delete(oldest.value)
+        }
+      }
+      return
     }
-    deliver(event)
     save({ epoch: event.notificationEpoch, seq: event.notificationSeq })
   }
 
   async function catchUp(activeEpoch: string) {
-    const restarting = sync !== undefined && mark !== undefined
     sync?.abort()
     const read = new AbortController()
     sync = read
+    liveSeq ??= 0
     if (mark === undefined) {
       const stored = await store.load().catch(() => null)
       if (read.signal.aborted) {
@@ -73,9 +90,7 @@ export function startPodAlerts(
       }
       mark = stored
     }
-    if (!restarting) {
-      since = mark
-    }
+    const since = mark
     // Live events only wait for local storage, never for a network round trip.
     pending.forEach(live)
     pending = []
@@ -95,12 +110,16 @@ export function startPodAlerts(
       for (const id of batch.dismiss) {
         enqueue(() => presenter.dismiss(id))
       }
-      batch.alerts.forEach(deliver)
-      if (mark?.epoch !== activeEpoch || batch.mark.seq > mark.seq) {
-        save(batch.mark)
+      for (const event of batch.alerts) {
+        enqueue(() => deliver(event))
       }
+      const next = { epoch: activeEpoch, seq: Math.max(batch.mark.seq, liveSeq) }
+      if (mark?.epoch !== activeEpoch || next.seq > mark.seq) {
+        save(next)
+      }
+      concurrent.clear()
+      liveSeq = undefined
     }
-    concurrent.clear()
     sync = undefined
   }
 
@@ -112,6 +131,7 @@ export function startPodAlerts(
       if (epoch !== frame.epoch) {
         pending = []
         concurrent.clear()
+        liveSeq = undefined
         sync?.abort()
         sync = undefined
       }
@@ -127,7 +147,7 @@ export function startPodAlerts(
   })
   return {
     resume() {
-      if (epoch && !sync) {
+      if (!stop.signal.aborted && epoch && !sync) {
         void catchUp(epoch)
       }
     },

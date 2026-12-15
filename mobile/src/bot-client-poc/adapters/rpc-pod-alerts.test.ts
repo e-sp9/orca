@@ -21,7 +21,7 @@ const dismiss = {
 it('subscribes without opting in to suppressed events and only passes validated frames', () => {
   const { client, streams, calls } = fakeRpcClient({})
   const receive = vi.fn()
-  rpcPodAlerts(client).subscribe(receive)
+  const close = rpcPodAlerts(client).subscribe(receive)
   expect(calls).toEqual([{ method: 'notifications.subscribe', params: {} }])
   for (const frame of [
     null,
@@ -36,6 +36,7 @@ it('subscribes without opting in to suppressed events and only passes validated 
   ]) {
     streams[0](frame)
   }
+  close()
   expect(receive.mock.calls).toEqual([[ready], [event], [dismiss]])
 })
 
@@ -57,3 +58,40 @@ it('sends the epoch and last seen sequence, retaining valid siblings but rejecti
   })
   await expect(rpcPodAlerts(invalid.client).missed(mark, signal)).rejects.toThrow()
 })
+
+it.each(['end', 'error'])(
+  'reopens after %s only for accepted streams and never after close',
+  (type) => {
+    vi.useFakeTimers()
+    try {
+      const { client, streams } = fakeRpcClient({})
+      let reconnect = () => {}
+      client.onStateChange = (listen) => {
+        reconnect = () => listen('connected')
+        return () => {}
+      }
+      const receive = vi.fn()
+      const close = rpcPodAlerts(client).subscribe(receive)
+      streams[0]({ type })
+      vi.runOnlyPendingTimers()
+      expect(streams).toHaveLength(1)
+      reconnect()
+      streams[1](ready)
+      streams[1]({ type })
+      streams[1](event)
+      expect(streams).toHaveLength(2)
+      vi.runOnlyPendingTimers()
+      expect(streams).toHaveLength(3)
+      streams[2](ready)
+      streams[2](event)
+      streams[2]({ type })
+      close()
+      reconnect()
+      vi.runOnlyPendingTimers()
+      expect(streams).toHaveLength(3)
+      expect(receive.mock.calls).toEqual([[ready], [ready], [event]])
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+)

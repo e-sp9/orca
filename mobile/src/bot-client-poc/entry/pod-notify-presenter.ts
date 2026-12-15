@@ -1,10 +1,14 @@
 import { notifyJa } from '../locales/pod-notify-ja'
 import { Linking, Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
-import { ensureNotificationPermissions } from '../../notifications/delivery-policy/notification-permissions'
+import {
+  ensureNotificationPermissions,
+  getNotificationPermissionState
+} from '../../notifications/delivery-policy/notification-permissions'
 import { podAlertData, type PodAlertPresenter, type PodAlertTarget } from '../core/pod-notify-model'
 import { podAlreadyViewing } from '../core/pod-notify-target'
 
+const presenting = new Set<Promise<string>>()
 let channels: Promise<void> | undefined
 async function prepareChannels() {
   if (Platform.OS !== 'android') {
@@ -29,22 +33,41 @@ function ensureChannels() {
 }
 
 export const podNotifyPresenter: PodAlertPresenter = {
+  async checkPermission() {
+    return (await getNotificationPermissionState()).granted
+  },
   async requestPermission() {
     await ensureChannels()
     return ensureNotificationPermissions()
   },
   openSettings: () => Linking.openSettings(),
   async show({ identifier, data, title, body }) {
-    await ensureChannels()
     const { kind } = data.sabo
     const channelId = kind === 'item' || kind === 'blocked' ? 'sabo-needs-you' : 'sabo-replies'
-    await Notifications.scheduleNotificationAsync({
-      identifier,
-      content: { title, body, data, sound: 'default' },
-      trigger: Platform.OS === 'android' ? { channelId } : null
-    })
+    const delivery = ensureChannels().then(() =>
+      Notifications.scheduleNotificationAsync({
+        identifier,
+        content: { title, body, data, sound: 'default' },
+        trigger: Platform.OS === 'android' ? { channelId } : null
+      })
+    )
+    presenting.add(delivery)
+    try {
+      await delivery
+    } finally {
+      presenting.delete(delivery)
+    }
   },
   dismiss: (identifier) => Notifications.dismissNotificationAsync(identifier),
+  async clearAll() {
+    await Promise.allSettled(presenting)
+    const shown = await Notifications.getPresentedNotificationsAsync()
+    await Promise.all(
+      shown
+        .filter(({ request }) => request.identifier.startsWith('sabo:'))
+        .map(({ request }) => Notifications.dismissNotificationAsync(request.identifier))
+    )
+  },
   async clearView(view) {
     const shown = await Notifications.getPresentedNotificationsAsync()
     for (const { request } of shown) {

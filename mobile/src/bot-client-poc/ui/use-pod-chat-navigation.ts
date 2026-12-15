@@ -89,6 +89,8 @@ export function usePodChatNavigation(
     loaded: botList.loaded,
     botId: state.visible ? selectedBotId : null,
     chatId,
+    itemsChatId: threadState.itemsChatId,
+    settingsOpen: overlays.sheet?.kind === 'host',
     target: props.alertTarget,
     showToast,
     open(destination) {
@@ -111,9 +113,9 @@ export function usePodChatNavigation(
         }
         reads.reloadItems()
         reloadThreads()
-        if (destination.notice) {
-          showToast(destination.notice)
-        }
+      }
+      if (destination.notice) {
+        showToast(destination.notice)
       }
       props.onAlertHandled?.()
     }

@@ -7,6 +7,7 @@ import { createMockPodChat } from '../adapters/mock-pod-chat'
 import type { PodAlertTarget } from '../core/pod-notify-model'
 import { PodChatApp } from './PodChatApp'
 
+const activeListeners = new Set<(state: string) => void>()
 const dimensions = vi.hoisted(() => ({ width: 760, height: 880, scale: 1, fontScale: 1 }))
 vi.mock('react-native', async () => {
   const web = await vi.importActual<typeof Native>('react-native-web')
@@ -14,7 +15,13 @@ vi.mock('react-native', async () => {
     ...web,
     Keyboard: { ...web.Keyboard, metrics: () => undefined },
     useWindowDimensions: () => dimensions,
-    AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) }
+    AppState: {
+      currentState: 'active',
+      addEventListener(_event: string, listener: (state: string) => void) {
+        activeListeners.add(listener)
+        return { remove: () => activeListeners.delete(listener) }
+      }
+    }
   }
 })
 vi.mock('react-native-svg', () => import('../web-preview/react-native-svg-preview-shim'))
@@ -27,11 +34,13 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 }))
 
 it.each([390, 760])(
-  'handles denial, opt-in, visible-chat suppression and tapping a different bot at width %i',
+  'recovers after permission changes and suppresses only visible chats at width %i',
   async (width) => {
     dimensions.width = width
     const facade = createMockPodChat({ demoAlerts: true })
     const presenter = {
+      checkPermission: vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true),
+      clearAll: vi.fn(async () => {}),
       requestPermission: vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true),
       openSettings: vi.fn(async () => {}),
       show: vi.fn(async () => {}),
@@ -74,12 +83,28 @@ it.each([390, 760])(
       expect(button('pod-notify-replies')?.props.accessibilityState.checked).toBe(false)
       await press('pod-notify-replies')
       await press('pod-sheet-host-close')
+      presenter.checkPermission.mockResolvedValue(false)
+      await press('pod-profile-host')
+      expect(button('pod-notify-enabled')?.props.accessibilityState.checked).toBe(true)
+      expect(JSON.stringify(tree?.toJSON())).toContain('端末の通知設定を開く')
+      expect(JSON.stringify(tree?.toJSON())).not.toContain('もう一度オンに')
+      presenter.checkPermission.mockResolvedValue(true)
+      await act(async () => {
+        for (const listener of activeListeners) {
+          listener('active')
+        }
+      })
+      expect(JSON.stringify(tree?.toJSON())).not.toContain('端末の通知設定を開く')
+      expect(button('pod-notify-enabled')?.props.accessibilityState.checked).toBe(true)
+      expect(presenter.requestPermission).toHaveBeenCalledTimes(2)
+      await press('pod-sheet-host-close')
       await press('pod-profile-back')
       await act(async () =>
         facade.alerts?.demo?.('current', {
           hostId: 'mock',
           botId: 'research',
-          chatId: 'research:home'
+          chatId: 'research:home',
+          itemsChatId: 'research:home'
         })
       )
       expect(presenter.show).not.toHaveBeenCalled()
@@ -101,7 +126,8 @@ it.each([390, 760])(
       expect(presenter.clearView).toHaveBeenCalledWith({
         hostId: 'mock',
         botId: 'release',
-        chatId: 'release:notes'
+        chatId: 'release:notes',
+        itemsChatId: 'release:notes'
       })
     } finally {
       await act(async () => tree?.unmount())

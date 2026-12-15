@@ -31,6 +31,8 @@ function connect(missed: PodAlertSource['missed'], initial: PodWatermark | null 
     }
   }
   const presenter = {
+    checkPermission: async () => true,
+    clearAll: async () => {},
     requestPermission: async () => true,
     openSettings: async () => {},
     show: vi.fn(async () => {}),
@@ -116,7 +118,7 @@ it('discards an old connection response after a new ready and keeps the retained
   emit(ready)
   old.resolve({ epoch: 'e', notifications: [alert(8)] })
   await vi.waitFor(() => expect(presenter.show).toHaveBeenCalledTimes(3))
-  for (const [index, body] of ['5', '4', '3'].entries()) {
+  for (const [index, body] of ['3', '4', '5'].entries()) {
     expect(presenter.show).toHaveBeenNthCalledWith(index + 1, expect.objectContaining({ body }))
   }
   stream.close()
@@ -138,5 +140,60 @@ it('isolates host watermarks and demo settings and never opts in from malformed 
   expect(await podNotifySettings(storage, true).load()).toBeNull()
   await podNotifyWatermark(storage, 'a').save({ epoch: 'e', seq: 4 })
   expect(await podNotifyWatermark(storage, 'b').load()).toBeNull()
-  expect([...data.keys()]).toEqual(['podchat.notify.settings.v1', 'podchat.notify.watermark.v1.a'])
+  expect(await podNotifyWatermark(storage, 'a', 100).load()).toBeNull()
+  const hostB = podNotifyWatermark(storage, 'b', 100)
+  await hostB.save({ epoch: 'other', seq: 2 })
+  expect(await hostB.load()).toEqual({ epoch: 'other', seq: 2 })
+  expect(await podNotifyWatermark(storage, 'b', 200).load()).toBeNull()
+  expect([...data.keys()]).toEqual([
+    'podchat.notify.settings.v1',
+    'podchat.notify.watermark.v1.a',
+    'podchat.notify.watermark.v1.b'
+  ])
+})
+
+it('retries a failed replay from the saved cursor without repeating concurrent live alerts', async () => {
+  const first = Promise.withResolvers<{ epoch: string; notifications: PodAlertEvent[] }>()
+  const since = { epoch: 'e', seq: 10 }
+  const gap = { ...alert(12), notificationId: 'gap' }
+  const missed = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValue({
+      epoch: 'e',
+      notifications: [gap, alert(15), alert(16)]
+    })
+  const { stream, store, presenter, emit } = connect(missed, since)
+  emit(ready)
+  emit(alert(15))
+  await vi.waitFor(() => expect(presenter.show).toHaveBeenCalledOnce())
+  first.reject(new Error('disconnected'))
+  await first.promise.catch(() => {})
+  emit(alert(16))
+  await vi.waitFor(() => expect(presenter.show).toHaveBeenCalledTimes(2))
+  expect(await store.load()).toEqual(since)
+  stream.resume()
+  expect(missed).toHaveBeenLastCalledWith(since, expect.any(AbortSignal))
+  await vi.waitFor(async () => expect(await store.load()).toEqual({ epoch: 'e', seq: 16 }))
+  expect(presenter.show).toHaveBeenCalledTimes(3)
+  expect(presenter.show).toHaveBeenLastCalledWith(expect.objectContaining({ body: '12' }))
+  stream.close()
+})
+
+it('saves a live delivery that finishes after close without delivering later queued events', async () => {
+  const pending = Promise.withResolvers<void>()
+  const { stream, store, presenter, emit } = connect(async () => ({
+    epoch: 'e',
+    notifications: []
+  }))
+  emit(ready)
+  await vi.waitFor(async () => expect(await store.load()).toEqual({ epoch: 'e', seq: 0 }))
+  presenter.show.mockReturnValueOnce(pending.promise)
+  emit(alert(1))
+  emit(alert(2))
+  await vi.waitFor(() => expect(presenter.show).toHaveBeenCalledOnce())
+  stream.close()
+  pending.resolve()
+  await vi.waitFor(async () => expect(await store.load()).toEqual({ epoch: 'e', seq: 1 }))
+  expect(presenter.show).toHaveBeenCalledOnce()
 })

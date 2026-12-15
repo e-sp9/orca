@@ -8,7 +8,7 @@ import type { PodAlertEvent } from './pod-notify-model'
 const bot = { id: 'b', workspaceId: 'folder:f', homeChatId: 'home' }
 const settings = { ...POD_NOTIFY_DEFAULTS, enabled: true }
 const context = { hostId: 'mac', bots: [bot], view: null, settings }
-const view = { hostId: 'mac', botId: 'b', chatId: 'side' }
+const view = { hostId: 'mac', botId: 'b', chatId: 'side', itemsChatId: 'original' }
 const now = 1_000_000
 const event = (seq: number) =>
   ({
@@ -56,6 +56,14 @@ it('nests the only routing data, ignores ordinary terminals and sends unowned bl
     kind: 'blocked'
   })
   expect(podAlertFor({ ...reply, worktreeId: 'child' }, context)).toBeNull()
+  expect(podAlertFor({ ...blocked, paneKey: 'terminal:1' }, context)?.data.sabo).toMatchObject({
+    botId: 'b',
+    kind: 'blocked',
+    chatId: null
+  })
+  expect(
+    podAlertFor({ ...reply, paneKey: chatPaneKey('original') }, { ...context, view })
+  ).toBeNull()
   expect(podAlertFor({ ...reply, paneKey: 'terminal:1' }, context)).toBeNull()
   expect(podAlertFor({ ...reply, source: 'terminal-bell' }, context)).toBeNull()
   expect(podAlertFor({ ...item, notificationId: 'other' }, context)).toBeNull()
@@ -105,13 +113,13 @@ it('takes only three latest eligible distinct alerts, after dismissals, and adva
   expect(start.alerts).toEqual([])
   expect(start.mark).toEqual({ epoch: 'run', seq: 8 })
   const batch = podCatchup(rows, { epoch: 'run', seq: 1 }, 'run', context, now)
-  expect(batch.alerts).toEqual([event(6), event(4), event(3)])
+  expect(batch.alerts).toEqual([event(3), event(4), event(6)])
   expect(batch.dismiss).toEqual(['sabo:mac:id5'])
   expect(podCatchup(rows, batch.mark, 'run', context, now).alerts).toEqual([])
   const replacement = { ...event(9), notificationId: 'id5' }
   expect(
     podCatchup([...rows, replacement], { epoch: 'run', seq: 4 }, 'run', context, now).alerts
-  ).toEqual([replacement, event(6)])
+  ).toEqual([event(6), replacement])
 })
 
 it('restarts a reset sequence and applies the ten minute limit only across epochs', () => {

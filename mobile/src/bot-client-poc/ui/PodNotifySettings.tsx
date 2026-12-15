@@ -1,7 +1,7 @@
 import { notifyJa } from '../locales/pod-notify-ja'
 import { PodGroup, PodGroupHeading, PodGroupNote, PodGroupRow, PodSwitch } from './PodSettingsGroup'
-import { DesktopIcon, CheckIcon, GaugeIcon } from './PodIcons'
-import { ChatIcon, PulseIcon } from './PodMenuIcons'
+import { DesktopIcon, CheckIcon } from './PodIcons'
+import { ChatIcon, PulseIcon, RefreshIcon, SettingsIcon } from './PodMenuIcons'
 import type { PodNotifyControls } from './use-pod-alerts'
 import type { PodDemoAlert } from '../core/pod-notify-model'
 
@@ -45,7 +45,7 @@ export function PodNotifySettings({
         )}
         {permission === 'denied' ? (
           <PodGroupRow
-            icon={(color) => <GaugeIcon color={color} size={18} />}
+            icon={(color) => <SettingsIcon color={color} size={18} />}
             label={notifyJa.openSettings}
             chevron
             onPress={controls.openSettings}
@@ -53,13 +53,19 @@ export function PodNotifySettings({
         ) : null}
         {controls.retry ? (
           <PodGroupRow
-            icon={(color) => <GaugeIcon color={color} size={18} />}
-            label={notifyJa.retry}
-            onPress={controls.retry}
+            icon={(color) => <RefreshIcon color={color} size={18} />}
+            label={controls.retry.label}
+            onPress={controls.retry.run}
           />
         ) : null}
       </PodGroup>
-      <PodGroupNote>{permission === 'denied' ? notifyJa.denied : notifyJa.delivery}</PodGroupNote>
+      <PodGroupNote>
+        {permission === 'denied'
+          ? settings.enabled
+            ? notifyJa.revoked
+            : notifyJa.denied
+          : notifyJa.delivery}
+      </PodGroupNote>
       {demo && settings.enabled ? (
         <>
           <PodGroupHeading>{notifyJa.demo.section}</PodGroupHeading>

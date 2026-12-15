@@ -75,7 +75,7 @@ export function podCatchup(
       (same || (event.emittedAt !== undefined && now - event.emittedAt <= 600_000)) &&
       podAlertFor(event, context)
     ) {
-      alerts.push(event)
+      alerts.unshift(event)
     }
   }
   return { mark: { epoch, seq: ordered[0]?.notificationSeq ?? start }, alerts, dismiss }

@@ -45,7 +45,12 @@ export type PodAlertSource = {
   ): Promise<{ epoch: string; notifications: PodAlertEvent[] }>
 }
 
-export type PodAlertView = { hostId: string; botId: string; chatId: string | null }
+export type PodAlertView = {
+  hostId: string
+  botId: string
+  chatId: string | null
+  itemsChatId: string | null
+}
 export type PodAlert = {
   identifier: string
   title: string
@@ -53,9 +58,11 @@ export type PodAlert = {
   data: z.infer<typeof podAlertData>
 }
 export type PodAlertPresenter = {
+  checkPermission(): Promise<boolean>
   requestPermission(): Promise<boolean>
   openSettings(): Promise<void>
   show(alert: PodAlert): Promise<void>
   dismiss(identifier: string): Promise<void>
+  clearAll(): Promise<void>
   clearView(view: PodAlertView): Promise<void>
 }
