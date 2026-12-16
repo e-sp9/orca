@@ -75,3 +75,65 @@ it('partitions all rows across the current chat, eight tabs and overflow in acti
     result.count + tabs.reduce((sum, t) => sum + (counts.get(t.itemsChatId) ?? 0), 0) + 2
   ).toBe(rows.length)
 })
+
+function waitingChats(count: number) {
+  const home = thread('home', { home: true })
+  const waiting = Array.from({ length: count }, (_, index) =>
+    thread(`side-${index}`, { live: 'needs-you', lastActiveAt: index })
+  )
+  return { home, waiting, open: [home, ...waiting] }
+}
+
+it('has no off-tab prompts when all seven waiting side chats fit beside Home', () => {
+  const { home, open } = waitingChats(7)
+  const tabs = podQuickThreads(open, home, null)
+  expect(
+    podNeedsElsewhere({ ...input, rows: [], tabs, shelves: { ...input.shelves, open } })
+  ).toEqual({ entries: [], count: 0 })
+})
+
+it('lists the eighth waiting side chat and follows the quick tabs when it is selected', () => {
+  const { home, waiting, open } = waitingChats(8)
+  const shelves = { ...input.shelves, open }
+  const tabs = podQuickThreads(open, home, null)
+  expect(podNeedsElsewhere({ ...input, rows: [], tabs, shelves })).toEqual({
+    entries: [{ kind: 'chat-prompt', where: 'off-tab', thread: waiting[0] }],
+    count: 1
+  })
+
+  const current = waiting[0]
+  expect(
+    podNeedsElsewhere({
+      ...input,
+      rows: [],
+      tabs: podQuickThreads(open, current, null),
+      shelves,
+      currentItemsChatId: current.itemsChatId
+    })
+  ).toEqual({
+    entries: [{ kind: 'chat-prompt', where: 'off-tab', thread: waiting[1] }],
+    count: 1
+  })
+})
+
+it('lists only the item when an off-tab waiting chat also has an item', () => {
+  const { home, waiting, open } = waitingChats(8)
+  const chat = waiting[0]
+  const rows = [row(chat.itemsChatId)]
+  const tabs = podQuickThreads(open, home, podNeedsYouCounts(rows))
+  expect(podNeedsElsewhere({ ...input, rows, tabs, shelves: { ...input.shelves, open } })).toEqual({
+    entries: [{ kind: 'item', where: 'off-tab', thread: chat, row: rows[0], landsInHome: false }],
+    count: 1
+  })
+})
+
+it('lists a waiting chat only once if both the open and hidden shelves include it', () => {
+  const { home, waiting, open } = waitingChats(8)
+  const hidden = { ...waiting[0], chatId: 'hidden-alias' }
+  const shelves = { ...input.shelves, open, hidden: [hidden] }
+  const tabs = podQuickThreads(open, home, null)
+  expect(podNeedsElsewhere({ ...input, rows: [], tabs, shelves })).toEqual({
+    entries: [{ kind: 'chat-prompt', where: 'hidden', thread: hidden }],
+    count: 1
+  })
+})
