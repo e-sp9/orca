@@ -2,7 +2,7 @@
 // its own (the talk list's search stays as it was), the pins in their order, then the others by
 // their latest activity. ‹ goes back to 新規作成; a tap on a row starts the chat, as a face does.
 import { listJa } from '../locales/pod-list-ja'
-import { useState } from 'react'
+import { useRef, useState, type ComponentRef } from 'react'
 import {
   ActivityIndicator,
   Platform,
@@ -19,7 +19,7 @@ import { PodBotGlyph } from './PodBotGlyph'
 import { CloseIcon, SearchIcon, StarIcon } from './PodIcons'
 import { podNewFaceLabel } from './PodNewChatFaces'
 import type { PodNewBots } from './PodNewSheet'
-import type { PodFocusTarget } from './PodOverlay'
+import { podFocus, type PodFocusTarget } from './PodOverlay'
 import { PodSheet, PodSheetRow } from './PodSheet'
 import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
 import { POD_NEW_CHAT_OFFLINE } from '../core/pod-thread-start-failure'
@@ -37,6 +37,13 @@ export function PodNewChatPickSheet(props: {
   const { data } = props
   const [query, setQuery] = useState('')
   const [focused, setFocused] = useState(false)
+  const searchInput = useRef<ComponentRef<typeof TextInput>>(null)
+  const clearSearch = () => {
+    setQuery('')
+    if (Platform.OS === 'web') {
+      podFocus(searchInput.current)
+    }
+  }
   const picks = podNewChatPicks(data.bots, data.pinnedIds, query)
   const busy = data.creatingBotId !== null
   const row = (bot: PodBot, pinned: boolean) => {
@@ -88,6 +95,7 @@ export function PodNewChatPickSheet(props: {
           >
             <SearchIcon size={15} color={theme.ink3} />
             <TextInput
+              ref={searchInput}
               testID="pod-new-pick-search"
               accessibilityLabel={listJa.searchBot}
               placeholder={listJa.searchBot}
@@ -106,7 +114,7 @@ export function PodNewChatPickSheet(props: {
                 testID="pod-new-pick-clear"
                 accessibilityRole="button"
                 accessibilityLabel={listJa.clearSearch}
-                onPress={() => setQuery('')}
+                onPress={clearSearch}
                 style={styles.clear}
               >
                 <CloseIcon size={13} color={theme.ink2} />
@@ -140,7 +148,7 @@ export function PodNewChatPickSheet(props: {
             <Pressable
               testID="pod-new-pick-empty-clear"
               accessibilityRole="button"
-              onPress={() => setQuery('')}
+              onPress={clearSearch}
               style={({ pressed }) => [
                 styles.emptyButton,
                 { borderColor: theme.borderStrong },
