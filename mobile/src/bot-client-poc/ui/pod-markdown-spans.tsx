@@ -105,6 +105,7 @@ export function drawSpans(spans: readonly PodMdSpan[], draw: Draw): ReactNode[] 
               accessibilityRole="link"
               style={styles.fileChip}
               onPress={(event) => openPodMedia(actions, media, event)}
+              {...podMarkdownLinkKey((link) => link.click())}
             >
               {words}
             </Text>

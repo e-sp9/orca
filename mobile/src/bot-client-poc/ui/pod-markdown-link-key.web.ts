@@ -1,9 +1,9 @@
 import type { KeyboardEvent } from 'react'
 
-export function podMarkdownLinkKey(open: () => void) {
+export function podMarkdownLinkKey(open: (link: HTMLElement) => void) {
   return {
     // Handle Enter before React Native Web's Pressable starts its own key handling.
-    onKeyDownCapture: (event: KeyboardEvent) => {
+    onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => {
       if (event.key !== 'Enter' || event.target !== event.currentTarget) {
         return
       }
@@ -20,7 +20,7 @@ export function podMarkdownLinkKey(open: () => void) {
         return
       }
       event.preventDefault()
-      open()
+      open(event.currentTarget)
     }
   }
 }
