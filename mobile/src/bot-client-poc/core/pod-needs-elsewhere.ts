@@ -11,7 +11,7 @@ export type PodElsewhereEntry =
       thread: PodThread | null
       landsInHome: boolean | null
     }
-  | { kind: 'chat-prompt'; where: 'hidden'; thread: PodThread }
+  | { kind: 'chat-prompt'; where: 'hidden' | 'off-tab'; thread: PodThread }
 export type PodNeedsElsewhere = { entries: PodElsewhereEntry[]; count: number }
 
 export function podNeedsYouCounts(rows: readonly PodNeedsYouRow[]) {
@@ -53,10 +53,10 @@ export function podNeedsElsewhere(input: {
   const hidden = new Map(shelves.hidden.map((t) => [t.itemsChatId, t]))
   const other = new Map([...shelves.open, ...shelves.past].map((t) => [t.itemsChatId, t]))
   const entries: PodElsewhereEntry[] = []
-  const withItems = new Set<string>()
+  const represented = new Set<string>()
   for (const row of rows) {
     const { id } = row.chat
-    withItems.add(id)
+    represented.add(id)
     if (visible.has(id)) {
       continue
     }
@@ -83,15 +83,22 @@ export function podNeedsElsewhere(input: {
       entries.push({ kind: 'item', row, where: 'unlisted', thread: null, landsInHome: null })
     }
   }
-  for (const [id, thread] of hidden) {
-    if (
-      thread.live === 'needs-you' &&
-      !visible.has(id) &&
-      !withItems.has(id) &&
-      !gone.has(id) &&
-      !podThreadIsTerminalRun(thread)
-    ) {
-      entries.push({ kind: 'chat-prompt', where: 'hidden', thread })
+  for (const [where, threads] of [
+    ['hidden', hidden.values()],
+    ['off-tab', shelves.open]
+  ] as const) {
+    for (const thread of threads) {
+      const id = thread.itemsChatId
+      if (
+        thread.live === 'needs-you' &&
+        !visible.has(id) &&
+        !represented.has(id) &&
+        !gone.has(id) &&
+        !podThreadIsTerminalRun(thread)
+      ) {
+        represented.add(id)
+        entries.push({ kind: 'chat-prompt', where, thread })
+      }
     }
   }
   entries.sort((a, b) => activity(b) - activity(a))
