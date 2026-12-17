@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { podUsageAccountSummary } from './pod-usage-accounts'
 import {
   podUsageAlert,
   podUsageButtonLabel,
@@ -294,6 +295,38 @@ describe('a usage row', () => {
     expect(updated.speech).toContain('12パーセント使用、残り88パーセント')
   })
 })
+
+it.each([
+  { resetsAt: Number.NaN, now: NOW, reset: 'リセット時刻未定' },
+  { resetsAt: Infinity, now: NOW, reset: 'リセット時刻未定' },
+  { resetsAt: -Infinity, now: NOW, reset: 'リセット時刻未定' },
+  { resetsAt: 8.64e15 + 1, now: NOW, reset: 'リセット時刻未定' },
+  { resetsAt: -8.64e15 - 1, now: NOW, reset: 'リセット時刻未定' },
+  { resetsAt: 8.64e15, now: 8.64e15, reset: '更新待ち' },
+  { resetsAt: NOW - HOUR, now: NOW, reset: '更新待ち' },
+  { resetsAt: NOW + HOUR, now: NOW, reset: '13:40 に回復（あと 1時間）' }
+])(
+  'handles reset time $resetsAt consistently across usage displays',
+  ({ resetsAt, now, reset }) => {
+    const readingWindow = window('main:five-hour', 100, resetsAt)
+    const reading = {
+      ...provider('claude', [{ id: 'main', windows: [readingWindow] }]),
+      updatedAt: now
+    }
+    const row = podUsageRowView('claude', 'main', readingWindow, now)
+    const button = podUsageAlert(snapshot(reading), now)
+    const summary = podUsageAccountSummary({ blocked: null, kind: 'saved', reading }, now)
+    const passed = reset === '更新待ち'
+
+    expect({ row, button: button.level, summary: summary.parts }).toMatchObject({
+      row: passed ? { awaitingUpdate: true, reset } : { awaitingUpdate: false, reset, shown: 100 },
+      button: passed ? 'none' : 'limit',
+      summary: passed
+        ? [{ text: '5時間 更新待ち', tone: 'quiet' }]
+        : [{ text: '5時間 100% 使用 上限到達', tone: 'limit' }]
+    })
+  }
+)
 
 it('dates the footer by the oldest reading shown', () => {
   const usage = snapshot(
