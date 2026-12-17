@@ -92,7 +92,8 @@ export function PodTalkListDock(props: {
           <Pressable
             testID="pod-filter-needs-you"
             accessibilityRole="button"
-            accessibilityState={{ selected: props.needsActive }}
+            accessibilityState={Platform.OS === 'web' ? undefined : { selected: props.needsActive }}
+            aria-pressed={Platform.OS === 'web' ? props.needsActive : undefined}
             accessibilityLabel={listJa.onlyNeeds(props.needsTotal)}
             onPress={props.onToggleNeeds}
             style={[styles.filter, props.needsActive && { backgroundColor: theme.accentSoft }]}
