@@ -10,7 +10,7 @@ import type {
   PodUsageSnapshot,
   PodUsageWindow
 } from './pod-usage-model'
-import { podUsageResetText } from './pod-usage-time'
+import { POD_USAGE_UPDATE_PENDING, podUsageResetPassed, podUsageResetText } from './pod-usage-time'
 
 /** From this share used (as shown), a window has little left: 残り 20% 以下. */
 export const POD_USAGE_WARNING_PERCENT = 80
@@ -129,7 +129,7 @@ export function podUsageAlert(usage: PodUsageSnapshot | null, now: number): PodU
     }
     for (const group of provider.groups) {
       for (const window of group.windows) {
-        if (window.resetsAt !== null && window.resetsAt <= now) {
+        if (podUsageResetPassed(window.resetsAt, now)) {
           continue
         }
         const tone = podUsageTone(window.usedPercent)
@@ -174,13 +174,13 @@ export function podUsageButtonLabel(alert: PodUsageAlert): string {
 
 export type PodUsageRowView = {
   label: string
-  shown: number
-  remaining: number
-  tone: PodUsageTone
   reset: string
   /** The whole row as one thing a screen reader says. */
   speech: string
-}
+} & (
+  | { awaitingUpdate: true }
+  | { awaitingUpdate: false; shown: number; remaining: number; tone: PodUsageTone }
+)
 
 export function podUsageRowView(
   provider: PodUsageProviderId,
@@ -193,16 +193,24 @@ export function podUsageRowView(
   const reset = podUsageResetText(window.resetsAt, window.usedPercent, now, tone === 'limit')
   const label = podUsageWindowLabel(window)
   const group = POD_USAGE_GROUP_NAMES[groupId]
+  const name = `${POD_USAGE_PROVIDER_NAMES[provider]}、${group ? `${group}、` : ''}${label}。`
+  if (reset.passed) {
+    return {
+      label,
+      awaitingUpdate: true,
+      reset: POD_USAGE_UPDATE_PENDING,
+      speech: `${name}${POD_USAGE_UPDATE_PENDING}`
+    }
+  }
   const toneWord = tone === 'limit' ? '、上限到達' : tone === 'warning' ? '、残りわずか' : ''
   return {
     label,
+    awaitingUpdate: false,
     shown,
     remaining: 100 - shown,
     tone,
     reset: reset.text,
-    speech:
-      `${POD_USAGE_PROVIDER_NAMES[provider]}、${group ? `${group}、` : ''}${label}。` +
-      `${shown}パーセント使用、残り${100 - shown}パーセント${toneWord}。${reset.speech}`
+    speech: `${name}${shown}パーセント使用、残り${100 - shown}パーセント${toneWord}。${reset.speech}`
   }
 }
 

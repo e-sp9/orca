@@ -20,7 +20,12 @@ import type {
   PodUsageSwitchOutcome,
   PodUsageWindow
 } from './pod-usage-model'
-import { POD_USAGE_STALE_MS, podUsageClock } from './pod-usage-time'
+import {
+  POD_USAGE_STALE_MS,
+  POD_USAGE_UPDATE_PENDING,
+  podUsageClock,
+  podUsageResetPassed
+} from './pod-usage-time'
 
 /** A part of a summary; a long summary wraps between parts, never inside one. `quiet`: a state or
  *  a time, quieter than a window's share. */
@@ -116,7 +121,7 @@ export function podUsageAccountSummary(
   let side: PodUsageTone = 'normal'
   for (const group of reading.groups) {
     for (const window of group.windows) {
-      const passed = window.resetsAt !== null && window.resetsAt <= now
+      const passed = podUsageResetPassed(window.resetsAt, now)
       const tone = passed ? 'normal' : podUsageTone(window.usedPercent)
       if (!podUsageMainLine(group.id)) {
         if (tone === 'limit' || (tone === 'warning' && side === 'normal')) {
@@ -127,8 +132,8 @@ export function podUsageAccountSummary(
       const label = shortLabel(window)
       const lead = parts.length > 0 ? '・ ' : ''
       if (passed) {
-        parts.push({ text: `${lead}${label} 更新待ち`, tone: 'quiet' })
-        speech.push(`${label}、更新待ち`)
+        parts.push({ text: `${lead}${label} ${POD_USAGE_UPDATE_PENDING}`, tone: 'quiet' })
+        speech.push(`${label}、${POD_USAGE_UPDATE_PENDING}`)
         continue
       }
       const shown = podUsageShownPercent(window.usedPercent)

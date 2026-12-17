@@ -10,6 +10,11 @@ const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'] as const
 
 /** A reading older than this may no longer be true. */
 export const POD_USAGE_STALE_MS = 30 * MINUTE
+export const POD_USAGE_UPDATE_PENDING = '更新待ち'
+
+export function podUsageResetPassed(resetsAt: number | null, now: number): boolean {
+  return resetsAt !== null && resetsAt <= now
+}
 
 function pad(value: number): string {
   return String(value).padStart(2, '0')
@@ -65,10 +70,10 @@ export function podUsageResetText(
       ? { text: '未使用（開始後に計測）', speech: '未使用、開始後に計測', passed: false }
       : { text: 'リセット時刻未定', speech: 'リセット時刻未定', passed: false }
   }
-  if (at <= now) {
+  if (podUsageResetPassed(at, now)) {
     return {
-      text: 'リセット時刻経過（更新待ち）',
-      speech: 'リセット時刻経過、更新待ち',
+      text: `リセット時刻経過（${POD_USAGE_UPDATE_PENDING}）`,
+      speech: `リセット時刻経過、${POD_USAGE_UPDATE_PENDING}`,
       passed: true
     }
   }

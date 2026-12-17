@@ -274,6 +274,25 @@ describe('a usage row', () => {
     expect(row.reset).toBe('14:00 に回復（あと 1時間20分）')
     expect(row.speech).toContain('上限到達')
   })
+
+  it('shows a warning until the reset and restores usage when a new reading arrives', () => {
+    const previous = window('main:five-hour', 92, NOW)
+    const before = podUsageRowView('claude', 'main', previous, NOW - 1)
+    expect(before).toMatchObject({ label: '5時間', shown: 92, remaining: 8, tone: 'warning' })
+    expect(before.speech).toContain('92パーセント使用、残り8パーセント、残りわずか')
+
+    expect(podUsageRowView('claude', 'main', previous, NOW)).toEqual({
+      label: '5時間',
+      awaitingUpdate: true,
+      reset: '更新待ち',
+      speech: 'Claude、5時間。更新待ち'
+    })
+
+    const next = { ...previous, usedPercent: 12, resetsAt: NOW + HOUR }
+    const updated = podUsageRowView('claude', 'main', next, NOW + 1)
+    expect(updated).toMatchObject({ label: '5時間', shown: 12, remaining: 88, tone: 'normal' })
+    expect(updated.speech).toContain('12パーセント使用、残り88パーセント')
+  })
 })
 
 it('dates the footer by the oldest reading shown', () => {
