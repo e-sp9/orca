@@ -31,46 +31,50 @@ function UsageRow({
 }) {
   const theme = usePodTheme()
   const view = podUsageRowView(provider, group, window, now)
-  const color = podUsageToneColor(theme, view.tone)
+  const color = podUsageToneColor(theme, view.awaitingUpdate ? 'normal' : view.tone)
+  const atLimit = !view.awaitingUpdate && view.tone === 'limit'
   return (
     <View
       testID={testID}
       accessible
-      accessibilityRole="progressbar"
+      role={view.awaitingUpdate ? 'group' : undefined}
+      accessibilityRole={view.awaitingUpdate ? undefined : 'progressbar'}
       accessibilityLabel={view.speech}
-      accessibilityValue={{ min: 0, max: 100, now: view.shown }}
+      accessibilityValue={view.awaitingUpdate ? undefined : { min: 0, max: 100, now: view.shown }}
       style={[styles.row, !first && { borderTopWidth: 1, borderTopColor: theme.groupLine }]}
     >
       <View style={[styles.rowHead, stacked && styles.rowHeadStacked]}>
         <Text style={[styles.rowLabel, { color: theme.ink }]}>{view.label}</Text>
-        <View style={[styles.rowValues, stacked && styles.rowValuesStacked]}>
-          <Text style={[styles.used, { color: theme.ink }]}>{usageJa.used(view.shown)}</Text>
-          {view.tone === 'limit' ? null : (
-            <Text style={[styles.left, { color: theme.ink3 }]}>
-              {usageJa.remaining(view.remaining)}
-            </Text>
-          )}
-          {view.tone === 'normal' ? null : (
-            <Text style={[styles.badge, { color }]}>
-              {view.tone === 'limit' ? usageJa.limit : usageJa.low}
-            </Text>
-          )}
+        {view.awaitingUpdate ? null : (
+          <View style={[styles.rowValues, stacked && styles.rowValuesStacked]}>
+            <Text style={[styles.used, { color: theme.ink }]}>{usageJa.used(view.shown)}</Text>
+            {atLimit ? null : (
+              <Text style={[styles.left, { color: theme.ink3 }]}>
+                {usageJa.remaining(view.remaining)}
+              </Text>
+            )}
+            {view.tone === 'normal' ? null : (
+              <Text style={[styles.badge, { color }]}>{atLimit ? usageJa.limit : usageJa.low}</Text>
+            )}
+          </View>
+        )}
+      </View>
+      {view.awaitingUpdate ? null : (
+        <View style={[styles.track, { backgroundColor: theme.surfaceHover }]}>
+          {view.shown > 0 ? (
+            <View style={[styles.fill, { width: `${view.shown}%`, backgroundColor: color }]} />
+          ) : null}
+          <View
+            pointerEvents="none"
+            style={[styles.trackOutline, { borderColor: theme.borderStrong }]}
+          />
         </View>
-      </View>
-      <View style={[styles.track, { backgroundColor: theme.surfaceHover }]}>
-        {view.shown > 0 ? (
-          <View style={[styles.fill, { width: `${view.shown}%`, backgroundColor: color }]} />
-        ) : null}
-        <View
-          pointerEvents="none"
-          style={[styles.trackOutline, { borderColor: theme.borderStrong }]}
-        />
-      </View>
+      )}
       <Text
         style={[
           styles.reset,
-          { color: view.tone === 'limit' ? theme.ink : theme.ink3 },
-          view.tone === 'limit' && styles.resetStrong
+          { color: atLimit ? theme.ink : theme.ink3 },
+          atLimit && styles.resetStrong
         ]}
       >
         {view.reset}

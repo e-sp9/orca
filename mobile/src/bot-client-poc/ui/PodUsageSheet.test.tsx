@@ -189,13 +189,15 @@ describe('the usage sheet', () => {
 
   it('warns that an old reading may no longer hold, and that a past reset waits for the next', async () => {
     await renderSheet(ready('stale'))
-    expect(texts()).toEqual(
-      expect.arrayContaining([
-        '3時間前に更新',
-        '古い可能性があります',
-        'リセット時刻経過（更新待ち）'
-      ])
-    )
+    expect(texts()).toEqual(expect.arrayContaining(['3時間前に更新', '古い可能性があります']))
+    const expired = row('pod-usage-row-claude-main:five-hour')
+    expect(expired?.findAllByType(Text).map((node) => node.props.children)).toEqual([
+      '5時間',
+      '更新待ち'
+    ])
+    expect(expired?.props.accessibilityLabel).toBe('Claude、5時間。更新待ち')
+    expect(expired?.props.accessibilityRole).toBeUndefined()
+    expect(expired?.props.accessibilityValue).toBeUndefined()
   })
 
   it.each([
