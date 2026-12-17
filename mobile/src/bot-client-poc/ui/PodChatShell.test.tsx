@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { useMemo, useState } from 'react'
+import { createRoot } from 'react-dom/client'
 import { usePodHostFacade } from '../entry/use-pod-host-facade'
 import { createRpcPodChat } from '../adapters/rpc-pod-chat'
 import { fakeRpcClient } from '../adapters/pod-fake-rpc-client.test-fixture'
@@ -12,6 +13,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { AccessibilityInfo, Pressable, ScrollView, Text, View } from 'react-native'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
+import { POD_DEMO_PINNED_IDS, podDemoGroups } from '../adapters/mock-pod-chat-demo-organize'
 import { PodTimelineView } from './PodMessageViews'
 import { PodMarkdown } from './PodMarkdown'
 import { PodReplyReveal } from './PodReplyReveal'
@@ -58,6 +60,67 @@ function chatShell(facade: PodChatFacade, initialBotId: string) {
     />
   )
 }
+
+it('exposes the Needs you filter as pressed while Space narrows the talk list', async () => {
+  dimensions.width = 390
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  try {
+    await act(async () =>
+      root.render(
+        <PodChatShell
+          facade={createMockPodChat()}
+          initialView="list"
+          initialPinnedIds={POD_DEMO_PINNED_IDS}
+          initialGroups={podDemoGroups([])}
+          insets={{ top: 0, bottom: 0 }}
+          mode="light"
+          followingSystem
+          onMode={ignore}
+          onPairScan={ignore}
+          onPairPaste={ignore}
+        />
+      )
+    )
+    const filter = container.querySelector<HTMLButtonElement>(
+      'button[data-testid="pod-filter-needs-you"]'
+    )
+    if (!filter) {
+      throw new Error('Missing the Needs you filter')
+    }
+    await act(async () => filter.focus())
+
+    const snapshot = () => [
+      filter.getAttribute('aria-pressed'),
+      container.querySelectorAll('[data-testid^="pod-bot-row-"]').length
+    ]
+    const states = [snapshot()]
+    for (let press = 0; press < 2; press++) {
+      await act(async () => {
+        const keyDown = filter.dispatchEvent(
+          new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true })
+        )
+        const keyUp = filter.dispatchEvent(
+          new KeyboardEvent('keyup', { key: ' ', bubbles: true, cancelable: true })
+        )
+        // Happy DOM does not synthesize the button's default click on Space.
+        if (keyDown && keyUp) {
+          filter.click()
+        }
+      })
+      states.push(snapshot())
+    }
+    expect(states).toEqual([
+      ['false', 8],
+      ['true', 4],
+      ['false', 8]
+    ])
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+  }
+})
 
 it.each([840, 320])('switches bots and creates a chat at width %i', async (width) => {
   dimensions.width = width
