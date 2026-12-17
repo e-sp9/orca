@@ -3,7 +3,7 @@
 // small heading of its group (Gemini's own models, the Claude and GPT ones it serves). Used for the
 // card of the login in use and for another login's opened row alike.
 import { usageJa } from '../locales/pod-usage-ja'
-import { StyleSheet, Text, View } from 'react-native'
+import { Platform, StyleSheet, Text, View } from 'react-native'
 import { POD_USAGE_GROUP_NAMES, podUsageRowView, type PodUsageTone } from '../core/pod-usage'
 import type { PodUsageGroup, PodUsageProviderId, PodUsageWindow } from '../core/pod-usage-model'
 import { usePodTheme, type PodTheme } from './pod-theme'
@@ -37,7 +37,7 @@ function UsageRow({
     <View
       testID={testID}
       accessible
-      role={view.awaitingUpdate ? 'group' : undefined}
+      role={Platform.OS === 'web' && view.awaitingUpdate ? 'group' : undefined}
       accessibilityRole={view.awaitingUpdate ? undefined : 'progressbar'}
       accessibilityLabel={view.speech}
       accessibilityValue={view.awaitingUpdate ? undefined : { min: 0, max: 100, now: view.shown }}

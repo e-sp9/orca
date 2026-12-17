@@ -13,7 +13,8 @@ export const POD_USAGE_STALE_MS = 30 * MINUTE
 export const POD_USAGE_UPDATE_PENDING = '更新待ち'
 
 export function podUsageResetPassed(resetsAt: number | null, now: number): boolean {
-  return resetsAt !== null && resetsAt <= now
+  const at = podValidTime(resetsAt)
+  return at !== null && at <= now
 }
 
 function pad(value: number): string {
