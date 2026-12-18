@@ -11,9 +11,16 @@ function markdownPreview(markdown: string): string {
   return firstLine(podSpansText(podInlineSpans(podParseMarkdown(markdown))))
 }
 
+function approvalMarkdownPreview(markdown: string): string {
+  // The parser keeps a standalone bold delimiter as literal text.
+  return markdown.trim() === '**' ? '' : markdownPreview(markdown)
+}
+
 export function podPromptPreview(message: PodMessage): string {
   if (message.kind === 'approval') {
-    return markdownPreview(message.title || message.description || '')
+    return (
+      approvalMarkdownPreview(message.title) || approvalMarkdownPreview(message.description ?? '')
+    )
   }
   if (message.kind === 'ask' || message.kind === 'item-ask') {
     const open = message.questions.find(
