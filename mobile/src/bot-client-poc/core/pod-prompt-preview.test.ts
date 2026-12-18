@@ -22,3 +22,38 @@ it('uses one line from the first unanswered question, item title or approval', (
   expect(podPromptPreview(items[0])).toBe('どの会社で進めますか？')
   expect(podPromptPreview(items[3])).toBe('#23 担当者の確認')
 })
+
+it('uses the first visible line of the unanswered question without Markdown formatting', () => {
+  const ask = demoCardsBot(1000000).chats[0].messages.find((m) => m.kind === 'ask')
+  if (!ask) {
+    throw new Error('Missing demo question')
+  }
+  expect(
+    podPromptPreview({
+      ...ask,
+      questions: [
+        {
+          ...ask.questions[0],
+          question:
+            '---\n\n次に**どの確認**から？ *先に* `check` と [手順](item:9) を確認 \\*\n補足'
+        }
+      ]
+    })
+  ).toBe('次にどの確認から？ 先に check と 手順 を確認 *')
+})
+
+it('uses plain text for the approval title or its description when the title is empty', () => {
+  const approval = demoCardsBot(1000000).chats[0].messages.find((m) => m.kind === 'approval')
+  if (!approval) {
+    throw new Error('Missing demo approval')
+  }
+  expect(podPromptPreview({ ...approval, title: '**Plan**\nDetail' })).toBe('Plan')
+  expect(
+    podPromptPreview({ ...approval, title: '', description: '[Review the plan](item:9)' })
+  ).toBe('Review the plan')
+})
+
+it('keeps literal asterisks in the item title used when there is no open question', () => {
+  const item = demoElsewhereItems(1000000)[3]
+  expect(podPromptPreview({ ...item, itemTitle: '確認 *優先*\n補足' })).toBe('#23 確認 *優先*')
+})
