@@ -2,6 +2,7 @@ import { listJa } from '../locales/pod-list-ja'
 import { useMemo } from 'react'
 import {
   type GestureResponderEvent,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -152,7 +153,8 @@ export function PodTalkListFilters(props: {
             key={chip.filter}
             testID={`pod-filter-${chip.filter}`}
             accessibilityRole="button"
-            accessibilityState={{ selected: active }}
+            accessibilityState={Platform.OS === 'web' ? undefined : { selected: active }}
+            aria-pressed={Platform.OS === 'web' ? active : undefined}
             accessibilityLabel={label}
             hitSlop={4}
             onPress={() => props.onFilter(chip.filter)}
