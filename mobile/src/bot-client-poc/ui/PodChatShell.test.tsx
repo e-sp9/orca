@@ -122,6 +122,57 @@ it('exposes the Needs you filter as pressed while Space narrows the talk list', 
   }
 })
 
+it('exposes the picked search filter chip as pressed', async () => {
+  dimensions.width = 390
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  try {
+    await act(async () =>
+      root.render(
+        <PodChatShell
+          facade={createMockPodChat()}
+          initialView="list"
+          initialPinnedIds={POD_DEMO_PINNED_IDS}
+          initialGroups={podDemoGroups([])}
+          insets={{ top: 0, bottom: 0 }}
+          mode="light"
+          followingSystem
+          onMode={ignore}
+          onPairScan={ignore}
+          onPairPaste={ignore}
+        />
+      )
+    )
+    const button = (testID: string) => {
+      const found = container.querySelector<HTMLButtonElement>(`button[data-testid="${testID}"]`)
+      if (!found) {
+        throw new Error(`Missing ${testID}`)
+      }
+      return found
+    }
+    await act(async () => button('pod-search-open').click())
+    const chips = () =>
+      Array.from(
+        container.querySelectorAll('[data-testid="pod-search-filters"] button'),
+        (chip) => `${chip.getAttribute('data-testid')}=${chip.getAttribute('aria-pressed')}`
+      )
+    const states = [chips()]
+    for (const filter of ['pod-filter-needs-you', 'pod-filter-all']) {
+      await act(async () => button(filter).click())
+      states.push(chips())
+    }
+    expect(states).toEqual([
+      ['pod-filter-all=true', 'pod-filter-needs-you=false', 'pod-filter-working=false'],
+      ['pod-filter-all=false', 'pod-filter-needs-you=true', 'pod-filter-working=false'],
+      ['pod-filter-all=true', 'pod-filter-needs-you=false', 'pod-filter-working=false']
+    ])
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+  }
+})
+
 it.each([840, 320])('switches bots and creates a chat at width %i', async (width) => {
   dimensions.width = width
   const mock = createMockPodChat()
