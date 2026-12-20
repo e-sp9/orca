@@ -4,19 +4,38 @@ import { podParseMarkdown } from '../core/pod-markdown'
 import type { PodMdBlock, PodMdSpan } from '../core/pod-markdown-model'
 import { podPushText } from '../core/pod-markdown-model'
 
-/** A fence line: opening or closing a code block, inside quotes or a list too. */
-const FENCE = /^[\s>]*(?:(?:[-*+]|\d{1,9}[.)])\s+)*(`{3,}|~{3,})/
-const INLINE_CODE = /`([^`\n]+)`/g
+/** A fence line: opening or closing a code block, inside quotes and lists nested in any order
+ *  (`- > ```sh`, `> 1. ```, `> - > ~~~`). Each mark is one character, so the spaces after it are
+ *  never tried two ways. */
+const FENCE = /^[ \t]*(?:(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]))[ \t]*)*(`{3,}|~{3,})/
+/** A run of backticks, which opens or closes an inline code span of the same length. */
+const TICKS = /`+/g
+/** A blank line, inside a quote too: no inline code runs past it. */
+const BLANK_LINE = /\n[ \t>]*\n/
+/** A line break inside inline code and the quote marks starting the next line: a space. */
+const CODE_BREAK = /[ \t]*\n[ \t>]*/g
 
-/** Plain text with its inline code spans told apart. */
+/** Plain text with its inline code spans told apart, as Markdown reads them: a run of backticks
+ *  up to the next run of the same length, across line breaks but not a blank line. */
 function plainSpans(text: string): PodMdSpan[] {
   const spans: PodMdSpan[] = []
   let at = 0
-  INLINE_CODE.lastIndex = 0
-  for (let match = INLINE_CODE.exec(text); match; match = INLINE_CODE.exec(text)) {
-    podPushText(spans, text.slice(at, match.index))
-    spans.push({ type: 'code', value: match[1] ?? '' })
-    at = match.index + match[0].length
+  TICKS.lastIndex = 0
+  for (let open = TICKS.exec(text); open; open = TICKS.exec(text)) {
+    const start = open.index + open[0].length
+    let close = TICKS.exec(text)
+    while (close && close[0].length !== open[0].length) {
+      close = TICKS.exec(text)
+    }
+    const code = close ? text.slice(start, close.index) : ''
+    if (!close || BLANK_LINE.test(code)) {
+      // Not closed within its paragraph: the backticks are only marks.
+      TICKS.lastIndex = start
+      continue
+    }
+    podPushText(spans, text.slice(at, open.index))
+    spans.push({ type: 'code', value: code.replace(CODE_BREAK, ' ') })
+    at = close.index + close[0].length
   }
   podPushText(spans, text.slice(at))
   return spans

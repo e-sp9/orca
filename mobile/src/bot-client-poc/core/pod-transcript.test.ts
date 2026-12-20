@@ -439,6 +439,53 @@ describe('reducePodTranscript', () => {
       'r2:0': running
     })
   })
+
+  it('tells a turn that ended short of an answer from one that answered, by its lifecycle', () => {
+    type Lifecycle = Omit<Extract<AgentJournalItemBody, { kind: 'turn' }>, 'kind' | 'turnId'>
+    const turnItem = (itemId: string, sequence: number, lifecycle: Lifecycle) =>
+      item(itemId, sequence, { kind: 'turn', turnId: itemId, ...lifecycle })
+    const scoped = (itemId: string, sequence: number, turnItemId: string) => {
+      const turnScope: AgentJournalRenderItem['turnScope'] = { kind: 'turn', turnItemId }
+      return { ...item(itemId, sequence, say('assistant', '調べています。')), turnScope }
+    }
+    const ends: [string, Lifecycle][] = [
+      ['interrupted', { state: 'interrupted' }],
+      ['unverifiable', { state: 'unverifiable' }],
+      ['cancelled', { state: 'completed', outcome: 'cancellation', steered: true }],
+      ['failed', { state: 'completed', outcome: 'failure' }],
+      ['superseded', { state: 'completed', outcome: 'superseded' }],
+      // A turn still `running` with a newer one after it never finished.
+      ['left running', { state: 'running' }],
+      ['succeeded', { state: 'completed', outcome: 'success' }],
+      ['completed', { state: 'completed' }]
+    ]
+    const view = podTranscriptView(
+      run(
+        snapshot([
+          ...ends.flatMap(([id, lifecycle], index) => [
+            turnItem(id, index * 2 + 1, lifecycle),
+            scoped(`${id}-row`, index * 2 + 2, id)
+          ]),
+          turnItem('last', 100, { state: 'completed' })
+        ])
+      )
+    )
+    expect(view.replying).toBe(false)
+    expect(
+      Object.fromEntries([...(view.replyTurns ?? [])].map(([row, turn]) => [row, turn.end]))
+    ).toEqual({
+      'interrupted-row:0': 'stopped',
+      'unverifiable-row:0': 'stopped',
+      'cancelled-row:0': 'stopped',
+      'failed-row:0': 'stopped',
+      'superseded-row:0': 'stopped',
+      'left running-row:0': 'stopped',
+      'succeeded-row:0': 'answered',
+      'completed-row:0': 'answered'
+    })
+    expect(view.replyTurns?.get('failed-row:0')?.answerId).toBeNull()
+    expect(view.replyTurns?.get('succeeded-row:0')?.answerId).toBe('succeeded-row:0')
+  })
 })
 
 it('decodes legacy history and favors current attachment-only answers over the legacy field', () => {

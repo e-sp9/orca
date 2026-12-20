@@ -75,7 +75,8 @@ export function podSpansOf(
             spans.push({
               type: 'link',
               target: podLinkTarget(token.attrGet('href') ?? ''),
-              children: inner.spans
+              children: inner.spans,
+              ...(token.markup === 'linkify' ? { linkified: true } : {})
             })
           } else if (
             token.markup.startsWith('_') &&

@@ -419,6 +419,136 @@ describe("hands-free and the reply speaker judge the host's turns alike", () => 
     })
   }
 
+  // How a turn may end short of an answer (agent-journal-turn-lifecycle.ts): what it said is
+  // progress, never read by hands-free nor offered on a speaker.
+  type Lifecycle = Omit<Extract<AgentJournalItemBody, { kind: 'turn' }>, 'kind' | 'turnId'>
+  const STOPPED: Record<string, Lifecycle> = {
+    interrupted: { state: 'interrupted' },
+    unverifiable: { state: 'unverifiable' },
+    'completed as cancelled': { state: 'completed', outcome: 'cancellation' },
+    'completed as cancelled for a newer message': {
+      state: 'completed',
+      outcome: 'cancellation',
+      steered: true
+    },
+    'completed as failed': { state: 'completed', outcome: 'failure' },
+    'completed as superseded': { state: 'completed', outcome: 'superseded' }
+  }
+  const ended = (id: string, lifecycle: Lifecycle): AgentJournalItemBody => ({
+    kind: 'turn',
+    turnId: id,
+    ...lifecycle
+  })
+  for (const [how, lifecycle] of Object.entries(STOPPED)) {
+    for (const scope of [inTurn('t1'), UNKNOWN]) {
+      describe(`a turn ${how}, rows scoped ${scope === UNKNOWN ? 'unknown' : 'to it'}`, () => {
+        const progress = entry('p1', 6, say('assistant', '調べています。'), { scope })
+        const end = entry('t1', 5, ended('t1', lifecycle), { revision: 2 })
+
+        it('reads nothing of its progress and gives it no speaker, when it ends on its own', () => {
+          const apply = chat()
+          expect(apply(snapshotEvent(ASKED))).toEqual({ read: [], speakers: DONE_BEFORE })
+          expect(apply(batchEvent([progress]))).toEqual({ read: [], speakers: DONE_BEFORE })
+          expect(apply(batchEvent([end]))).toEqual({ read: [], speakers: DONE_BEFORE })
+        })
+
+        it('reads nothing of its progress when that progress and the end come together', () => {
+          const apply = chat()
+          expect(apply(snapshotEvent(ASKED))).toEqual({ read: [], speakers: DONE_BEFORE })
+          expect(apply(batchEvent([progress, end]))).toEqual({ read: [], speakers: DONE_BEFORE })
+        })
+
+        it('reads only the answer of the next turn, which completes', () => {
+          const apply = chat()
+          expect(apply(snapshotEvent(ASKED))).toEqual({ read: [], speakers: DONE_BEFORE })
+          expect(apply(batchEvent([progress]))).toEqual({ read: [], speakers: DONE_BEFORE })
+          expect(apply(batchEvent([end]))).toEqual({ read: [], speakers: DONE_BEFORE })
+          const next = scope === UNKNOWN ? UNKNOWN : inTurn('t2')
+          expect(
+            apply(
+              batchEvent([
+                entry('u2', 8, say('user', 'もう一度')),
+                entry('t2', 9, turn('t2', 'running'))
+              ])
+            )
+          ).toEqual({ read: [], speakers: DONE_BEFORE })
+          const answer = entry('a2', 10, say('assistant', '晴れです。'), { scope: next })
+          expect(
+            apply(
+              batchEvent([
+                answer,
+                entry('t2', 9, ended('t2', { state: 'completed' }), { revision: 2 })
+              ])
+            )
+          ).toEqual({ read: ['晴れです。'], speakers: [...DONE_BEFORE, ['晴れです。']] })
+        })
+      })
+    }
+  }
+
+  it('reads the answer of a turn the provider says succeeded', () => {
+    const apply = chat()
+    expect(apply(snapshotEvent(ASKED))).toEqual({ read: [], speakers: DONE_BEFORE })
+    const progress = entry('p1', 6, say('assistant', '調べています。'), { scope: inTurn('t1') })
+    expect(apply(batchEvent([progress]))).toEqual({ read: [], speakers: DONE_BEFORE })
+    const answer = entry('p2', 7, say('assistant', '晴れです。'), { scope: inTurn('t1') })
+    const success = ended('t1', { state: 'completed', outcome: 'success' })
+    expect(apply(batchEvent([answer, entry('t1', 5, success, { revision: 2 })]))).toEqual({
+      read: ['晴れです。'],
+      speakers: [...DONE_BEFORE, ['調べています。', '晴れです。']]
+    })
+  })
+
+  // The journal may scope a turn's progress to it and leave its answer `unknown`, or the other way
+  // round: the progress row streams while the answer is drawn finished, an update before the end.
+  for (const [progressScope, answerScope] of [
+    [inTurn('t1'), UNKNOWN],
+    [UNKNOWN, inTurn('t1')]
+  ]) {
+    const named = (scope: Scope) => (scope === UNKNOWN ? 'unknown' : 'scoped')
+    describe(`progress ${named(progressScope)}, answer ${named(answerScope)}`, () => {
+      const progress = entry('p1', 6, say('assistant', '調べています。'), { scope: progressScope })
+      const answer = entry('p2', 7, say('assistant', '晴れです。'), { scope: answerScope })
+      const completed = entry('t1', 5, turn('t1', 'completed'), { revision: 2 })
+      const spoken = [...DONE_BEFORE, ['調べています。', '晴れです。']]
+
+      it('reads the answer once when only the end comes after it', () => {
+        const apply = chat()
+        expect(apply(snapshotEvent(ASKED))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([progress]))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([answer]))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([completed]))).toEqual({ read: ['晴れです。'], speakers: spoken })
+        // A later revision of the finished turn, or of its answer, reads nothing again.
+        const revised = entry('t1', 5, turn('t1', 'completed'), { revision: 3 })
+        expect(apply(batchEvent([revised]))).toEqual({ read: [], speakers: spoken })
+        const same = entry('p2', 7, say('assistant', '晴れです。'), {
+          scope: answerScope,
+          revision: 2
+        })
+        expect(apply(batchEvent([same]))).toEqual({ read: [], speakers: spoken })
+      })
+
+      it('reads the answer once when it comes with the end', () => {
+        const apply = chat()
+        expect(apply(snapshotEvent(ASKED))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([progress]))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([answer, completed]))).toEqual({
+          read: ['晴れです。'],
+          speakers: spoken
+        })
+        expect(apply(batchEvent([]))).toEqual({ read: [], speakers: spoken })
+      })
+
+      it('reads nothing of a chat opened on the finished turn', () => {
+        const apply = chat()
+        expect(apply(snapshotEvent([...ASKED, progress, answer, completed]))).toEqual({
+          read: [],
+          speakers: spoken
+        })
+      })
+    })
+  }
+
   it('gives a turn split by midnight no speaker until it ends, then reads its answer', () => {
     const apply = chat()
     const scope = inTurn('t1')

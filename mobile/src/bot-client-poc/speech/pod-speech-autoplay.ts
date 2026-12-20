@@ -4,10 +4,13 @@
 // row shown, and anything that finished while hands-free was off stay unread. While the bot is
 // still replying nothing is read. A turn is read by its answer alone: the journal's record of the
 // turn (`replyTurns`, taken before the chat hides NO_REPLY) names its last text row, so its
-// progress ("調べています。") is never read, and a turn that ended in NO_REPLY reads nothing, even
-// when its quiet words and its end come in the same update as that progress finishing. A reply
-// seen while it was still being written is read when it finishes, even if a snapshot brings its
-// end. Pure, so each rule is unit-tested.
+// progress ("調べています。") is never read, and a turn that ended in NO_REPLY or stopped short
+// (interrupted, cancelled, failed, superseded) reads nothing, even when its quiet words and its end
+// come in the same update as that progress finishing. A reply seen while it was still being
+// written, or while its turn was still running, is read when that turn ends with it as its answer,
+// even if a snapshot brings the end, and even when the row itself was drawn finished an update
+// before (the journal named the progress row as the turn's, the answer as `unknown`). Pure, so
+// each rule is unit-tested.
 import { isQuietBotResult } from '../../../../src/shared/bot-quiet-result'
 import type { PodMessage, PodTextMessage, PodTranscript } from '../core/pod-chat-model'
 import { podSpeechText } from './pod-speech-text'
@@ -24,7 +27,8 @@ export type PodSpeechAutoplay = {
   /** Every row the chat showed before this update: a row new to it below the last of them arrived
    *  now, and one new to it above that row is an older row loading in. */
   shown: ReadonlySet<string>
-  /** Replies seen while they were still being written, until they finish. */
+  /** Replies seen while they were still being written or their turn was still running, until
+   *  they finish. */
   writing: ReadonlySet<string>
   /** The host's latest whole-chat snapshot, by identity. */
   snapshot: unknown
@@ -38,8 +42,13 @@ export const POD_SPEECH_AUTOPLAY_START: PodSpeechAutoplay = {
   snapshot: null
 }
 
-function isWriting(message: PodMessage): boolean {
-  return message.kind === 'text' && message.role === 'assistant' && message.streaming
+/** A bot row still being written, or one of the turn still running, whatever the row shows. */
+function isWriting(message: PodMessage, replyTurns: PodTranscript['replyTurns']): boolean {
+  return (
+    message.kind === 'text' &&
+    message.role === 'assistant' &&
+    (message.streaming || podSpeechRowPart(message, replyTurns) === 'running')
+  )
 }
 
 function finishedReply(message: PodMessage): message is PodTextMessage {
@@ -87,7 +96,7 @@ export function podSpeechAutoplayStep(
   let answer: PodTextMessage | null = null
   messages.forEach((message, index) => {
     shown.add(message.id)
-    if (isWriting(message)) {
+    if (isWriting(message, transcript.replyTurns)) {
       writing.add(message.id)
       return
     }

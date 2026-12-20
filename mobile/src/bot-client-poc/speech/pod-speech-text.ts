@@ -26,10 +26,14 @@ const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]|\u{FE0F}|
  *  punctuation ends it. */
 const URL_TEXT =
   /(?:https?:\/\/|www\.)(?:[^\s<>()（）「」『』、。]|\((?:[^\s()<>]|\([^\s()<>]*\))*\))+/gi
-/** What a linked address leaves in the text after it where the parser ended the link early, at a
- *  nested `)` (`…/foo_(bar(baz))?token=abc`): the rest of the address, without prose punctuation
- *  at its end. */
-const ADDRESS_TAIL = /^[\w\-.~:/?#[\]@!$&()*+,;=%]*[\w\-~/#[\]@$&()*+=%]/
+/** What an address linkify found in running text leaves in the text after it where it ended the
+ *  link early, at a nested `)` (`…/foo_(bar(baz))?user=田中&token=abc`): address marks, and words
+ *  in any script right after a `=`, `/`, `?`, `&` or `#` (a query's value, a folder), up to a space
+ *  or prose punctuation. Japanese right after the address (`…(baz))を見て`) is the reply's own. */
+const ADDRESS_TAIL =
+  /^(?:[\w\-.~:/?#[\]@!$&()*+,;=%]*[=/?&#][^ -~\p{P}\p{S}\p{Z}\p{C}]+)*[\w\-.~:/?#[\]@!$&()*+,;=%]*/u
+/** Prose punctuation that ends a sentence right after an address, not part of it. */
+const ADDRESS_END = /[.:?!,;]+$/
 /** Words that say the hex after them is a commit, so even one of letters alone (`deadbeef`) goes. */
 const HASH_CONTEXT =
   /(?:コミット|ハッシュ|リビジョン|\b(?:commit|hash|sha1?|rev(?:ision)?|HEAD))\s*[:：#=]?\s*$/i
@@ -113,6 +117,12 @@ function isAddress(span: Link): boolean {
   )
 }
 
+/** The text after an address linkify found, without what is left of that address. */
+function afterAddress(text: string): string {
+  const rest = (ADDRESS_TAIL.exec(text)?.[0] ?? '').replace(ADDRESS_END, '')
+  return text.slice(rest.length)
+}
+
 /** A link reads its name; one that only shows its own address is "リンク". */
 function spokenLink(span: Link, before: Before): string {
   if (!podSpansText(span.children).trim() || isAddress(span)) {
@@ -127,12 +137,13 @@ function spokenSpans(spans: readonly PodMdSpan[], before: Before = () => ''): st
   for (const span of spans) {
     const said = out
     const context = () => `${before()}${said}`.slice(-CONTEXT_CHARS)
-    const afterAddress = address
-    address = span.type === 'link' && isAddress(span)
+    const followsAddress = address
+    // Only linkify ends an address early; `<…>` and `[…](…)` end where they are closed.
+    address = span.type === 'link' && span.linkified === true && isAddress(span)
     switch (span.type) {
       case 'text':
         // The rest of an address the link before it ended early goes with it.
-        out += spokenText(afterAddress ? span.value.replace(ADDRESS_TAIL, '') : span.value, context)
+        out += spokenText(followsAddress ? afterAddress(span.value) : span.value, context)
         break
       case 'code':
         out += ` ${spokenCode(span.value, context)} `

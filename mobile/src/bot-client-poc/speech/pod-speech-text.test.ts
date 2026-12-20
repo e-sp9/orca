@@ -112,7 +112,10 @@ describe('podSpeechText', () => {
       'メモは会議メモに保存しました。'
     )
     expect(podSpeechText('/Users/me/資料/会議メモ.mdにあります')).toBe('会議メモにあります。')
-    expect(podSpeechText('資料/週次/会議メモ.md を見てください')).toBe('会議メモを見てください。')
+    // At a line's start the first part may be the reply's own words, so it is said too.
+    expect(podSpeechText('資料/週次/会議メモ.md を見てください')).toBe(
+      '資料会議メモを見てください。'
+    )
     expect(podSpeechText('はい/いいえで答えてください')).toBe('はい/いいえで答えてください。')
   })
 
@@ -124,13 +127,51 @@ describe('podSpeechText', () => {
       'この手順は本番以外でのみ server を更新します。'
     )
     expect(podSpeechText('この手順は資料/会議メモ.mdにあります')).toBe(
-      'この手順は会議メモにあります。'
+      'この手順は資料会議メモにあります。'
     )
-    expect(podSpeechText('2026年資料/会議メモ.md を開く')).toBe('会議メモを開く。')
+    expect(podSpeechText('2026年資料/会議メモ.md を開く')).toBe('2026年資料会議メモを開く。')
+    expect(podSpeechText('開くのは 2026年資料/会議メモ.md です')).toBe('開くのは会議メモです。')
     expect(podSpeechText('おしらせ/予定.md を見て')).toBe('おしらせ予定を見て。')
     expect(podSpeechText('メモは /Users/me/資料/会議メモ.md に保存しました')).toBe(
       'メモは会議メモに保存しました。'
     )
+  })
+
+  it('never drops the words before a path, even where they run into its first folder', () => {
+    // Nothing tells a condition from a Japanese folder run into it, so the whole run is said.
+    expect(podSpeechText('承認後バックアップ/old.sqlを削除します。')).toBe(
+      '承認後バックアップ old を削除します。'
+    )
+    expect(podSpeechText('承認後資料/old.sqlを削除します。')).toBe('承認後資料 old を削除します。')
+    expect(podSpeechText('了解です。承認後バックアップ/old.sqlを削除します。')).toBe(
+      '了解です。承認後バックアップ old を削除します。'
+    )
+    expect(podSpeechText('はい 承認後バックアップ/old.sql を削除します。')).toBe(
+      'はい承認後バックアップ old を削除します。'
+    )
+    // A path from the root never takes the words before its first `/`.
+    expect(podSpeechText('承認後/Users/me/資料/会議メモ.mdを削除します。')).toBe(
+      '承認後会議メモを削除します。'
+    )
+    expect(podSpeechText('はい 承認後/Users/me/資料/会議メモ.md を削除します。')).toBe(
+      'はい承認後会議メモを削除します。'
+    )
+    expect(podSpeechText('はい、承認後/tmp/backup/old.sqlを削除します。')).toBe(
+      'はい、承認後 old を削除します。'
+    )
+    expect(podSpeechText('承認後`/Users/me/資料/会議メモ.md`を削除します。')).toBe(
+      '承認後会議メモを削除します。'
+    )
+    expect(podSpeechText('`/Users/me/資料/会議メモ.md`')).toBe('会議メモ。')
+    // A folder set apart by a space or a bracket, or Latin letters after Japanese, is a folder.
+    expect(podSpeechText('承認後に バックアップ/old.sql を削除します。')).toBe(
+      '承認後に old を削除します。'
+    )
+    expect(podSpeechText('「資料/会議メモ.md」を開いて')).toBe('「会議メモ」を開いて。')
+    expect(podSpeechText('この手順は本番以外でのみsrc/server.tsを更新します。')).toBe(
+      'この手順は本番以外でのみ server を更新します。'
+    )
+    expect(podSpeechText('承認後src/server.tsを更新します。')).toBe('承認後 server を更新します。')
   })
 
   it('drops the whole of a URL with parentheses inside parentheses', () => {
@@ -143,6 +184,30 @@ describe('podSpeechText', () => {
     )
     expect(podSpeechText('https://example.com/foo_(bar(baz))?token=abc、次へ')).toBe(
       'リンク、次へ。'
+    )
+  })
+
+  it('drops a cut-short URL with its Japanese query, and nothing after a link that is closed', () => {
+    expect(podSpeechText('https://example.com/foo_(bar(baz))?user=田中&token=abc')).toBe('リンク。')
+    expect(
+      podSpeechText('詳細は https://example.com/foo_(bar(baz))?user=田中&token=abc にあります')
+    ).toBe('詳細はリンクにあります。')
+    expect(podSpeechText('https://example.com/foo_(bar(baz))?user=田中&token=abc、次へ')).toBe(
+      'リンク、次へ。'
+    )
+    expect(podSpeechText('https://example.com/foo_(bar(baz))/資料/週次 を見て')).toBe(
+      'リンクを見て。'
+    )
+    // The reply's own words right after the address stay.
+    expect(podSpeechText('https://example.com/foo_(bar(baz))を見て')).toBe('リンクを見て。')
+    // `<…>` and `[…](…)` end where they are closed.
+    expect(podSpeechText('<https://example.com>NGなら中止。')).toBe('リンク NGなら中止。')
+    expect(podSpeechText('<https://example.com/foo_(bar>NGなら中止。')).toBe('リンク NGなら中止。')
+    expect(podSpeechText('[https://example.com](https://example.com)NGなら中止。')).toBe(
+      'リンク NGなら中止。'
+    )
+    expect(podSpeechText('[資料](https://example.com/foo_(bar))NGなら中止。')).toBe(
+      '資料NGなら中止。'
     )
   })
 
@@ -166,6 +231,30 @@ describe('podSpeechText', () => {
     )
     expect(podSpeechText(`${deep} 前置き\n\n\`pnpm install && pnpm test\` を実行`)).toBe(
       ['前置き。', 'コードを実行。'].join('\n')
+    )
+  })
+
+  it('never reads code nested past the parser in quotes and lists in any order, or across lines', () => {
+    const deep = '>'.repeat(91)
+    const CODE = 'コードは画面で確認してください。'
+    expect(podSpeechText(`- > \`\`\`sh\n  > echo abc\n  > \`\`\`\n\n${deep} 深い`)).toBe(
+      [CODE, '深い。'].join('\n')
+    )
+    expect(podSpeechText(`> - > 1. ~~~\n> - > echo abc\n> - > ~~~\n${deep} 深い`)).toBe(
+      [CODE, '深い。'].join('\n')
+    )
+    expect(podSpeechText(`${deep} 深い\n\`pnpm install &&\npnpm test\``)).toBe(
+      ['深い。', 'コード。'].join('\n')
+    )
+    expect(
+      podSpeechText(`${deep} 深い\n${deep} \`pnpm install &&\n${deep} pnpm test\` を実行`)
+    ).toBe(['深い。', 'コードを実行。'].join('\n'))
+    expect(podSpeechText(`${deep} 深い\n\`\`pnpm install &&\n\`echo\` test\`\``)).toBe(
+      ['深い。', 'コード。'].join('\n')
+    )
+    // A backtick left open within its paragraph is only a mark.
+    expect(podSpeechText(`${deep} 深い\n\`開いたまま\n\n続き\``)).toBe(
+      ['深い。', '開いたまま。', '続き。'].join('\n')
     )
   })
 
@@ -263,6 +352,30 @@ describe('podSpeechSentences', () => {
       4,
       POD_SPEECH_SENTENCE_CHARS + POD_SPEECH_TAIL_MARKS
     ])
+  })
+
+  it('keeps every piece within its limit however many wordless marks come after it', () => {
+    const within = (sentences: string[]) =>
+      sentences.every(
+        (each, index) =>
+          [...each].length <=
+          (index === 0 ? POD_SPEECH_FIRST_CHARS : POD_SPEECH_SENTENCE_CHARS) + POD_SPEECH_TAIL_MARKS
+      )
+    for (const text of [
+      `あ${'、）'.repeat(4000)}`,
+      `あ${', '.repeat(4000)}`,
+      `あ${'、」'.repeat(4000)}`,
+      `前置き。${'う'.repeat(POD_SPEECH_SENTENCE_CHARS)}${'、）'.repeat(4000)}`,
+      `${'あ'.repeat(POD_SPEECH_FIRST_CHARS)}${'、）'.repeat(4000)}い`
+    ]) {
+      const sentences = podSpeechSentences(podSpeechText(text))
+      expect(sentences.length).toBeGreaterThan(0)
+      expect(within(sentences)).toBe(true)
+    }
+    // Marks before any words take no piece, so the first piece said is still the short one.
+    const late = podSpeechSentences(`${'）、'.repeat(30)}${'い'.repeat(100)}`)
+    expect([...(late[0] ?? '')]).toHaveLength(POD_SPEECH_FIRST_CHARS)
+    expect(within(late)).toBe(true)
   })
 
   it('drops pieces without words', () => {

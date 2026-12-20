@@ -302,11 +302,13 @@ export type PodMessage =
   | PodPromptMessage
 
 /** The bot turn a reply row belongs to, as the journal tells it before the chat hides quiet words:
- *  still `running`, `answered` by its last text row (`answerId`), or `quiet` when that last row is
- *  one the chat never shows (NO_REPLY), so the turn said nothing. */
+ *  still `running`; `answered` by its last text row (`answerId`); `quiet` when that last row is
+ *  one the chat never shows (NO_REPLY), so the turn said nothing; or `stopped` when the turn ended
+ *  short (interrupted, unverifiable, or completed as cancelled, failed or superseded), so what it
+ *  said was progress toward an answer it never gave. */
 export type PodReplyTurn = {
   id: string
-  end: 'running' | 'answered' | 'quiet'
+  end: 'running' | 'answered' | 'quiet' | 'stopped'
   answerId: string | null
 }
 

@@ -30,18 +30,27 @@ function fewerMarks(text: string): string {
   return text.replace(MARK_RUN, (run) => tail(run))
 }
 
-/** Adds `piece` to `pieces`, or onto the last one when it has no words of its own (a lone 。 or 」).
- *  Such a tail runs a few marks past the limit rather than leaving a piece the voice skips. */
-function pushPiece(pieces: string[], piece: string): void {
-  if (pieces.length > 0 && !hasWords(piece)) {
-    pieces[pieces.length - 1] += tail(piece)
-  } else if (piece) {
+/** Adds `piece` to `pieces`, or onto the last one when it has no words of its own (a lone 。 or 」):
+ *  such marks run past that piece's limit by at most POD_SPEECH_TAIL_MARKS in all, however many
+ *  wordless pieces follow it, rather than leaving a piece the voice skips. Marks before any words
+ *  are left out. */
+function pushPiece(pieces: string[], piece: string, limit: (index: number) => number): void {
+  if (hasWords(piece)) {
     pieces.push(piece)
+    return
+  }
+  const last = pieces.length - 1
+  if (last < 0) {
+    return
+  }
+  const room = limit(last) + POD_SPEECH_TAIL_MARKS - [...(pieces[last] ?? '')].length
+  if (room > 0) {
+    pieces[last] += [...tail(piece)].slice(0, room).join('')
   }
 }
 
 /** Cuts a sentence after 、 and the like, then by length: the first piece within `first`, every
- *  later one within `rest`. */
+ *  later one within `rest`, each with at most POD_SPEECH_TAIL_MARKS marks past it. */
 function shorter(sentence: string, first: number, rest: number): string[] {
   const chars = [...sentence]
   if (chars.length <= first) {
@@ -61,9 +70,10 @@ function shorter(sentence: string, first: number, rest: number): string[] {
   }
   const pieces: string[] = []
   let piece: string[] = []
-  const limit = () => (pieces.length === 0 ? first : rest)
+  const limitOf = (index: number) => (index === 0 ? first : rest)
+  const limit = () => limitOf(pieces.length)
   const close = () => {
-    pushPiece(pieces, piece.join(''))
+    pushPiece(pieces, piece.join(''), limitOf)
     piece = []
   }
   for (const each of clauses) {

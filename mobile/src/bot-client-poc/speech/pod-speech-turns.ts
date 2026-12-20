@@ -2,10 +2,16 @@ import type { PodTextMessage, PodTranscript } from '../core/pod-chat-model'
 import type { PodTimelineEntry } from '../core/pod-timeline'
 
 /** What a bot text row is in its turn, by the journal (`replyTurns`): its turn is still `running`;
- *  the turn ended `quiet` (in NO_REPLY), so nothing of it is a reply; it is the turn's `answer`, or
+ *  the turn ended `quiet` (in NO_REPLY), or `stopped` short of an answer (interrupted, cancelled,
+ *  failed, superseded, unverifiable), so nothing of it is a reply; it is the turn's `answer`, or
  *  `progress` said before it; `unknown` when the journal names no turn for it. Hands-free reads an
- *  answer alone, and a reply's speaker reads a finished turn's rows. */
-export type PodSpeechRowPart = 'running' | 'quiet' | 'answer' | 'progress' | 'unknown'
+ *  answer alone, and a reply's speaker reads the rows of a turn that answered. */
+export type PodSpeechRowPart = 'running' | 'quiet' | 'stopped' | 'answer' | 'progress' | 'unknown'
+
+/** A row of a turn that ended without a reply, which neither hands-free nor a speaker reads. */
+function podSpeechNoReply(part: PodSpeechRowPart): boolean {
+  return part === 'quiet' || part === 'stopped'
+}
 
 export function podSpeechRowPart(
   row: PodTextMessage,
@@ -37,9 +43,10 @@ function same(a: PodSpeechTurn, b: PodSpeechTurn): boolean {
  *  row that carries the heading, judged by the journal's turns as hands-free judges them
  *  (pod-speech-autoplay.ts): a heading with a row of a running turn, or a row still streaming, has
  *  no speaker yet, even when a new day's time line split that turn in two; rows of a turn that
- *  ended in NO_REPLY are no reply. Where the journal names no turn and the bot is `replying`, the
- *  heading the chat ends on is taken as the running one. A turn whose rows are the same objects as
- *  in `previous` keeps its object, so its row isn't drawn again while a reply streams. */
+ *  ended in NO_REPLY or stopped short are no reply. Where the journal names no turn and the bot is
+ *  `replying`, the heading the chat ends on is taken as the running one. A turn whose rows are the
+ *  same objects as in `previous` keeps its object, so its row isn't drawn again while a reply
+ *  streams. */
 export function podSpeechTurns(
   entries: readonly PodTimelineEntry[],
   progress: Pick<PodTranscript, 'replying' | 'replyTurns'>,
@@ -78,7 +85,7 @@ export function podSpeechTurns(
       const part = podSpeechRowPart(message, progress.replyTurns)
       if (message.streaming || part === 'running') {
         writing = true
-      } else if (part !== 'quiet') {
+      } else if (!podSpeechNoReply(part)) {
         rows.push(message)
         unnamed ||= part === 'unknown'
       }
