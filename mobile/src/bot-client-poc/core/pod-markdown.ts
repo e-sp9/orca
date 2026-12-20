@@ -273,6 +273,17 @@ function plainParagraph(value: string): PodMdBlock {
   return { type: 'paragraph', spans: [{ type: 'text', value }] }
 }
 
+export function podMarkdownEndsInCode(source: string): boolean {
+  const tokens: PodMdToken[] = []
+  const normalized = source.replace(/\r\n?/g, '\n').replaceAll('\0', '\uFFFD')
+  markdown.block.parse(normalized, markdown, {}, tokens)
+  while (tokens.at(-1)?.nesting === -1) {
+    tokens.pop()
+  }
+  const last = tokens.at(-1)?.type
+  return last === 'fence' || last === 'code_block'
+}
+
 /** The reply as blocks, or one plain paragraph when it exceeds the parsing budget. */
 export function podParseMarkdown(source: string): PodMdBlock[] {
   if (source.length > POD_MARKDOWN_MAX_CHARS) {
