@@ -46,6 +46,8 @@ export default defineConfig(({ command }) => {
     },
     optimizeDeps: {
       include: ['react-native-web', 'react-dom/client'],
+      // Plain ES modules whose worker loads its own WebAssembly; served as they are.
+      exclude: ['chibi-runtime'],
       rolldownOptions: { tsconfig: false }
     },
     server: {

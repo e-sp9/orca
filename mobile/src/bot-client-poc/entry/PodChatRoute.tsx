@@ -32,7 +32,7 @@ import { usePodPhotoPicker } from './use-pod-photo-picker'
 
 const PodChatApp: typeof BasePodChatApp =
   process.env.EXPO_PUBLIC_ORCA_POD_CHAT === '1'
-    ? require('./PodHealthApp').PodHealthApp
+    ? require('./PodSaboApp').PodSaboApp
     : BasePodChatApp
 
 let picked = 0

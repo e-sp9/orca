@@ -118,7 +118,8 @@ export function PodChatShell(
     bot,
     botList,
     reloadThreads: threadState.reloadLive,
-    connected: host.state === 'connected'
+    connected: host.state === 'connected',
+    chatOnScreen: wide || !showMobileList
   })
   const actions = usePodChatActions({
     facade,

@@ -210,7 +210,8 @@ describe('app.config.js', () => {
     expect(withoutPodChatOptions(podChat.plugins)).toEqual([
       ...withoutPodChatOptions(official.plugins),
       './src/bot-client-poc/entry/with-sabo-keepalive.cjs',
-      './src/bot-client-poc/entry/with-sabo-health-connect.cjs'
+      './src/bot-client-poc/entry/with-sabo-health-connect.cjs',
+      './src/bot-client-poc/entry/with-sabo-speech.cjs'
     ])
     expect(podChat.ios?.entitlements).toEqual(official.ios?.entitlements)
   })

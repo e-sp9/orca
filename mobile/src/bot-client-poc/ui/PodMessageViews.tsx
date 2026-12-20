@@ -32,9 +32,19 @@ import { PodReplyReveal, type PodRevealArrival } from './PodReplyReveal'
 import { PodMarkdown } from './PodMarkdown'
 import { PodApprovalCard, PodAskCard, type PodPromptControls } from './PodPromptCards'
 import { usePodMessageStyles } from './pod-message-styles'
+import { podSpeechTurns, type PodSpeechTurn } from '../speech/pod-speech-turns'
+import { PodSpeechReplyButton } from './PodSpeechControls'
 
 type Author = { name: string; glyph: PodGlyph }
-function ReplyHeading({ author, at }: { author: Author; at: number | null }) {
+function ReplyHeading({
+  author,
+  at,
+  turn
+}: {
+  author: Author
+  at: number | null
+  turn?: PodSpeechTurn
+}) {
   const theme = usePodTheme()
   const styles = usePodMessageStyles()
   const date = at === null || podValidTime(at) === null ? null : new Date(at)
@@ -49,6 +59,7 @@ function ReplyHeading({ author, at }: { author: Author; at: number | null }) {
           {date.getHours()}:{String(date.getMinutes()).padStart(2, '0')}
         </Text>
       ) : null}
+      {turn ? <PodSpeechReplyButton turn={turn} /> : null}
     </View>
   )
 }
@@ -98,6 +109,11 @@ export function PodTimelineView({
     [loadImage]
   )
   const prompts = useMemo(() => ({ ...actions, answers }), [actions, answers])
+  const shownTurns = useRef<ReadonlyMap<string, PodSpeechTurn>>(new Map())
+  const turns = useMemo(() => podSpeechTurns(entries, shownTurns.current), [entries])
+  useLayoutEffect(() => {
+    shownTurns.current = turns
+  })
   const layout = useCallback(
     (id: string, top: number, height: number, waiting: boolean) =>
       latest.current.onRowLayout?.(id, top, height, waiting),
@@ -120,6 +136,7 @@ export function PodTimelineView({
                 message={entry.message}
                 author={entry.side === 'bot' && entry.gap !== 'group' ? author : undefined}
                 gap={entry.gap}
+                turn={turns.get(entry.message.id)}
                 highlight={entry.message.id === highlightId}
                 handlers={
                   entry.message.kind === 'ask' ||
@@ -135,7 +152,7 @@ export function PodTimelineView({
         )}
       </PodMediaContext.Provider>
     ),
-    [actions, arrival, author, entries, highlightId, layout, prompts, styles]
+    [actions, arrival, author, entries, highlightId, layout, prompts, styles, turns]
   )
 }
 
@@ -143,6 +160,7 @@ const MessageRow = memo(function MessageRow({
   message,
   author,
   gap,
+  turn,
   highlight,
   handlers,
   onRowLayout
@@ -150,6 +168,7 @@ const MessageRow = memo(function MessageRow({
   message: PodMessage
   author?: Author
   gap: PodTimelineGap
+  turn?: PodSpeechTurn
   highlight: boolean
   handlers: PodMessageHandlers
   onRowLayout: (id: string, top: number, height: number, waiting: boolean) => void
@@ -171,7 +190,7 @@ const MessageRow = memo(function MessageRow({
           style={styles.searchHit}
         />
       ) : null}
-      {author ? <ReplyHeading author={author} at={message.at} /> : null}
+      {author ? <ReplyHeading author={author} at={message.at} turn={turn} /> : null}
       {'itemHeading' in message && message.itemHeading ? (
         <Text style={styles.itemHeading} accessibilityRole="header">
           {message.itemHeading}
