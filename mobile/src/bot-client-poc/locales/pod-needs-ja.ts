@@ -3,8 +3,13 @@ const elsewhere = 'タブにない Needs you'
 export const needsJa = {
   elsewhere,
   history: (count: number) => `${elsewhere}（${count} 件）`,
-  announce: (label: string, count: number, preview: string, action: string) =>
-    `${label} ${count} 件。${preview}${/[。！？.!?]$/.test(preview) ? '' : '。'}${action}`,
+  announce: (label: string, count: number, preview: string, action: string) => {
+    const trimmed = preview.trim()
+    if (!trimmed) {
+      return `${label} ${count} 件。${action}`
+    }
+    return `${label} ${count} 件。${trimmed}${/[。！？.!?]$/.test(trimmed) ? '' : '。'}${action}`
+  },
   openNamedChat: (name: string) => `${name}を開く`,
   readFailed: '項目を取得できませんでした',
   explanation: '削除・非表示にしたチャットなどの未回答です',
