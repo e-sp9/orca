@@ -32,7 +32,9 @@ function harness(options: { prepare?: 'later' | 'fail' } = {}) {
   const requests: { sentence: string; epoch: number; done: Deferred<Clip | null> }[] = []
   const cancels: number[] = []
   const played: Clip[] = []
+  const epochs: number[] = []
   let playing: Deferred<'ended' | 'stopped'> | null = null
+  let interrupted: ((epoch: number) => void) | null = null
   let prepares = 0
   let lost: (() => void) | null = null
   const engine: PodSpeechEngine<Clip> = {
@@ -61,14 +63,21 @@ function harness(options: { prepare?: 'later' | 'fail' } = {}) {
     }
   }
   const player: PodSpeechPlayer<Clip> = {
-    play(clip) {
+    play(clip, epoch) {
       played.push(clip)
+      epochs.push(epoch)
       playing = deferred()
       return playing.promise
     },
     stop() {
       playing?.resolve('stopped')
       playing = null
+    },
+    onInterrupted(listener) {
+      interrupted = listener
+      return () => {
+        interrupted = null
+      }
     }
   }
   const metrics: string[] = []
@@ -91,8 +100,8 @@ function harness(options: { prepare?: 'later' | 'fail' } = {}) {
     })
     await settle()
   }
-  const end = async () => {
-    playing?.resolve('ended')
+  const end = async (result: 'ended' | 'stopped' = 'ended') => {
+    playing?.resolve(result)
     playing = null
     await settle()
   }
@@ -100,6 +109,9 @@ function harness(options: { prepare?: 'later' | 'fail' } = {}) {
     session,
     player,
     loseEngine: () => lost?.(),
+    /** The platform took the audio away from reading `epoch` (a call, voice input). */
+    interrupt: (epoch: number) => interrupted?.(epoch),
+    epochs,
     requests,
     cancels,
     played,
@@ -137,7 +149,7 @@ describe('createPodSpeechSession', () => {
     expect(h.played).toHaveLength(4)
     await h.end()
     expect(h.session.getState().current).toBeNull()
-    expect(h.metrics).toEqual(['prepared', 'first-audio'])
+    expect(h.metrics).toEqual(['prepared', 'first-play'])
   })
 
   it('never plays a sentence that finishes after a stop', async () => {
@@ -301,5 +313,82 @@ describe('createPodSpeechSession', () => {
     h.session.speak('m2', '```\ncode\n```', 'manual')
     await settle()
     expect(h.requests.map((each) => each.sentence)).toEqual(['コードは画面で確認してください。'])
+  })
+
+  it("forgets a failure when the chat changes, so a retry never reads another chat's reply", async () => {
+    const h = harness({ prepare: 'fail' })
+    h.session.setChat('a')
+    h.session.speak('a1', 'A の返信です。', 'manual')
+    await settle()
+    expect(h.session.getState().failure).toContain('取得できませんでした')
+    h.session.setChat('b')
+    expect(h.session.getState()).toMatchObject({ failure: null, model: 'cold', current: null })
+    h.session.retry()
+    await settle()
+    expect(h.requests).toEqual([])
+    h.session.speak('b1', 'B の返信です。', 'manual')
+    await settle()
+    expect(h.requests.map((each) => each.sentence)).toEqual(['B の返信です。'])
+  })
+
+  it('clears an earlier failure when a new reading starts, so its stop shows', async () => {
+    const h = harness()
+    const play = h.player.play
+    h.player.play = () => Promise.reject(new Error('no audio track'))
+    h.session.speak('m1', '再生できない返信です。', 'manual')
+    await settle()
+    await h.synthesize(0)
+    expect(h.session.getState()).toMatchObject({ model: 'ready', current: null })
+    expect(h.session.getState().failure).toContain('失敗しました')
+    h.player.play = play
+    h.session.speak('m2', '別の返信です。', 'manual')
+    expect(h.session.getState()).toMatchObject({
+      failure: null,
+      current: { key: 'm2', playing: false }
+    })
+    h.session.retry()
+    await settle()
+    expect(h.requests.map((each) => each.sentence)).toEqual([
+      '再生できない返信です。',
+      '別の返信です。'
+    ])
+  })
+
+  it('stops the whole reading when the platform takes the audio between two sentences', async () => {
+    const h = harness()
+    h.session.setHandsfree(true)
+    await settle()
+    h.session.speak('m1', '一つ目です。二つ目です。三つ目です。', 'auto')
+    h.session.speak('m2', '待っている返信です。', 'auto')
+    await settle()
+    await h.synthesize(0)
+    const reading = h.epochs[0] ?? -1
+    await h.end()
+    // The next sentence is still being synthesized when a call takes the focus.
+    h.interrupt(reading - 1)
+    expect(h.session.getState().current).not.toBeNull()
+    h.interrupt(reading)
+    expect(h.session.getState().current).toBeNull()
+    await h.synthesize(1)
+    await h.synthesize(2)
+    await settle()
+    expect(h.played.map((clip) => clip.sentence)).toEqual(['一つ目です。'])
+    expect(h.requests.map((each) => each.sentence)).not.toContain('待っている返信です。')
+    expect(h.cancels.at(-1)).toBeGreaterThan(reading)
+  })
+
+  it('counts the time to the first sentence only once that sentence really played', async () => {
+    const h = harness()
+    h.session.speak('m1', '黙って終わる返信です。', 'manual')
+    await settle()
+    await h.synthesize(0)
+    await h.end('stopped')
+    expect(h.metrics).toEqual(['prepared'])
+    h.session.speak('m2', '聞こえる返信です。', 'manual')
+    await settle()
+    await h.synthesize(1)
+    expect(h.metrics).toEqual(['prepared'])
+    await h.end()
+    expect(h.metrics).toEqual(['prepared', 'first-play'])
   })
 })

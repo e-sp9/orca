@@ -2,6 +2,8 @@
 // origin, so Cache Storage keeps the model across restarts). It starts the speech worker from the
 // code the page carries, hands it the WebAssembly, and carries messages between the worker and the
 // app. Audio goes back as 16-bit PCM in base64, the form Android's audio track plays.
+import { POD_SPEECH_MAX_FRAMES, POD_SPEECH_SAMPLE_RATE } from '../pod-speech-bridge'
+
 type Boot = { generation: number; worker: string; tts: string; yomi: string }
 
 declare global {
@@ -68,10 +70,22 @@ if (boot) {
     URL.createObjectURL(new Blob([boot.worker], { type: 'text/javascript' }))
   )
   worker.onmessage = ({ data }: MessageEvent<Record<string, unknown>>) => {
-    if (data.type === 'audio' && data.audio instanceof Float32Array) {
-      post({ ...data, audio: pcm16(data.audio) })
-    } else {
+    if (data.type !== 'audio') {
       post(data)
+      return
+    }
+    // Checked before it is converted: the app takes no more than a minute of 24 kHz audio.
+    const samples = data.audio
+    if (
+      samples instanceof Float32Array &&
+      samples.length > 0 &&
+      samples.length <= POD_SPEECH_MAX_FRAMES &&
+      data.frames === samples.length &&
+      data.sampleRate === POD_SPEECH_SAMPLE_RATE
+    ) {
+      post({ ...data, audio: pcm16(samples) })
+    } else {
+      post({ type: 'error', id: data.id, epoch: data.epoch, message: 'Unplayable audio' })
     }
   }
   worker.onerror = (event) => {

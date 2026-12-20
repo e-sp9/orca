@@ -84,6 +84,54 @@ describe('podSpeechText', () => {
     expect(podSpeechText('https://example.com')).toBe('リンク。')
   })
 
+  it('notes code inside a quote or a list instead of reading it', () => {
+    expect(podSpeechText('> ~~~sh\n> echo abc\n> ~~~')).toBe('コードは画面で確認してください。')
+    expect(podSpeechText('前置きです。\n\n- 手順\n\n  ```sh\n  rm -rf build\n  ```\n- 次へ')).toBe(
+      ['前置きです。', '手順。', 'コードは画面で確認してください。', '次へ。'].join('\n')
+    )
+  })
+
+  it('ends a fence at a longer closing fence and reads what follows', () => {
+    expect(podSpeechText('~~~js\nconst a = 1\n~~~~\n完了しました。')).toBe(
+      ['コードは画面で確認してください。', '完了しました。'].join('\n')
+    )
+    expect(podSpeechText('```js\nconst a = 1\n~~~\nまだコード\n```\n終わりです。')).toBe(
+      ['コードは画面で確認してください。', '終わりです。'].join('\n')
+    )
+  })
+
+  it('drops the whole of a URL with parentheses and a path with Japanese names', () => {
+    expect(podSpeechText('詳細は https://example.com/foo_(bar)?token=abc にあります')).toBe(
+      '詳細はリンクにあります。'
+    )
+    expect(podSpeechText('詳細は www.example.com/foo_(bar)?token=abc にあります')).toBe(
+      '詳細はリンクにあります。'
+    )
+    expect(podSpeechText('メモは /Users/me/資料/会議メモ.md に保存しました')).toBe(
+      'メモは会議メモに保存しました。'
+    )
+    expect(podSpeechText('/Users/me/資料/会議メモ.mdにあります')).toBe('会議メモにあります。')
+    expect(podSpeechText('資料/週次/会議メモ.md を見てください')).toBe('会議メモを見てください。')
+    expect(podSpeechText('はい/いいえで答えてください')).toBe('はい/いいえで答えてください。')
+  })
+
+  it('drops a commit of letters alone only where the words before say it is one', () => {
+    expect(podSpeechText('コミット deadbeef を作りました')).toBe('コミットを作りました。')
+    expect(podSpeechText('commit: deadbeef pushed')).toBe('commit: pushed。')
+    expect(podSpeechText('コミット `deadbeef` を戻す')).toBe('コミットを戻す。')
+    expect(podSpeechText('The defaced sign and deadbeef stay')).toBe(
+      'The defaced sign and deadbeef stay。'
+    )
+  })
+
+  it('reads a table without outer pipes as a table, within the row limit', () => {
+    const rows = Array.from({ length: 10 }, (_, index) => `行${index + 1} | 値`)
+    const lines = podSpeechText(['名前 | 値', '--- | ---', ...rows].join('\n')).split('\n')
+    expect(lines).toHaveLength(9)
+    expect(lines[0]).toBe('名前、値。')
+    expect(lines[8]).toBe('表の続きは画面で確認してください。')
+  })
+
   it('reads at most eight table rows', () => {
     const rows = Array.from({ length: 10 }, (_, index) => `| 行${index + 1} | 値 |`)
     const lines = podSpeechText(['| 名前 | 値 |', '|---|---|', ...rows].join('\n')).split('\n')
@@ -124,6 +172,25 @@ describe('podSpeechSentences', () => {
     const sentences = podSpeechSentences('はい。'.repeat(POD_SPEECH_MAX_SENTENCES + 5))
     expect(sentences).toHaveLength(POD_SPEECH_MAX_SENTENCES)
     expect(sentences.at(-1)).toBe('続きは画面で確認してください。')
+  })
+
+  it('keeps only the first piece of a long sentence short, and never leaves a lone mark', () => {
+    const long = 'あ'.repeat(1700)
+    const sentences = podSpeechSentences(long)
+    expect([...(sentences[0] ?? '')]).toHaveLength(POD_SPEECH_FIRST_CHARS)
+    expect(sentences.slice(1).every((each) => [...each].length <= POD_SPEECH_SENTENCE_CHARS)).toBe(
+      true
+    )
+    expect([...(sentences[1] ?? '')]).toHaveLength(POD_SPEECH_SENTENCE_CHARS)
+    expect(sentences).toHaveLength(Math.ceil((1700 - POD_SPEECH_FIRST_CHARS) / 90) + 1)
+    expect(sentences.join('')).toBe(long)
+    const ending = `${'い'.repeat(POD_SPEECH_FIRST_CHARS)}。」`
+    expect(podSpeechSentences(ending)).toEqual([ending])
+    const later = `前置き。${'う'.repeat(POD_SPEECH_SENTENCE_CHARS)}！`
+    expect(podSpeechSentences(later)).toEqual([
+      '前置き。',
+      `${'う'.repeat(POD_SPEECH_SENTENCE_CHARS)}！`
+    ])
   })
 
   it('drops pieces without words', () => {

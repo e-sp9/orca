@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest'
+import type { AgentSessionSubscribeEvent } from '../../../../src/shared/agent-session/agent-session-wire'
+import type {
+  AgentJournalItemBody,
+  AgentJournalRenderItem
+} from '../../../../src/shared/agent-session/journal/agent-session-journal-types'
 import type { PodMessage, PodTranscript } from '../core/pod-chat-model'
+import {
+  emptyPodTranscriptState,
+  podTranscriptView,
+  reducePodTranscript,
+  type PodTranscriptState
+} from '../core/pod-transcript'
 import {
   POD_SPEECH_AUTOPLAY_START,
   podSpeechAutoplayStep,
   type PodSpeechAutoplay
 } from './pod-speech-autoplay'
+import { podTimeline } from '../core/pod-timeline'
+import { podSpeechTurns } from './pod-speech-turns'
 
 const reply = (id: string, text = `${id} の返信です。`, streaming = false): PodMessage => ({
   kind: 'text',
@@ -22,11 +35,11 @@ const mine = (id: string): PodMessage => ({
   at: null,
   streaming: false
 })
-const transcript = (chatId: string, messages: PodMessage[]): PodTranscript => ({
+const transcript = (chatId: string, messages: PodMessage[], replying = false): PodTranscript => ({
   chatId,
   fence: 1,
   messages,
-  replying: false,
+  replying,
   ended: false
 })
 
@@ -36,7 +49,7 @@ function feeder(chatId = 'c1') {
   let snapshot: object = {}
   const step = (
     messages: PodMessage[],
-    options: { snapshot?: boolean; enabled?: boolean; chat?: string } = {}
+    options: { snapshot?: boolean; enabled?: boolean; chat?: string; replying?: boolean } = {}
   ) => {
     if (options.snapshot) {
       snapshot = {}
@@ -44,7 +57,7 @@ function feeder(chatId = 'c1') {
     const chat = options.chat ?? chatId
     const result = podSpeechAutoplayStep(state, {
       chatId: chat,
-      transcript: transcript(chat, messages),
+      transcript: transcript(chat, messages, options.replying),
       snapshot,
       enabled: options.enabled ?? true
     })
@@ -126,6 +139,166 @@ describe('podSpeechAutoplayStep', () => {
     expect(step([reply('a1'), reply('a2'), reply('a3'), reply('a4')])).toEqual(['a4'])
     expect(
       step([reply('a1'), reply('a2'), reply('a3'), reply('a4'), reply('a5'), reply('a6')])
-    ).toEqual(['a5', 'a6'])
+    ).toEqual(['a6'])
+  })
+
+  it('holds a running turn and reads only the reply it ends with', () => {
+    const step = feeder()
+    const asked = [mine('u1')]
+    expect(step(asked, { snapshot: true, replying: true })).toEqual([])
+    // projectPodMessages keeps only the turn's last row streaming, so the first finishes early.
+    expect(step([...asked, reply('p1', '調べています', true)], { replying: true })).toEqual([])
+    expect(
+      step([...asked, reply('p1', '調べています。'), reply('p2', '結果は', true)], {
+        replying: true
+      })
+    ).toEqual([])
+    expect(
+      step([...asked, reply('p1', '調べています。'), reply('p2', '結果は晴れです。')])
+    ).toEqual(['p2'])
+    expect(
+      step([...asked, reply('p1', '調べています。'), reply('p2', '結果は晴れです。')])
+    ).toEqual([])
+  })
+
+  it('reads nothing of a turn that ends in NO_REPLY, which the chat never shows', () => {
+    const step = feeder()
+    expect(step([mine('u1')], { snapshot: true, replying: true })).toEqual([])
+    expect(step([mine('u1'), reply('p1', '調べています', true)], { replying: true })).toEqual([])
+    // The quiet answer streams hidden: the progress row finishes while the turn still runs.
+    expect(step([mine('u1'), reply('p1', '調べています。')], { replying: true })).toEqual([])
+    expect(step([mine('u1'), reply('p1', '調べています。')])).toEqual([])
+  })
+
+  it('reads a turn that arrives whole by its last reply alone', () => {
+    const step = feeder()
+    expect(step([mine('u1')], { snapshot: true })).toEqual([])
+    expect(step([mine('u1'), reply('p1', '調べています。'), reply('p2', '晴れです。')])).toEqual([
+      'p2'
+    ])
+  })
+
+  it('treats a row loading above the last row shown as history, even after an empty start', () => {
+    const step = feeder()
+    expect(step([], { snapshot: true })).toEqual([])
+    expect(step([reply('a')])).toEqual(['a'])
+    expect(step([reply('a'), reply('c')])).toEqual(['c'])
+    expect(step([reply('a'), reply('b'), reply('c')])).toEqual([])
+  })
+
+  it('reads only the appended row when an older one loads in the same update', () => {
+    const step = feeder()
+    expect(step([reply('a')], { snapshot: true })).toEqual([])
+    expect(step([reply('a'), reply('c')])).toEqual(['c'])
+    expect(step([reply('a'), reply('b'), reply('c'), reply('d')])).toEqual(['d'])
+    expect(step([reply('a'), reply('b'), reply('b2'), reply('c'), reply('d')])).toEqual([])
+  })
+
+  it('still reads a reply seen being written when it finishes above a newer row', () => {
+    const step = feeder()
+    expect(step([reply('a')], { snapshot: true })).toEqual([])
+    expect(step([reply('a'), reply('w', '書いて', true), mine('u2')])).toEqual([])
+    expect(step([reply('a'), reply('w', '書き終えました。'), mine('u2')])).toEqual(['w'])
+  })
+})
+
+describe("podSpeechAutoplayStep on the host's own transcript", () => {
+  const entry = (
+    itemId: string,
+    sequence: number,
+    body: AgentJournalItemBody,
+    revision = 1
+  ): AgentJournalRenderItem => ({
+    itemId,
+    revision,
+    sequence,
+    observedAt: 1000 + sequence,
+    body,
+    turnScope: body.kind === 'turn' ? undefined : { kind: 'turn', turnItemId: 't' }
+  })
+  const say = (role: 'user' | 'assistant', text: string): AgentJournalItemBody => ({
+    kind: 'message',
+    role,
+    blocks: [{ type: 'text', text }]
+  })
+  const turn = (state: 'running' | 'completed'): AgentJournalItemBody => ({
+    kind: 'turn',
+    turnId: 't',
+    state
+  })
+  // Only what podTranscriptView reads; the page's other fields don't matter here.
+  const snapshotEvent = (items: AgentJournalRenderItem[]): AgentSessionSubscribeEvent =>
+    JSON.parse(
+      JSON.stringify({
+        type: 'snapshot',
+        sessionId: 's',
+        fence: 1,
+        page: { items, removedItemIds: [] }
+      })
+    )
+  const batchEvent = (items: AgentJournalRenderItem[]): AgentSessionSubscribeEvent =>
+    JSON.parse(
+      JSON.stringify({
+        type: 'batch',
+        sessionId: 's',
+        batch: { items, removedItemIds: [], submissions: [] }
+      })
+    )
+
+  function chat(answer: string) {
+    let host: PodTranscriptState = emptyPodTranscriptState('c1')
+    let state: PodSpeechAutoplay = POD_SPEECH_AUTOPLAY_START
+    // One host snapshot opens the chat; every later update is a live batch.
+    const snapshot = { read: 'snapshot' }
+    const apply = (event: AgentSessionSubscribeEvent) => {
+      host = reducePodTranscript(host, event)
+      const result = podSpeechAutoplayStep(state, {
+        chatId: 'c1',
+        transcript: { ...podTranscriptView(host), chatId: 'c1' },
+        snapshot,
+        enabled: true
+      })
+      state = result.state
+      return result.replies.map((each) => each.text)
+    }
+    return [
+      apply(
+        snapshotEvent([entry('u', 1, say('user', '天気は？')), entry('t', 2, turn('running'))])
+      ),
+      apply(batchEvent([entry('r1', 3, say('assistant', '調べています。'))])),
+      apply(batchEvent([entry('r2', 4, say('assistant', '結果は'))])),
+      apply(batchEvent([entry('r2', 4, say('assistant', answer), 2)])),
+      apply(batchEvent([entry('t', 2, turn('completed'), 2)]))
+    ]
+  }
+
+  it('reads the answer once the turn completes, never the progress before it', () => {
+    expect(chat('結果は晴れです。')).toEqual([[], [], [], [], ['結果は晴れです。']])
+  })
+
+  it('reads nothing when the turn ends in NO_REPLY', () => {
+    expect(chat('NO_REPLY')).toEqual([[], [], [], [], []])
+  })
+})
+
+describe('podSpeechTurns', () => {
+  const keys = (messages: PodMessage[], replying: boolean) => [
+    ...podSpeechTurns(podTimeline(messages, 0), replying).keys()
+  ]
+  const past = [mine('u1'), reply('a1', '前の答えです。')]
+
+  it('gives no speaker to the turn still running, and keeps one on every finished turn', () => {
+    // The running turn's progress has finished while its answer streams: the turn has no speaker.
+    const running = [
+      ...past,
+      mine('u2'),
+      reply('p1', '調べています。'),
+      reply('p2', '結果は', true)
+    ]
+    expect(keys(running, true)).toEqual(['a1'])
+    // Its answer hidden (NO_REPLY streaming), the progress alone ends the chat while it runs.
+    expect(keys([...past, mine('u2'), reply('p1', '調べています。')], true)).toEqual(['a1'])
+    expect(keys([...past, mine('u2'), reply('p1', '調べています。')], false)).toEqual(['a1', 'p1'])
+    expect(keys([...past, mine('u2')], true)).toEqual(['a1'])
   })
 })

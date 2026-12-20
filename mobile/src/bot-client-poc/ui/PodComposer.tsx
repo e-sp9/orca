@@ -70,7 +70,7 @@ export function ChatComposer({
   ...props
 }: Omit<ComponentProps<typeof PodComposer>, 'draftText'> & { draftText: PodDraftText }) {
   const text = useSyncExternalStore(draftText.subscribe, draftText.current, draftText.current)
-  // Typing (voice input too) or sending stops a reply being read aloud.
+  // Typing (voice input too) stops a reply being read aloud; a send stops it in usePodChatActions.
   const interrupt = usePodSpeechInterrupt()
   return (
     <PodComposer
@@ -79,10 +79,6 @@ export function ChatComposer({
       onDraftText={(next) => {
         interrupt()
         props.onDraftText(next)
-      }}
-      onSend={() => {
-        interrupt()
-        props.onSend()
       }}
     />
   )

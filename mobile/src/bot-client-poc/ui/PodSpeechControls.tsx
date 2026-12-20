@@ -5,14 +5,28 @@ import { useMemo, useSyncExternalStore } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import Svg, { Path, Rect } from 'react-native-svg'
 import { speechJa } from '../locales/pod-speech-ja'
-import type { PodSpeechState } from '../speech/pod-speech-session'
+import { podSpeechBarContent } from '../speech/pod-speech-bar'
 import { podSpeechTurnText, type PodSpeechTurn } from '../speech/pod-speech-turns'
 import { CloseIcon } from './PodIcons'
 import { usePodSpeech, usePodSpeechSession } from './pod-speech-context'
 import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
 
-/** The composer's round buttons. */
+/** The composer's round buttons, as drawn. */
 const ROUND = 38
+/** A reply's speaker, as drawn. */
+const SPEAKER = 28
+// What a finger can hit is a real 48 dp box around each drawing, laid over the row by negative
+// margins so the composer and the heading keep their height. A hitSlop would not do: Android takes
+// a touch outside a parent only within its children's laid-out overflow, which a hitSlop isn't.
+// The drawing is never flattened away (collapsable): while it has no tint it would be, and Android
+// then drew the tint it gains when on (or reading) without its rounded corners.
+const ROUND_OVERHANG = (POD_MIN_TAP_TARGET - ROUND) / 2
+const SPEAKER_OVERHANG = (POD_MIN_TAP_TARGET - SPEAKER) / 2
+/** The heading sits 9 above its bubble (pod-message-styles' author): the speaker's box reaches a
+ *  little higher than lower, so it stops short of the bubble's text. */
+const SPEAKER_LIFT = 2
+/** Beside the toggle, the input's and the send button's own targets (its hitSlop is 6) stay clear. */
+const ROUND_SIDE = -2
 const NO_SUBSCRIPTION = () => () => {}
 const NO_KEY = () => null
 
@@ -71,35 +85,24 @@ export function PodSpeechToggle() {
       accessibilityLabel={speechJa.handsfree}
       accessibilityHint={speechJa.handsfreeHint}
       accessibilityState={{ checked: on }}
-      hitSlop={6}
       onPress={() => {
         if (!on) {
           speech.unlock?.()
         }
         speech.session.setHandsfree(!on)
       }}
-      style={({ pressed }) => [styles.round, on && styles.roundOn, pressed && styles.pressed]}
+      style={styles.roundTarget}
     >
-      <SpeakerIcon color={on ? theme.accent : theme.ink} waves={on} />
+      {({ pressed }) => (
+        <View
+          collapsable={false}
+          style={[styles.round, on && styles.roundOn, pressed && styles.pressed]}
+        >
+          <SpeakerIcon color={on ? theme.accent : theme.ink} waves={on} />
+        </View>
+      )}
     </Pressable>
   )
-}
-
-type BarContent = { text: string; action: 'stop' | 'retry' | null; failed: boolean }
-
-function barContent(state: PodSpeechState): BarContent | null {
-  if (state.failure) {
-    return { text: state.failure, action: 'retry', failed: true }
-  }
-  const fetching =
-    state.model === 'preparing'
-      ? speechJa.fetching(state.progress === null ? null : Math.round(state.progress * 100))
-      : null
-  if (state.current) {
-    const text = state.current.playing ? speechJa.speaking : (fetching ?? speechJa.waiting)
-    return { text, action: 'stop', failed: false }
-  }
-  return state.handsfree && fetching ? { text: fetching, action: null, failed: false } : null
 }
 
 /** Above the composer while there is something to say: reading, fetching the model, a failure. */
@@ -107,7 +110,7 @@ export function PodSpeechBar() {
   const speech = usePodSpeech()
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
-  const content = speech ? barContent(speech.state) : null
+  const content = speech ? podSpeechBarContent(speech.state) : null
   if (!speech || !content) {
     return null
   }
@@ -174,7 +177,6 @@ export function PodSpeechReplyButton({ turn }: { turn: PodSpeechTurn }) {
       testID={`pod-speech-reply-${turn.ids[0] ?? turn.key}`}
       accessibilityRole="button"
       accessibilityLabel={active ? speechJa.stopReply : speechJa.play}
-      hitSlop={10}
       onPress={() => {
         if (active) {
           session.stop()
@@ -183,16 +185,19 @@ export function PodSpeechReplyButton({ turn }: { turn: PodSpeechTurn }) {
         speech.unlock?.()
         session.speak(turn.key, podSpeechTurnText(turn), 'manual')
       }}
-      style={({ pressed }) => [
-        styles.reply,
-        active && styles.replyActive,
-        pressed && styles.pressed
-      ]}
+      style={styles.replyTarget}
     >
-      {active ? (
-        <StopIcon color={theme.accent} size={13} />
-      ) : (
-        <SpeakerIcon color={theme.ink3} size={16} waves />
+      {({ pressed }) => (
+        <View
+          collapsable={false}
+          style={[styles.reply, active && styles.replyActive, pressed && styles.pressed]}
+        >
+          {active ? (
+            <StopIcon color={theme.accent} size={13} />
+          ) : (
+            <SpeakerIcon color={theme.ink3} size={16} waves />
+          )}
+        </View>
       )}
     </Pressable>
   )
@@ -200,6 +205,14 @@ export function PodSpeechReplyButton({ turn }: { turn: PodSpeechTurn }) {
 
 function createStyles(theme: PodTheme) {
   return StyleSheet.create({
+    roundTarget: {
+      width: POD_MIN_TAP_TARGET,
+      height: POD_MIN_TAP_TARGET,
+      marginVertical: -ROUND_OVERHANG,
+      marginHorizontal: ROUND_SIDE,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
     round: {
       width: ROUND,
       height: ROUND,
@@ -241,11 +254,22 @@ function createStyles(theme: PodTheme) {
       alignItems: 'center',
       justifyContent: 'center'
     },
-    reply: {
+    replyTarget: {
+      width: POD_MIN_TAP_TARGET,
+      height: POD_MIN_TAP_TARGET,
       marginLeft: 'auto',
-      width: 28,
-      height: 28,
-      borderRadius: 14,
+      marginRight: -SPEAKER_OVERHANG,
+      marginTop: -SPEAKER_OVERHANG - SPEAKER_LIFT,
+      marginBottom: -SPEAKER_OVERHANG + SPEAKER_LIFT,
+      // The drawing stays where the heading's row centres it.
+      paddingTop: SPEAKER_LIFT * 2,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
+    reply: {
+      width: SPEAKER,
+      height: SPEAKER,
+      borderRadius: SPEAKER / 2,
       alignItems: 'center',
       justifyContent: 'center'
     },

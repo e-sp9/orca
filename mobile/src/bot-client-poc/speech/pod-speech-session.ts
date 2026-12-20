@@ -30,10 +30,13 @@ export type PodSpeechEngine<C extends PodSpeechClip> = {
 }
 
 export type PodSpeechPlayer<C extends PodSpeechClip> = {
-  /** 'stopped' when `stop` cut it short or the platform took the audio away (a call, voice input);
-   *  rejects when the platform could not play it. */
-  play(clip: C): Promise<'ended' | 'stopped'>
+  /** Plays one sentence of the reading `epoch`. 'stopped' when `stop` cut it short or the platform
+   *  took the audio away (a call, voice input); rejects when the platform could not play it. */
+  play(clip: C, epoch: number): Promise<'ended' | 'stopped'>
   stop(): void
+  /** Calls `listener` with a reading's epoch when the platform took the audio away from it, even
+   *  between two of its sentences: nothing more of that reading may play. */
+  onInterrupted?(listener: (epoch: number) => void): () => void
 }
 
 export type PodSpeechSource = 'auto' | 'manual'
@@ -52,18 +55,26 @@ export type PodSpeechState = {
 
 export type PodSpeechMetric =
   | { kind: 'prepared'; ms: number; cached: boolean; bytes: number }
-  | { kind: 'first-audio'; ms: number; cold: boolean; key: string }
+  /** From the request to read a reply (before its text is cut into sentences) to handing its first
+   *  sentence to the player; sent only once that sentence played to its end, so a sentence the
+   *  platform kept silent (no audio focus) is never counted. When the sound itself began is the
+   *  player's to tell. */
+  | { kind: 'first-play'; ms: number; cold: boolean; key: string }
 
 export type PodSpeechSession = {
   getState(): PodSpeechState
   subscribe(listener: () => void): () => void
   /** On: prepares the model (downloading it the first time) and reads new replies from then on. */
   setHandsfree(on: boolean): void
+  /** The chat on screen, null while none is. Another one stops what is being read and forgets a
+   *  failure, so a retry never reads another chat's reply. */
+  setChat(chatId: string | null): void
   /** `manual` stops whatever is being read and reads this; `auto` (hands-free only) waits its turn. */
   speak(key: string, text: string, source: PodSpeechSource): void
   /** Stops now: the sentence playing, the ones synthesized ahead and the replies waiting. */
   stop(): void
-  /** Prepares the model again after a failure, then reads what failed when it was a tap. */
+  /** Prepares the model again after a failure, then reads what failed when it was a tap in this
+   *  chat. */
   retry(): void
   /** Hides the failure; hands-free turns off, since it can't read without the model. */
   dismissFailure(): void
@@ -95,9 +106,11 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
     failure: null
   }
   let epoch = 0
+  let chat: string | null = null
   let queue: { key: string; text: string }[] = []
   let preparing: Promise<boolean> | null = null
-  let failed: { key: string; text: string } | null = null
+  /** The reading a retry starts again, in the chat it failed in. */
+  let failed: { key: string; text: string; chat: string | null } | null = null
   let disposed = false
 
   const set = (patch: Partial<PodSpeechState>) => {
@@ -149,7 +162,7 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
   })
 
   /** Moves the epoch on: nothing started before plays from here. */
-  const cancel = (): number => {
+  function cancel(): number {
     epoch += 1
     queue = []
     player.stop()
@@ -159,6 +172,14 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
     }
     return epoch
   }
+
+  // The platform took the audio away (a call, voice input): the whole reading stops, the sentences
+  // synthesized ahead and the replies waiting included.
+  const unsubscribeInterrupted = player.onInterrupted?.((lost) => {
+    if (lost === epoch) {
+      cancel()
+    }
+  })
 
   const next = (mine: number) => {
     if (mine !== epoch) {
@@ -171,21 +192,24 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
   }
 
   const run = (key: string, text: string, source: PodSpeechSource, mine: number) => {
+    const started = now()
     const sentences = podSpeechSentences(podSpeechText(text))
     if (sentences.length === 0) {
       next(mine)
       return
     }
-    set({ current: { key, source, playing: false } })
-    const started = now()
+    // A new reading replaces an earlier one's failure: its bar shows this reading and its stop.
+    failed = null
+    set({ current: { key, source, playing: false }, failure: null })
     const cold = state.model !== 'ready'
+    const at = chat
     void (async () => {
       const ready = await prepare()
       if (mine !== epoch) {
         return
       }
       if (!ready) {
-        failed = source === 'manual' ? { key, text } : null
+        failed = source === 'manual' ? { key, text, chat: at } : null
         queue = []
         set({ current: null })
         return
@@ -204,8 +228,8 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
       }
       /** A sentence that failed to synthesize may mean the engine is gone: prepare it again. */
       const fail = (engineLost: boolean) => {
-        failed = { key, text }
         cancel()
+        failed = { key, text, chat: at }
         set({ model: engineLost ? 'cold' : state.model, failure: speechJa.failedSpeech })
       }
       fill()
@@ -222,13 +246,17 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
         if (!result.clip) {
           continue
         }
-        if (!state.current?.playing) {
+        const first = !state.current?.playing
+        if (first) {
           set({ current: { key, source, playing: true } })
-          options.onMetric?.({ kind: 'first-audio', ms: now() - started, cold, key })
         }
-        const played = await player.play(result.clip).catch(() => 'failed' as const)
+        const handed = now() - started
+        const played = await player.play(result.clip, mine).catch(() => 'failed' as const)
         if (mine !== epoch) {
           return
+        }
+        if (first && played === 'ended') {
+          options.onMetric?.({ kind: 'first-play', ms: handed, cold, key })
         }
         if (played !== 'ended') {
           if (played === 'failed') {
@@ -270,9 +298,18 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
           : { handsfree: false }
       )
     },
+    setChat(next) {
+      if (next === chat) {
+        return
+      }
+      chat = next
+      cancel()
+      failed = null
+      // A failed download is tried again by the next reading (hands-free stays as it was).
+      set({ failure: null, model: state.model === 'failed' ? 'cold' : state.model })
+    },
     speak(key, text, source) {
       if (source === 'manual') {
-        failed = null
         run(key, text, source, cancel())
         return
       }
@@ -291,7 +328,7 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
       cancel()
     },
     retry() {
-      const again = failed
+      const again = failed?.chat === chat ? failed : null
       failed = null
       set({ failure: null })
       if (again) {
@@ -311,6 +348,7 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
     },
     dispose() {
       unsubscribeLost?.()
+      unsubscribeInterrupted?.()
       cancel()
       disposed = true
       listeners.clear()

@@ -32,8 +32,9 @@ import { PodReplyReveal, type PodRevealArrival } from './PodReplyReveal'
 import { PodMarkdown } from './PodMarkdown'
 import { PodApprovalCard, PodAskCard, type PodPromptControls } from './PodPromptCards'
 import { usePodMessageStyles } from './pod-message-styles'
-import { podSpeechTurns, type PodSpeechTurn } from '../speech/pod-speech-turns'
+import type { PodSpeechTurn } from '../speech/pod-speech-turns'
 import { PodSpeechReplyButton } from './PodSpeechControls'
+import { usePodSpeechTurns } from './use-pod-speech-chat'
 
 type Author = { name: string; glyph: PodGlyph }
 function ReplyHeading({
@@ -79,12 +80,15 @@ export function PodTimelineView({
   entries,
   handlers,
   highlightId,
-  onRowLayout
+  onRowLayout,
+  replying = false
 }: {
   author?: Author
   arrival?: PodRevealArrival
   entries: readonly PodTimelineEntry[]
   handlers: PodMessageHandlers
+  /** The bot is still replying: its running turn has no speaker yet. */
+  replying?: boolean
   /** The row a search inside the chat stopped on: a soft band behind it. */
   highlightId?: string | null
   /** Where each row sits in the scroll content (top and height): a waiting card is jumped back to,
@@ -109,11 +113,7 @@ export function PodTimelineView({
     [loadImage]
   )
   const prompts = useMemo(() => ({ ...actions, answers }), [actions, answers])
-  const shownTurns = useRef<ReadonlyMap<string, PodSpeechTurn>>(new Map())
-  const turns = useMemo(() => podSpeechTurns(entries, shownTurns.current), [entries])
-  useLayoutEffect(() => {
-    shownTurns.current = turns
-  })
+  const turns = usePodSpeechTurns(entries, replying)
   const layout = useCallback(
     (id: string, top: number, height: number, waiting: boolean) =>
       latest.current.onRowLayout?.(id, top, height, waiting),

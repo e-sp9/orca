@@ -8,7 +8,13 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { File } from 'expo-file-system'
 import { WebView } from 'react-native-webview'
-import { createPodSpeechBridge, podSpeechReply } from '../speech/pod-speech-bridge'
+import {
+  createPodSpeechBridge,
+  POD_SPEECH_MAX_BASE64,
+  POD_SPEECH_MAX_MESSAGE,
+  podSpeechBase64Length,
+  podSpeechReply
+} from '../speech/pod-speech-bridge'
 import { createPodSpeechSession } from '../speech/pod-speech-session'
 import type { PodSpeechValue } from '../ui/pod-speech-context'
 import { POD_CHAT_DEMO_ENABLED } from './pod-chat-entry-flag'
@@ -19,10 +25,18 @@ const PAGE_ORIGIN = 'https://sabo-speech.invalid'
 const PAGE_URL = `${PAGE_ORIGIN}/`
 const ENGINE = 'asset:///sabo-speech/engine.html'
 const GENERATION_MARK = '"__POD_SPEECH_GENERATION__"'
-const isText = (audio: unknown): audio is string => typeof audio === 'string'
+/** 16-bit PCM in base64 of exactly `frames` samples. */
+const isPcm = (audio: unknown, frames: number): audio is string =>
+  typeof audio === 'string' &&
+  audio.length <= POD_SPEECH_MAX_BASE64 &&
+  audio.length === podSpeechBase64Length(frames)
 
-/** A message from the page: its generation and type, and the whole of it for the bridge. */
+/** A message from the page: its generation and type, and the whole of it for the bridge. One too
+ *  long to be the page's is dropped before it is parsed. */
 function pageMessage(data: string): { generation: unknown; type: unknown; value: object } | null {
+  if (data.length > POD_SPEECH_MAX_MESSAGE) {
+    return null
+  }
   let value: unknown
   try {
     value = JSON.parse(data)
@@ -42,20 +56,28 @@ export function usePodSpeechEngine(): {
 } {
   const view = useRef<WebView>(null)
   const mounted = useRef(false)
-  const generation = useRef(0)
+  /** The generation the bridge woke last; a page of any other is torn down or never shown. */
+  const woken = useRef(0)
   const [page, setPage] = useState<{ generation: number; html: string } | null>(null)
   const bridge = useMemo(() => {
     const created = createPodSpeechBridge<string>({
-      wake() {
-        const mine = ++generation.current
+      wake(mine) {
+        woken.current = mine
         void new File(ENGINE).text().then(
           (html) => {
-            if (mounted.current && mine === generation.current) {
+            if (mounted.current && mine === woken.current) {
               setPage({ generation: mine, html: html.replace(GENERATION_MARK, String(mine)) })
             }
           },
-          () => created.lost('The speech page is missing from this build')
+          () => created.lost('The speech page is missing from this build', mine)
         )
+      },
+      // An engine that stopped answering: its page goes, and the next wake mounts a new one.
+      discard() {
+        woken.current = 0
+        if (mounted.current) {
+          setPage(null)
+        }
       },
       send(command) {
         if (!view.current) {
@@ -91,9 +113,9 @@ export function usePodSpeechEngine(): {
   const speech = useMemo(() => (session ? { session } : undefined), [session])
 
   const restart = (stopped: number) => {
-    if (mounted.current && stopped === generation.current) {
-      generation.current += 1
-      bridge.lost('The speech page stopped')
+    if (mounted.current && stopped === woken.current) {
+      woken.current = 0
+      bridge.lost('The speech page stopped', stopped)
       setPage(null)
     }
   }
@@ -115,17 +137,22 @@ export function usePodSpeechEngine(): {
             return
           }
           const message = pageMessage(nativeEvent.data)
-          if (!message || message.generation !== page.generation) {
+          // A late message from a page torn down (or about to be) is dropped here and by the bridge.
+          if (
+            !message ||
+            message.generation !== page.generation ||
+            page.generation !== woken.current
+          ) {
             return
           }
           if (message.type === 'hello') {
-            bridge.opened()
+            bridge.opened(page.generation)
           } else if (message.type === 'lost') {
             restart(page.generation)
           } else {
-            const reply = podSpeechReply(message.value, isText)
+            const reply = podSpeechReply(message.value, isPcm)
             if (reply) {
-              bridge.receive(reply)
+              bridge.receive(reply, page.generation)
             }
           }
         }}

@@ -12,6 +12,7 @@ import type {
 } from '../core/pod-chat-model'
 import type { PodHostCardRead } from '../core/pod-answer-state'
 import { usePodCardAnswers } from './use-pod-card-answers'
+import { usePodSpeechInterrupt } from './use-pod-speech-chat'
 import {
   POD_IMAGE_MAX_COUNT,
   PodImageCountError,
@@ -71,6 +72,8 @@ export function usePodChatActions(args: {
   const images = useSyncExternalStore(subscribe, () => read().draft.images)
   const pending = useSyncExternalStore(subscribe, () => read().outbox)
   const { answers, answer } = usePodCardAnswers(args)
+  // A send going out (from the composer or the failed bar's resend) stops a reply being read aloud.
+  const interruptSpeech = usePodSpeechInterrupt()
   const pickingScope = useSyncExternalStore(subscribePicker, readPickerScope, readPickerScope)
   const picker: PodPickerState =
     pickingScope === null ? 'idle' : pickingScope === scope ? 'attaching' : 'other-chat'
@@ -97,6 +100,7 @@ export function usePodChatActions(args: {
       return
     }
     update(() => started.compose)
+    interruptSpeech()
     const { payload } = started
     const operationId = started.compose.outbox?.operationId
     const { hostId } = facade.getHost()

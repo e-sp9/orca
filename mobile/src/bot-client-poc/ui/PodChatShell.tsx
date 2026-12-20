@@ -119,7 +119,8 @@ export function PodChatShell(
     botList,
     reloadThreads: threadState.reloadLive,
     connected: host.state === 'connected',
-    chatOnScreen: wide || !showMobileList
+    // The profile covers the chat: nothing in it is read, and what was being read stops.
+    chatOnScreen: (wide || !showMobileList) && !profileShown
   })
   const actions = usePodChatActions({
     facade,

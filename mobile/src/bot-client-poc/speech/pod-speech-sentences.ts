@@ -15,48 +15,58 @@ export const POD_SPEECH_SENTENCE_CHARS = 90
 export const POD_SPEECH_MAX_SENTENCES = 40
 const OPENERS = '「『（(【〈《“‘'
 
-/** Cuts a sentence that runs past `limit` after 、 and the like, then by length. */
-function shorter(sentence: string, limit: number): string[] {
+/** Adds `piece` to `pieces`, or onto the last one when it has no words of its own (a lone 。 or 」).
+ *  Such a tail runs one or two marks past the limit rather than leaving a piece the voice skips. */
+function pushPiece(pieces: string[], piece: string): void {
+  if (pieces.length > 0 && !hasWords(piece)) {
+    pieces[pieces.length - 1] += piece
+  } else if (piece) {
+    pieces.push(piece)
+  }
+}
+
+/** Cuts a sentence after 、 and the like, then by length: the first piece within `first`, every
+ *  later one within `rest`. */
+function shorter(sentence: string, first: number, rest: number): string[] {
   const chars = [...sentence]
-  if (chars.length <= limit) {
+  if (chars.length <= first) {
     return [sentence]
   }
-  const clauses: string[] = []
-  let clause = ''
+  const clauses: string[][] = []
+  let clause: string[] = []
   for (const char of chars) {
-    clause += char
+    clause.push(char)
     if ('、，,；;：:'.includes(char)) {
       clauses.push(clause)
-      clause = ''
+      clause = []
     }
   }
-  if (clause) {
+  if (clause.length > 0) {
     clauses.push(clause)
   }
   const pieces: string[] = []
-  let piece = ''
+  let piece: string[] = []
+  const limit = () => (pieces.length === 0 ? first : rest)
+  const close = () => {
+    pushPiece(pieces, piece.join(''))
+    piece = []
+  }
   for (const each of clauses) {
-    if (piece && [...piece].length + [...each].length > limit) {
-      pieces.push(piece)
-      piece = ''
+    if (piece.length > 0 && piece.length + each.length > limit()) {
+      close()
     }
-    if ([...each].length <= limit) {
-      piece += each
-      continue
+    let at = 0
+    // A clause longer than the room left is cut by length; a tail without words stays on.
+    while (each.length - at > limit() - piece.length) {
+      const room = limit() - piece.length
+      const cut = hasWords(each.slice(at + room).join('')) ? room : each.length - at
+      piece.push(...each.slice(at, at + cut))
+      at += cut
+      close()
     }
-    const letters = [...each]
-    for (let at = 0; at < letters.length; at += limit) {
-      const part = letters.slice(at, at + limit).join('')
-      if (at + limit < letters.length) {
-        pieces.push(part)
-      } else {
-        piece = part
-      }
-    }
+    piece.push(...each.slice(at))
   }
-  if (piece) {
-    pieces.push(piece)
-  }
+  close()
   return pieces
 }
 
@@ -111,7 +121,8 @@ export function podSpeechSentences(text: string): string[] {
   for (const sentence of splitSentences(text)) {
     for (const piece of shorter(
       sentence,
-      out.length === 0 ? POD_SPEECH_FIRST_CHARS : POD_SPEECH_SENTENCE_CHARS
+      out.length === 0 ? POD_SPEECH_FIRST_CHARS : POD_SPEECH_SENTENCE_CHARS,
+      POD_SPEECH_SENTENCE_CHARS
     )) {
       if (hasWords(piece)) {
         out.push(piece.trim())

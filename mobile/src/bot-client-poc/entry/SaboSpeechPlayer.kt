@@ -23,12 +23,17 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.atomic.AtomicInteger
 
 private const val TAG = "SaboSpeech"
 // The next sentence is usually synthesized by then; keeping the focus that long keeps music ducked
 // between sentences instead of swelling back for a moment.
 private const val RELEASE_AFTER_MS = 1500L
+/** chibi-tts speaks at 24 kHz; a sentence is a few seconds, so a minute is far past any. */
+private const val SAMPLE_RATE = 24_000
+private const val MAX_FRAMES = SAMPLE_RATE * 60
+private const val DUCKED_VOLUME = 0.3f
+/** Sent to JS with a reading's epoch when the platform took the audio away from it. */
+private const val INTERRUPTED = "SaboSpeechInterrupted"
 
 class SaboSpeechPackage : ReactPackage {
   override fun createNativeModules(context: ReactApplicationContext): List<NativeModule> =
@@ -39,20 +44,31 @@ class SaboSpeechPackage : ReactPackage {
 }
 
 /**
- * Plays Sabo's read-aloud sentences (16-bit mono PCM) one at a time with transient, duckable audio
- * focus. Losing the focus (a call, voice input, an assistant) stops at once, as does `stop`: every
- * stop moves the generation on, and a sentence of an older generation never starts or keeps playing.
+ * Plays Sabo's read-aloud sentences (16-bit mono PCM at 24 kHz) one at a time with transient,
+ * duckable audio focus. Each sentence comes with its reading's epoch. `stop` ends every reading
+ * handed over so far; losing the focus (a call, voice input, an assistant) does the same, even
+ * between two sentences, and tells JS which reading it took, so the sentences synthesized ahead
+ * and the replies waiting stop too. A ducking request lowers every sentence until the focus is
+ * given back.
  */
-class SaboSpeechPlayerModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+class SaboSpeechPlayerModule(private val context: ReactApplicationContext) :
+  ReactContextBaseJavaModule(context) {
   override fun getName() = "SaboSpeechPlayer"
 
   private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
   private val playback = Executors.newSingleThreadExecutor()
   private val main = Handler(Looper.getMainLooper())
-  private val generation = AtomicInteger()
   private val lock = Any()
+  /** Readings below this epoch were stopped or lost the focus: none of their sentences plays. */
+  @Volatile private var floor = 0L
+  /** The reading whose sentence was handed over last. */
+  @Volatile private var latest = -1L
+  /** The reading whose first sound was timed already. */
+  @Volatile private var timed = -1L
   private var track: AudioTrack? = null
   private var focused = false
+  private var ducked = false
+  /** An AudioFocusRequest from Android 8 on; typed loosely so older versions never load the class. */
   private var focusRequest: Any? = null
   private val attributes =
     AudioAttributes.Builder()
@@ -64,41 +80,90 @@ class SaboSpeechPlayerModule(context: ReactApplicationContext) : ReactContextBas
     AudioManager.OnAudioFocusChangeListener { change ->
       when (change) {
         AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-          Log.i(TAG, "audio focus lost ($change): stopping")
+          val lost = latest
+          Log.i(TAG, "audio focus lost ($change): stopping reading $lost")
+          // The system took it: it is not ours to keep, and a GAIN must not bring the reading back.
+          dropFocus()
           stopNow()
+          if (lost >= 0) {
+            runCatching { context.emitDeviceEvent(INTERRUPTED, lost.toDouble()) }
+          }
         }
-        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> synchronized(lock) { track?.setVolume(0.3f) }
-        AudioManager.AUDIOFOCUS_GAIN -> synchronized(lock) { track?.setVolume(1f) }
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
+          synchronized(lock) {
+            ducked = true
+            track?.setVolume(DUCKED_VOLUME)
+          }
+        AudioManager.AUDIOFOCUS_GAIN ->
+          synchronized(lock) {
+            ducked = false
+            track?.setVolume(1f)
+          }
       }
     }
 
-  /** Resolves "ended" once the sentence has played, "stopped" when a stop or lost focus cut it. */
+  private fun alive(epoch: Long) = epoch >= floor
+
+  /**
+   * Plays one sentence of reading `epoch`: resolves "ended" once it has played, "stopped" when a
+   * stop or lost focus cut it (or the focus was refused); rejects audio that is not 24 kHz PCM of
+   * `frames` samples, and a sentence the device could not play to its end.
+   */
   @ReactMethod
-  fun play(pcm16: String, sampleRate: Double, promise: Promise) {
-    val mine = generation.get()
+  fun play(pcm16: String, sampleRate: Double, frames: Double, epoch: Double, promise: Promise) {
+    val handed = SystemClock.elapsedRealtime()
+    val count = frames.toInt()
+    if (
+      sampleRate != SAMPLE_RATE.toDouble() ||
+      count.toDouble() != frames ||
+      count <= 0 ||
+      count > MAX_FRAMES ||
+      epoch.toLong().toDouble() != epoch ||
+      epoch < 0 ||
+      pcm16.length != base64Length(count)
+    ) {
+      promise.reject("sabo_speech_audio", "Not 24 kHz 16-bit audio of the frames given")
+      return
+    }
+    val mine = epoch.toLong()
+    if (!alive(mine)) {
+      promise.resolve("stopped")
+      return
+    }
+    synchronized(lock) {
+      if (mine > latest) {
+        latest = mine
+      }
+    }
     main.removeCallbacks(release)
     try {
-      playback.execute { playClip(mine, pcm16, sampleRate.toInt(), promise) }
+      playback.execute { playClip(mine, pcm16, count, handed, promise) }
     } catch (error: RejectedExecutionException) {
       promise.resolve("stopped")
     }
   }
 
+  /** Ends every reading handed over so far. */
   @ReactMethod
   fun stop() {
     stopNow()
   }
 
   override fun invalidate() {
+    synchronized(lock) { floor = Long.MAX_VALUE }
     stopNow()
     playback.shutdown()
     super.invalidate()
   }
 
+  private fun base64Length(frames: Int) = (frames * 2 + 2) / 3 * 4
+
   private fun stopNow() {
     val stoppedAt = SystemClock.elapsedRealtime()
-    generation.incrementAndGet()
     synchronized(lock) {
+      if (floor <= latest) {
+        floor = latest + 1
+      }
       track?.let { playing ->
         runCatching {
           playing.pause()
@@ -111,63 +176,89 @@ class SaboSpeechPlayerModule(context: ReactApplicationContext) : ReactContextBas
     main.post(release)
   }
 
-  private fun playClip(mine: Int, pcm16: String, rate: Int, promise: Promise) {
-    if (mine != generation.get()) {
+  private fun playClip(mine: Long, pcm16: String, frames: Int, handed: Long, promise: Promise) {
+    if (!alive(mine)) {
       promise.resolve("stopped")
       return
     }
     val samples =
       try {
-        val bytes = Base64.decode(pcm16, Base64.DEFAULT)
-        ShortArray(bytes.size / 2).also {
+        val bytes = Base64.decode(pcm16, Base64.NO_WRAP)
+        if (bytes.size != frames * 2) {
+          throw IllegalArgumentException("${bytes.size} bytes for $frames frames")
+        }
+        ShortArray(frames).also {
           ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it)
         }
       } catch (error: IllegalArgumentException) {
         promise.reject("sabo_speech_audio", error)
         return
       }
-    if (samples.isEmpty() || !holdFocus()) {
-      promise.resolve(if (samples.isEmpty()) "ended" else "stopped")
+    if (!holdFocus()) {
+      promise.resolve("stopped")
       return
     }
-    val clip =
-      try {
+    // Every way out but a sentence played to its end gives the focus back at once.
+    var ended = false
+    var clip: AudioTrack? = null
+    try {
+      val built =
         AudioTrack.Builder()
           .setAudioAttributes(attributes)
           .setAudioFormat(
             AudioFormat.Builder()
               .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-              .setSampleRate(rate)
+              .setSampleRate(SAMPLE_RATE)
               .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
               .build()
           )
           .setTransferMode(AudioTrack.MODE_STATIC)
-          .setBufferSizeInBytes(samples.size * 2)
+          .setBufferSizeInBytes(frames * 2)
           .build()
-      } catch (error: Exception) {
-        promise.reject("sabo_speech_track", error)
+      clip = built
+      val written = built.write(samples, 0, frames)
+      if (written != frames) {
+        throw IllegalStateException("wrote $written of $frames samples")
+      }
+      val started =
+        synchronized(lock) {
+          if (alive(mine)) {
+            track = built
+            built.setVolume(if (ducked) DUCKED_VOLUME else 1f)
+            built.play()
+            true
+          } else {
+            false
+          }
+        }
+      if (!started) {
+        promise.resolve("stopped")
         return
       }
-    try {
-      clip.write(samples, 0, samples.size)
-      synchronized(lock) {
-        if (mine != generation.get()) {
-          promise.resolve("stopped")
-          return
-        }
-        track = clip
-        clip.play()
-      }
       // A device that never moves the playback head must not hold the reading forever.
-      val deadline = SystemClock.elapsedRealtime() + samples.size * 1000L / rate + 2000L
+      val deadline = SystemClock.elapsedRealtime() + frames * 1000L / SAMPLE_RATE + 2000L
       while (
-        mine == generation.get() &&
-        clip.playbackHeadPosition < samples.size &&
+        alive(mine) &&
+        built.playbackHeadPosition < frames &&
         SystemClock.elapsedRealtime() < deadline
       ) {
+        if (timed != mine && built.playbackHeadPosition > 0) {
+          timed = mine
+          Log.i(TAG, "first sound ${SystemClock.elapsedRealtime() - handed} ms after play")
+        }
         Thread.sleep(10)
       }
-      promise.resolve(if (mine == generation.get()) "ended" else "stopped")
+      when {
+        !alive(mine) -> promise.resolve("stopped")
+        built.playbackHeadPosition >= frames -> {
+          ended = true
+          promise.resolve("ended")
+        }
+        else ->
+          throw IllegalStateException(
+            "played ${built.playbackHeadPosition} of $frames samples before the deadline"
+          )
+      }
     } catch (error: Exception) {
       promise.reject("sabo_speech_play", error)
     } finally {
@@ -176,10 +267,16 @@ class SaboSpeechPlayerModule(context: ReactApplicationContext) : ReactContextBas
           track = null
         }
       }
-      runCatching { clip.stop() }
-      clip.release()
+      clip?.let { done ->
+        runCatching { done.stop() }
+        done.release()
+      }
       main.removeCallbacks(release)
-      main.postDelayed(release, RELEASE_AFTER_MS)
+      if (ended && alive(mine)) {
+        main.postDelayed(release, RELEASE_AFTER_MS)
+      } else {
+        main.post(release)
+      }
     }
   }
 
@@ -206,13 +303,24 @@ class SaboSpeechPlayerModule(context: ReactApplicationContext) : ReactContextBas
           )
         }
       focused = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+      ducked = false
       Log.i(TAG, "audio focus ${if (focused) "granted" else "refused"}")
       focused
     }
 
+  /** Gives the focus back once nothing plays. */
   private fun abandonFocus() {
     synchronized(lock) {
-      if (!focused || track != null) {
+      if (focused && track == null) {
+        dropFocus()
+        Log.i(TAG, "audio focus released")
+      }
+    }
+  }
+
+  private fun dropFocus() {
+    synchronized(lock) {
+      if (!focused) {
         return
       }
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -221,7 +329,7 @@ class SaboSpeechPlayerModule(context: ReactApplicationContext) : ReactContextBas
         @Suppress("DEPRECATION") audio.abandonAudioFocus(focusListener)
       }
       focused = false
-      Log.i(TAG, "audio focus released")
+      ducked = false
     }
   }
 }
