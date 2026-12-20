@@ -64,6 +64,22 @@ describe('streaming', () => {
     expect(performance.now() - started).toBeLessThan(1_000)
   })
 
+  it.each([
+    ['after a paragraph', '説明\n\n    **literal'],
+    ['in a quote', '> 説明\n>\n>     **literal'],
+    ['in a list', '- 説明\n\n      **literal'],
+    ['with tab indentation', '説明\r\n\r\n\t**literal'],
+    ['in a quoted tilde fence', '> ~~~\n> **literal'],
+    ['after a blank line in a list fence', '- ```\n  code\n\n  **literal']
+  ])('keeps trailing code literal %s', (_label, source) => {
+    expect(podCloseStreamingTail(source)).toBe(source)
+  })
+
+  it('closes emphasis in an indented paragraph continuation', () => {
+    const source = '説明\n    **太字'
+    expect(podCloseStreamingTail(source)).toBe(`${source}**`)
+  })
+
   it('skips completion when closing the tail would exceed the Markdown character budget', () => {
     const tail = '\n\n**open'
     const fits = 'x'.repeat(POD_MARKDOWN_MAX_CHARS - tail.length - 2) + tail

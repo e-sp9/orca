@@ -2,7 +2,7 @@
 // closed), a card's single run of spans, which replies need the full width, a list row's plain
 // line, and table column widths.
 import remend, { isWithinCodeBlock } from 'remend'
-import { POD_MARKDOWN_MAX_CHARS } from './pod-markdown'
+import { POD_MARKDOWN_MAX_CHARS, podMarkdownEndsInCode } from './pod-markdown'
 import { podPushText, podSpansText, type PodMdBlock, type PodMdSpan } from './pod-markdown-model'
 
 /** The blocks with a caret after their last words, for a reply still being written. */
@@ -138,7 +138,9 @@ export function podCloseStreamingTail(text: string): string {
     inlineKatex: false,
     htmlTags: false
   })
-  return closed === tail || start + closed.length > POD_MARKDOWN_MAX_CHARS
+  return closed === tail ||
+    start + closed.length > POD_MARKDOWN_MAX_CHARS ||
+    podMarkdownEndsInCode(text)
     ? text
     : text.slice(0, start) + closed
 }
