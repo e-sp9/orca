@@ -67,7 +67,9 @@ it('keeps choices and text while folded and selects a new question without expan
   act(() => field().props.onChangeText('more'))
   press(toggle)
   expect(expanded()).toBe(false)
-  expect(button(toggle)?.props.accessibilityLabel).toContain('1 件。夕食')
+  expect(button(toggle)?.props.accessibilityLabel).toBe(
+    'Needs you 1 件。夕食で用意するものを選んでください。開く'
+  )
   expect(tree!.root.findAll((n) => n.props.style?.display === 'none').length).toBeGreaterThan(0)
   render([approval, ask])
   expect(expanded()).toBe(false)
@@ -78,6 +80,28 @@ it('keeps choices and text while folded and selects a new question without expan
   expect(field().props.value).toBe('more')
   expect(button('pod-choice-e11-A')?.props.accessibilityState.checked).toBe(true)
 })
+it('keeps the period in a folded approval description', () => {
+  if (approval.kind !== 'approval') {
+    throw new Error('Missing demo approval')
+  }
+  render([{ ...approval, title: '' }])
+  press(toggle)
+  expect(button(toggle)?.props.accessibilityLabel).toBe(
+    'Needs you 1 件。湖畔のロッジを前提にした 1 日の流れです。開く'
+  )
+})
+it.each(['？', '！', '?', '!', '.'])(
+  'keeps terminal punctuation %s in a folded question with multiple prompts',
+  (mark) => {
+    if (ask.kind !== 'ask') {
+      throw new Error('Missing demo question')
+    }
+    const question = `集合時間はどうしますか${mark}`
+    render([{ ...ask, questions: [{ ...ask.questions[1], question }] }, approval])
+    press(toggle)
+    expect(button(toggle)?.props.accessibilityLabel).toBe(`Needs you 2 件。${question}開く`)
+  }
+)
 it('retains decline feedback, reveals search hits and resets after the last prompt leaves', () => {
   render([approval])
   press('pod-approval-deny-e10')

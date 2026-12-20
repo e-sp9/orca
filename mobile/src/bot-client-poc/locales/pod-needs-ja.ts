@@ -4,7 +4,7 @@ export const needsJa = {
   elsewhere,
   history: (count: number) => `${elsewhere}（${count} 件）`,
   announce: (label: string, count: number, preview: string, action: string) =>
-    `${label} ${count} 件。${preview}。${action}`,
+    `${label} ${count} 件。${preview}${/[。！？.!?]$/.test(preview) ? '' : '。'}${action}`,
   openNamedChat: (name: string) => `${name}を開く`,
   readFailed: '項目を取得できませんでした',
   explanation: '削除・非表示にしたチャットなどの未回答です',
