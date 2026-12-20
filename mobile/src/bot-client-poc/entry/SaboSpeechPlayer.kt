@@ -50,6 +50,11 @@ class SaboSpeechPackage : ReactPackage {
  * between two sentences, and tells JS which reading it took, so the sentences synthesized ahead
  * and the replies waiting stop too. A ducking request lowers every sentence until the focus is
  * given back.
+ *
+ * The focus belongs to the sentence handed over last: each hand-over takes a new token, and the
+ * focus is given back only for the token that is still the latest, and only while no sentence is
+ * using it (from taking it to its track's end). So a stopped sentence finishing late, or its
+ * release waiting on the main thread, never gives back the focus the next sentence plays with.
  */
 class SaboSpeechPlayerModule(private val context: ReactApplicationContext) :
   ReactContextBaseJavaModule(context) {
@@ -63,11 +68,15 @@ class SaboSpeechPlayerModule(private val context: ReactApplicationContext) :
   @Volatile private var floor = 0L
   /** The reading whose sentence was handed over last. */
   @Volatile private var latest = -1L
-  /** The reading whose first sound was timed already. */
+  /** The reading whose playback start (its first sentence's head moving) was timed already. */
   @Volatile private var timed = -1L
   private var track: AudioTrack? = null
   private var focused = false
   private var ducked = false
+  /** The sentence handed over last, by token; only a release for it may give the focus back. */
+  private var focusToken = 0L
+  /** The sentence using the focus (building or playing its track); 0 while none is. */
+  private var activeToken = 0L
   /** An AudioFocusRequest from Android 8 on; typed loosely so older versions never load the class. */
   private var focusRequest: Any? = null
   private val attributes =
@@ -75,7 +84,6 @@ class SaboSpeechPlayerModule(private val context: ReactApplicationContext) :
       .setUsage(AudioAttributes.USAGE_MEDIA)
       .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
       .build()
-  private val release = Runnable { abandonFocus() }
   private val focusListener =
     AudioManager.OnAudioFocusChangeListener { change ->
       when (change) {
@@ -130,16 +138,20 @@ class SaboSpeechPlayerModule(private val context: ReactApplicationContext) :
       promise.resolve("stopped")
       return
     }
-    synchronized(lock) {
-      if (mine > latest) {
-        latest = mine
+    // Handed over, the sentence holds on to the focus: a release meant for the one before is void.
+    val token =
+      synchronized(lock) {
+        if (mine > latest) {
+          latest = mine
+        }
+        focusToken += 1
+        focusToken
       }
-    }
-    main.removeCallbacks(release)
     try {
-      playback.execute { playClip(mine, pcm16, count, handed, promise) }
+      playback.execute { playClip(mine, token, pcm16, count, handed, promise) }
     } catch (error: RejectedExecutionException) {
       promise.resolve("stopped")
+      releaseFocus(token, 0L)
     }
   }
 
@@ -160,48 +172,59 @@ class SaboSpeechPlayerModule(private val context: ReactApplicationContext) :
 
   private fun stopNow() {
     val stoppedAt = SystemClock.elapsedRealtime()
-    synchronized(lock) {
-      if (floor <= latest) {
-        floor = latest + 1
-      }
-      track?.let { playing ->
-        runCatching {
-          playing.pause()
-          playing.flush()
+    val token =
+      synchronized(lock) {
+        if (floor <= latest) {
+          floor = latest + 1
         }
-        Log.i(TAG, "stopped in ${SystemClock.elapsedRealtime() - stoppedAt} ms")
+        track?.let { playing ->
+          runCatching {
+            playing.pause()
+            playing.flush()
+          }
+          Log.i(TAG, "stopped in ${SystemClock.elapsedRealtime() - stoppedAt} ms")
+        }
+        focusToken
       }
-    }
-    main.removeCallbacks(release)
-    main.post(release)
+    // At once, unless a sentence still uses the focus (it gives it back as it ends) or a newer one
+    // is handed over first.
+    releaseFocus(token, 0L)
   }
 
-  private fun playClip(mine: Long, pcm16: String, frames: Int, handed: Long, promise: Promise) {
-    if (!alive(mine)) {
-      promise.resolve("stopped")
-      return
-    }
-    val samples =
-      try {
-        val bytes = Base64.decode(pcm16, Base64.NO_WRAP)
-        if (bytes.size != frames * 2) {
-          throw IllegalArgumentException("${bytes.size} bytes for $frames frames")
-        }
-        ShortArray(frames).also {
-          ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it)
-        }
-      } catch (error: IllegalArgumentException) {
-        promise.reject("sabo_speech_audio", error)
-        return
-      }
-    if (!holdFocus()) {
-      promise.resolve("stopped")
-      return
-    }
-    // Every way out but a sentence played to its end gives the focus back at once.
+  private fun playClip(
+    mine: Long,
+    token: Long,
+    pcm16: String,
+    frames: Int,
+    handed: Long,
+    promise: Promise
+  ) {
+    // Every way out but a sentence played to its end gives the focus back at once, unless a newer
+    // sentence has been handed over (the focus is then its to give back).
     var ended = false
     var clip: AudioTrack? = null
     try {
+      if (!alive(mine)) {
+        promise.resolve("stopped")
+        return
+      }
+      val samples =
+        try {
+          val bytes = Base64.decode(pcm16, Base64.NO_WRAP)
+          if (bytes.size != frames * 2) {
+            throw IllegalArgumentException("${bytes.size} bytes for $frames frames")
+          }
+          ShortArray(frames).also {
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it)
+          }
+        } catch (error: IllegalArgumentException) {
+          promise.reject("sabo_speech_audio", error)
+          return
+        }
+      if (!claimFocus(mine, token)) {
+        promise.resolve("stopped")
+        return
+      }
       val built =
         AudioTrack.Builder()
           .setAudioAttributes(attributes)
@@ -222,7 +245,8 @@ class SaboSpeechPlayerModule(private val context: ReactApplicationContext) :
       }
       val started =
         synchronized(lock) {
-          if (alive(mine)) {
+          // Still this sentence's to play: its reading alive, the focus held and taken by it.
+          if (alive(mine) && focused && activeToken == token) {
             track = built
             built.setVolume(if (ducked) DUCKED_VOLUME else 1f)
             built.play()
@@ -242,9 +266,11 @@ class SaboSpeechPlayerModule(private val context: ReactApplicationContext) :
         built.playbackHeadPosition < frames &&
         SystemClock.elapsedRealtime() < deadline
       ) {
+        // When the track's playback head first moves: not when the sound is heard, as any silence
+        // at the sentence's start and the device's own output delay come after it.
         if (timed != mine && built.playbackHeadPosition > 0) {
           timed = mine
-          Log.i(TAG, "first sound ${SystemClock.elapsedRealtime() - handed} ms after play")
+          Log.i(TAG, "playback head moved ${SystemClock.elapsedRealtime() - handed} ms after play")
         }
         Thread.sleep(10)
       }
@@ -266,25 +292,33 @@ class SaboSpeechPlayerModule(private val context: ReactApplicationContext) :
         if (track === clip) {
           track = null
         }
+        if (activeToken == token) {
+          activeToken = 0L
+        }
       }
       clip?.let { done ->
         runCatching { done.stop() }
         done.release()
       }
-      main.removeCallbacks(release)
-      if (ended && alive(mine)) {
-        main.postDelayed(release, RELEASE_AFTER_MS)
-      } else {
-        main.post(release)
-      }
+      releaseFocus(token, if (ended && alive(mine)) RELEASE_AFTER_MS else 0L)
     }
   }
 
-  private fun holdFocus(): Boolean =
+  /** Takes the focus for sentence `token`, asking the system only when it isn't held already. */
+  private fun claimFocus(mine: Long, token: Long): Boolean =
     synchronized(lock) {
-      if (focused) {
-        return true
+      if (!alive(mine)) {
+        return false
       }
+      if (!focused && !requestFocus()) {
+        return false
+      }
+      activeToken = token
+      true
+    }
+
+  private fun requestFocus(): Boolean =
+    synchronized(lock) {
       val result =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
           val request =
@@ -308,13 +342,21 @@ class SaboSpeechPlayerModule(private val context: ReactApplicationContext) :
       focused
     }
 
-  /** Gives the focus back once nothing plays. */
-  private fun abandonFocus() {
-    synchronized(lock) {
-      if (focused && track == null) {
-        dropFocus()
-        Log.i(TAG, "audio focus released")
+  /** Gives the focus back after `delayMs`, if sentence `token` is the latest handed over by then
+   *  and no sentence is using the focus; anything else makes it a no-op. */
+  private fun releaseFocus(token: Long, delayMs: Long) {
+    val release = Runnable {
+      synchronized(lock) {
+        if (focused && focusToken == token && activeToken == 0L) {
+          dropFocus()
+          Log.i(TAG, "audio focus released")
+        }
       }
+    }
+    if (delayMs > 0L) {
+      main.postDelayed(release, delayMs)
+    } else {
+      main.post(release)
     }
   }
 

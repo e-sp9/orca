@@ -273,6 +273,7 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               handlers={{ ...props.handlers, onToggleDetail: follow.holdAtOffset }}
               highlightId={search.currentId}
               replying={replying}
+              replyTurns={props.transcript?.replyTurns}
               onRowLayout={(id, top, height) => {
                 images.layout()
                 boxes.current.set(id, { top, height })

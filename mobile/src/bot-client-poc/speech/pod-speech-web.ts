@@ -6,10 +6,10 @@ import {
   podSpeechReply,
   type PodSpeechBridgeClip
 } from './pod-speech-bridge'
+import type { PodSpeechPlayer } from './pod-speech-platform'
 import {
   createPodSpeechSession,
   type PodSpeechMetric,
-  type PodSpeechPlayer,
   type PodSpeechSession
 } from './pod-speech-session'
 

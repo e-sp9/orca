@@ -283,7 +283,7 @@ describe("podSpeechAutoplayStep on the host's own transcript", () => {
 
 describe('podSpeechTurns', () => {
   const keys = (messages: PodMessage[], replying: boolean) => [
-    ...podSpeechTurns(podTimeline(messages, 0), replying).keys()
+    ...podSpeechTurns(podTimeline(messages, 0), { replying }).keys()
   ]
   const past = [mine('u1'), reply('a1', '前の答えです。')]
 
@@ -300,5 +300,143 @@ describe('podSpeechTurns', () => {
     expect(keys([...past, mine('u2'), reply('p1', '調べています。')], true)).toEqual(['a1'])
     expect(keys([...past, mine('u2'), reply('p1', '調べています。')], false)).toEqual(['a1', 'p1'])
     expect(keys([...past, mine('u2')], true)).toEqual(['a1'])
+  })
+})
+
+describe("hands-free and the reply speaker judge the host's turns alike", () => {
+  type Scope = AgentJournalRenderItem['turnScope']
+  const DAY_END = new Date(2026, 11, 21, 23, 59).getTime()
+  const NEXT_DAY = new Date(2026, 11, 22, 0, 0).getTime()
+  const entry = (
+    itemId: string,
+    sequence: number,
+    body: AgentJournalItemBody,
+    options: { revision?: number; at?: number; scope?: Scope } = {}
+  ): AgentJournalRenderItem => ({
+    itemId,
+    revision: options.revision ?? 1,
+    sequence,
+    observedAt: options.at ?? DAY_END - 60_000 + sequence,
+    body,
+    turnScope: options.scope
+  })
+  const say = (role: 'user' | 'assistant', text: string): AgentJournalItemBody => ({
+    kind: 'message',
+    role,
+    blocks: [{ type: 'text', text }]
+  })
+  const turn = (id: string, state: 'running' | 'completed'): AgentJournalItemBody => ({
+    kind: 'turn',
+    turnId: id,
+    state
+  })
+  const inTurn = (turnItemId: string): Scope => ({ kind: 'turn', turnItemId })
+  const UNKNOWN: Scope = { kind: 'unknown' }
+  // Only what podTranscriptView reads; the page's other fields don't matter here.
+  const snapshotEvent = (items: AgentJournalRenderItem[]): AgentSessionSubscribeEvent =>
+    JSON.parse(
+      JSON.stringify({
+        type: 'snapshot',
+        sessionId: 's',
+        fence: 1,
+        page: { items, removedItemIds: [] }
+      })
+    )
+  const batchEvent = (items: AgentJournalRenderItem[]): AgentSessionSubscribeEvent =>
+    JSON.parse(
+      JSON.stringify({
+        type: 'batch',
+        sessionId: 's',
+        batch: { items, removedItemIds: [], submissions: [] }
+      })
+    )
+
+  /** The chat as the screen sees it: what hands-free reads and the speakers each update shows. */
+  function chat() {
+    let host: PodTranscriptState = emptyPodTranscriptState('c1')
+    let state: PodSpeechAutoplay = POD_SPEECH_AUTOPLAY_START
+    const snapshot = { read: 'snapshot' }
+    return (event: AgentSessionSubscribeEvent) => {
+      host = reducePodTranscript(host, event)
+      const view = podTranscriptView(host)
+      const result = podSpeechAutoplayStep(state, {
+        chatId: 'c1',
+        transcript: view,
+        snapshot,
+        enabled: true
+      })
+      state = result.state
+      const speakers = [...podSpeechTurns(podTimeline(view.messages, NEXT_DAY), view).values()]
+      return {
+        read: result.replies.map((each) => each.text),
+        speakers: speakers.map((each) => each.rows.map((row) => row.text))
+      }
+    }
+  }
+  const PAST = [
+    entry('u0', 1, say('user', '昨日の件は？')),
+    entry('t0', 2, turn('t0', 'completed')),
+    entry('a0', 3, say('assistant', '片付きました。'), { scope: inTurn('t0') })
+  ]
+  const ASKED = [
+    ...PAST,
+    entry('u1', 4, say('user', '天気は？')),
+    entry('t1', 5, turn('t1', 'running'))
+  ]
+  const DONE_BEFORE = [['片付きました。']]
+
+  for (const scope of [inTurn('t1'), UNKNOWN]) {
+    describe(`with rows scoped ${scope === UNKNOWN ? 'unknown' : 'to their turn'}`, () => {
+      const progress = entry('p1', 6, say('assistant', '調べています。'), { scope })
+      const quiet = entry('p2', 7, say('assistant', 'NO_REPLY'), { scope })
+      const answer = entry('p2', 7, say('assistant', '結果は晴れです。'), { scope })
+      const completed = entry('t1', 5, turn('t1', 'completed'), { revision: 2 })
+
+      it('reads nothing when NO_REPLY and the turn’s end come with the progress finishing', () => {
+        const apply = chat()
+        expect(apply(snapshotEvent(ASKED))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([progress]))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([quiet, completed]))).toEqual({ read: [], speakers: DONE_BEFORE })
+      })
+
+      it('reads nothing when NO_REPLY and the turn’s end come in updates of their own', () => {
+        const apply = chat()
+        expect(apply(snapshotEvent(ASKED))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([progress]))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([quiet]))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([completed]))).toEqual({ read: [], speakers: DONE_BEFORE })
+      })
+
+      it('reads the answer alone when it comes with the turn’s end, and speaks the turn after', () => {
+        const apply = chat()
+        expect(apply(snapshotEvent(ASKED))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([progress]))).toEqual({ read: [], speakers: DONE_BEFORE })
+        expect(apply(batchEvent([answer, completed]))).toEqual({
+          read: ['結果は晴れです。'],
+          speakers: [...DONE_BEFORE, ['調べています。', '結果は晴れです。']]
+        })
+      })
+    })
+  }
+
+  it('gives a turn split by midnight no speaker until it ends, then reads its answer', () => {
+    const apply = chat()
+    const scope = inTurn('t1')
+    expect(apply(snapshotEvent(ASKED))).toEqual({ read: [], speakers: DONE_BEFORE })
+    const progress = entry('p1', 6, say('assistant', '調べています。'), { at: DAY_END, scope })
+    expect(apply(batchEvent([progress]))).toEqual({ read: [], speakers: DONE_BEFORE })
+    // The next row starts a new day: a time line splits the running turn under two headings.
+    const writing = entry('p2', 7, say('assistant', '結果は'), { at: NEXT_DAY, scope })
+    expect(apply(batchEvent([writing]))).toEqual({ read: [], speakers: DONE_BEFORE })
+    const answer = entry('p2', 7, say('assistant', '結果は晴れです。'), {
+      at: NEXT_DAY,
+      scope,
+      revision: 2
+    })
+    expect(apply(batchEvent([answer]))).toEqual({ read: [], speakers: DONE_BEFORE })
+    expect(apply(batchEvent([entry('t1', 5, turn('t1', 'completed'), { revision: 2 })]))).toEqual({
+      read: ['結果は晴れです。'],
+      speakers: [...DONE_BEFORE, ['調べています。'], ['結果は晴れです。']]
+    })
   })
 })

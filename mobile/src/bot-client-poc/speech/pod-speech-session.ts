@@ -4,40 +4,9 @@
 // player are the platform's (a Web Worker and Web Audio in the browser; a hidden WebView and the
 // Android audio track on the phone); everything here is the same on both and unit-tested.
 import { speechJa } from '../locales/pod-speech-ja'
+import type { PodSpeechClip, PodSpeechEngine, PodSpeechPlayer } from './pod-speech-platform'
 import { podSpeechSentences } from './pod-speech-sentences'
 import { podSpeechText } from './pod-speech-text'
-
-/** Synthesized audio of one sentence; the platform's clip adds its samples. */
-export type PodSpeechClip = { readonly sampleRate: number; readonly frames: number }
-
-export type PodSpeechPrepared = {
-  /** The model came from the device's cache, with nothing downloaded. */
-  cached: boolean
-  /** Bytes downloaded for it (0 when cached). */
-  bytes: number
-}
-
-export type PodSpeechEngine<C extends PodSpeechClip> = {
-  /** Downloads (or reads from the cache) and starts the model; `progress` gets the fraction
-   *  received, null while the size is unknown. Resolves once it can speak. */
-  prepare(progress: (fraction: number | null) => void): Promise<PodSpeechPrepared>
-  /** One sentence's audio, or null when it has nothing to say. */
-  synthesize(sentence: string, epoch: number): Promise<C | null>
-  /** Drops every sentence of an epoch below `epoch` that has not been synthesized yet. */
-  cancel(epoch: number): void
-  /** Calls `listener` when the engine went away (its page died): the model must start again. */
-  onLost?(listener: () => void): () => void
-}
-
-export type PodSpeechPlayer<C extends PodSpeechClip> = {
-  /** Plays one sentence of the reading `epoch`. 'stopped' when `stop` cut it short or the platform
-   *  took the audio away (a call, voice input); rejects when the platform could not play it. */
-  play(clip: C, epoch: number): Promise<'ended' | 'stopped'>
-  stop(): void
-  /** Calls `listener` with a reading's epoch when the platform took the audio away from it, even
-   *  between two of its sentences: nothing more of that reading may play. */
-  onInterrupted?(listener: (epoch: number) => void): () => void
-}
 
 export type PodSpeechSource = 'auto' | 'manual'
 
@@ -109,6 +78,8 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
   let chat: string | null = null
   let queue: { key: string; text: string }[] = []
   let preparing: Promise<boolean> | null = null
+  /** The chats the model being prepared was asked for in: its failure shows only in one of them. */
+  let askedIn = new Set<string | null>()
   /** The reading a retry starts again, in the chat it failed in. */
   let failed: { key: string; text: string; chat: string | null } | null = null
   let disposed = false
@@ -127,6 +98,7 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
     if (state.model === 'ready') {
       return Promise.resolve(true)
     }
+    askedIn.add(chat)
     if (!preparing) {
       const started = now()
       set({ model: 'preparing', progress: null, failure: null })
@@ -139,13 +111,22 @@ export function createPodSpeechSession<C extends PodSpeechClip>(options: {
         .then(
           (prepared) => {
             preparing = null
+            askedIn = new Set()
             set({ model: 'ready', progress: null })
             options.onMetric?.({ kind: 'prepared', ms: now() - started, ...prepared })
             return true
           },
           () => {
             preparing = null
-            set({ model: 'failed', progress: null, failure: speechJa.failedModel })
+            const here = askedIn.has(chat)
+            askedIn = new Set()
+            // Asked for only in a chat left since: this one shows nothing, and its next reading
+            // (hands-free included) prepares the model again.
+            set(
+              here
+                ? { model: 'failed', progress: null, failure: speechJa.failedModel }
+                : { model: 'cold', progress: null }
+            )
             return false
           }
         )

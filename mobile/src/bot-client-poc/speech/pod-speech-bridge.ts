@@ -3,7 +3,7 @@
 // sentence of a cancelled epoch comes back as nothing at once, and an engine that went away (or
 // stopped answering) fails what was waiting and is torn down, so the next request starts a new one.
 // Each engine started is a generation: anything an older one still sends is dropped.
-import type { PodSpeechClip, PodSpeechEngine, PodSpeechPrepared } from './pod-speech-session'
+import type { PodSpeechClip, PodSpeechEngine, PodSpeechPrepared } from './pod-speech-platform'
 
 export type PodSpeechCommand =
   | { type: 'prepare' }

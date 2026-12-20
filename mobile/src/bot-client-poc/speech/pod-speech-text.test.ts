@@ -3,6 +3,7 @@ import {
   POD_SPEECH_FIRST_CHARS,
   POD_SPEECH_MAX_SENTENCES,
   POD_SPEECH_SENTENCE_CHARS,
+  POD_SPEECH_TAIL_MARKS,
   podSpeechSentences
 } from './pod-speech-sentences'
 import { podSpeechText } from './pod-speech-text'
@@ -115,6 +116,59 @@ describe('podSpeechText', () => {
     expect(podSpeechText('はい/いいえで答えてください')).toBe('はい/いいえで答えてください。')
   })
 
+  it('keeps the words a path runs on from, reading the file alone', () => {
+    expect(podSpeechText('この手順は本番以外でのみsrc/server.tsを更新します。')).toBe(
+      'この手順は本番以外でのみ server を更新します。'
+    )
+    expect(podSpeechText('この手順は本番以外でのみ src/server.ts を更新します。')).toBe(
+      'この手順は本番以外でのみ server を更新します。'
+    )
+    expect(podSpeechText('この手順は資料/会議メモ.mdにあります')).toBe(
+      'この手順は会議メモにあります。'
+    )
+    expect(podSpeechText('2026年資料/会議メモ.md を開く')).toBe('会議メモを開く。')
+    expect(podSpeechText('おしらせ/予定.md を見て')).toBe('おしらせ予定を見て。')
+    expect(podSpeechText('メモは /Users/me/資料/会議メモ.md に保存しました')).toBe(
+      'メモは会議メモに保存しました。'
+    )
+  })
+
+  it('drops the whole of a URL with parentheses inside parentheses', () => {
+    expect(podSpeechText('https://example.com/foo_(bar(baz))?token=abc')).toBe('リンク。')
+    expect(podSpeechText('詳細は https://example.com/foo_(bar(baz))?token=abc にあります')).toBe(
+      '詳細はリンクにあります。'
+    )
+    expect(podSpeechText('詳細は www.example.com/foo_(bar(baz))?token=abc にあります')).toBe(
+      '詳細はリンクにあります。'
+    )
+    expect(podSpeechText('https://example.com/foo_(bar(baz))?token=abc、次へ')).toBe(
+      'リンク、次へ。'
+    )
+  })
+
+  it('keeps the lines after a struck-out passage that spans lines', () => {
+    expect(podSpeechText('~~旧案\n取り消し~~\n[^1]: 出典の注\n本文')).toBe('本文。')
+    expect(podSpeechText('**太字\n続き**\n[^1]: 注\n本文')).toBe(
+      ['太字。', '続き。', '本文。'].join('\n')
+    )
+  })
+
+  it('never reads code in a reply nested past what the parser reads', () => {
+    const deep = '>'.repeat(91)
+    expect(podSpeechText(`\`\`\`sh\necho abc\n\`\`\`\n\n${deep} 深い`)).toBe(
+      ['コードは画面で確認してください。', '深い。'].join('\n')
+    )
+    expect(podSpeechText(`${deep} \`\`\`sh\n> echo abc\n> \`\`\`\n後です`)).toBe(
+      ['コードは画面で確認してください。', '後です。'].join('\n')
+    )
+    expect(podSpeechText(`~~~\nrm -rf build\n${deep} 続き`)).toBe(
+      'コードは画面で確認してください。'
+    )
+    expect(podSpeechText(`${deep} 前置き\n\n\`pnpm install && pnpm test\` を実行`)).toBe(
+      ['前置き。', 'コードを実行。'].join('\n')
+    )
+  })
+
   it('drops a commit of letters alone only where the words before say it is one', () => {
     expect(podSpeechText('コミット deadbeef を作りました')).toBe('コミットを作りました。')
     expect(podSpeechText('commit: deadbeef pushed')).toBe('commit: pushed。')
@@ -190,6 +244,24 @@ describe('podSpeechSentences', () => {
     expect(podSpeechSentences(later)).toEqual([
       '前置き。',
       `${'う'.repeat(POD_SPEECH_SENTENCE_CHARS)}！`
+    ])
+  })
+
+  it('says a run of marks as a few, so no piece runs far past its limit', () => {
+    expect(podSpeechSentences(`あ${'！'.repeat(4000)}`)).toEqual(['あ！！！'])
+    expect(podSpeechSentences(`あ${'！？'.repeat(2000)}い`)).toEqual(['あ！？！', 'い'])
+    expect(podSpeechSentences(`え ${'! '.repeat(2000)}`)).toEqual(['え !!!'])
+    const closed = podSpeechSentences(`あ。${'」'.repeat(4000)}`)
+    expect(closed).toHaveLength(1)
+    expect([...(closed[0] ?? '')].length).toBeLessThanOrEqual(
+      POD_SPEECH_FIRST_CHARS + POD_SPEECH_TAIL_MARKS
+    )
+    const later = podSpeechSentences(
+      `前置き。${'う'.repeat(POD_SPEECH_SENTENCE_CHARS)}${'」'.repeat(4000)}`
+    )
+    expect(later.map((each) => [...each].length)).toEqual([
+      4,
+      POD_SPEECH_SENTENCE_CHARS + POD_SPEECH_TAIL_MARKS
     ])
   })
 

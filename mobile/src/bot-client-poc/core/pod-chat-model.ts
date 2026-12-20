@@ -301,6 +301,15 @@ export type PodMessage =
   | PodVisualMessage
   | PodPromptMessage
 
+/** The bot turn a reply row belongs to, as the journal tells it before the chat hides quiet words:
+ *  still `running`, `answered` by its last text row (`answerId`), or `quiet` when that last row is
+ *  one the chat never shows (NO_REPLY), so the turn said nothing. */
+export type PodReplyTurn = {
+  id: string
+  end: 'running' | 'answered' | 'quiet'
+  answerId: string | null
+}
+
 export type PodTranscript = {
   /** Only the live tail, cleared by every host snapshot. */
   arrival?: { id: string; from: number }
@@ -312,6 +321,9 @@ export type PodTranscript = {
   replying: boolean
   /** The host ended the stream (session closed or replaced). */
   ended: boolean
+  /** The turn of each bot text row shown, by row id. Absent where turns are unknown (the demo
+   *  host); a row missing from it belongs to no turn the journal names. */
+  replyTurns?: ReadonlyMap<string, PodReplyTurn>
 }
 
 export type PodConnectionPath = 'direct' | 'relay' | 'mock' | 'unknown'

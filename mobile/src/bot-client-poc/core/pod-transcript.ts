@@ -16,6 +16,7 @@ import {
   legacyAgentSessionQuestionAnswers
 } from '../../../../src/shared/agent-session/requests/prompts/agent-session-question-answer'
 import { podBotWords, podPersonBlocks } from './pod-transcript-noise'
+import { podReplyTurnRows } from './pod-reply-turns'
 import type {
   PodApprovalMessage,
   PodAskMessage,
@@ -260,11 +261,11 @@ function botReply(row: PodTextMessage, writing: boolean): PodTextMessage | null 
   return message
 }
 
-export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRenderItem>): {
-  messages: PodMessage[]
-  replying: boolean
-} {
+export function projectPodMessages(
+  items: ReadonlyMap<string, AgentJournalRenderItem>
+): Required<Pick<PodTranscript, 'messages' | 'replying' | 'replyTurns'>> {
   const rows: PodMessage[] = []
+  const turns = podReplyTurnRows()
   const newestFirst = [...items.values()].sort(
     (a, b) => compareAgentJournalItems(b, a) || b.itemId.localeCompare(a.itemId)
   )
@@ -280,10 +281,12 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
     if (item.agentId !== undefined) {
       continue
     }
+    turns.item(item)
     if (item.body.kind === 'message' && item.body.role === 'user') {
       legacyWriting = -1
     }
     for (const row of itemRows(item)) {
+      turns.row(item, row, rows.length)
       if (runningTurn && row.kind === 'text' && row.role === 'assistant') {
         const scope = item.turnScope
         if (scope?.kind === 'turn' && scope.turnItemId === runningTurn.itemId) {
@@ -296,18 +299,17 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
     }
   }
   const active = writing === -1 ? legacyWriting : writing
-  const messages: PodMessage[] = []
-  rows.forEach((row, index) => {
-    const visible =
-      row.kind === 'text' && row.role === 'assistant' ? botReply(row, index === active) : row
-    if (visible) {
-      messages.push(visible)
-    }
-  })
-  return { messages, replying: runningTurn !== null }
+  const shown = rows.map((row, index) =>
+    row.kind === 'text' && row.role === 'assistant' ? botReply(row, index === active) : row
+  )
+  return {
+    messages: shown.filter((message): message is PodMessage => message !== null),
+    replying: runningTurn !== null,
+    replyTurns: turns.turns(shown, runningTurn?.itemId ?? null)
+  }
 }
 
 export function podTranscriptView(state: PodTranscriptState): PodTranscript {
-  const { messages, replying } = projectPodMessages(state.items)
-  return { chatId: state.chatId, fence: state.fence, messages, replying, ended: state.ended }
+  const projected = projectPodMessages(state.items)
+  return { chatId: state.chatId, fence: state.fence, ended: state.ended, ...projected }
 }

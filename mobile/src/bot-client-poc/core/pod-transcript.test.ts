@@ -392,6 +392,53 @@ describe('reducePodTranscript', () => {
     expect(view.messages).toHaveLength(0)
     expect(view.ended).toBe(true)
   })
+
+  it('tells each reply row its turn and how that turn ended, from words the chat hides', () => {
+    const inTurn = (turnItemId: string): AgentJournalRenderItem['turnScope'] => ({
+      kind: 'turn',
+      turnItemId
+    })
+    const scoped = (itemId: string, sequence: number, text: string, turnItemId: string) => ({
+      ...item(itemId, sequence, say('assistant', text)),
+      turnScope: inTurn(turnItemId)
+    })
+    const turnItem = (itemId: string, sequence: number, state: 'running' | 'completed') =>
+      item(itemId, sequence, { kind: 'turn', turnId: itemId, state })
+    const view = podTranscriptView(
+      run(
+        snapshot([
+          turnItem('ta', 1, 'completed'),
+          scoped('a1', 2, '見ています。', 'ta'),
+          scoped('a2', 3, '終わりました。', 'ta'),
+          turnItem('tq', 4, 'completed'),
+          scoped('q1', 5, '調べています。', 'tq'),
+          scoped('q2', 6, 'NO_REPLY', 'tq'),
+          { ...item('n1', 7, say('assistant', '共有の行です。')), turnScope: { kind: 'thread' } },
+          turnItem('tr', 8, 'running'),
+          scoped('r1', 9, '確かめています。', 'tr'),
+          scoped('r2', 10, '結果は', 'tr')
+        ])
+      )
+    )
+    const answered = { id: 'ta', end: 'answered', answerId: 'a2:0' }
+    const quiet = { id: 'tq', end: 'quiet', answerId: null }
+    const running = { id: 'tr', end: 'running', answerId: null }
+    expect(view.messages.map((message) => message.id)).toEqual([
+      'a1:0',
+      'a2:0',
+      'q1:0',
+      'n1:0',
+      'r1:0',
+      'r2:0'
+    ])
+    expect(Object.fromEntries(view.replyTurns ?? [])).toEqual({
+      'a1:0': answered,
+      'a2:0': answered,
+      'q1:0': quiet,
+      'r1:0': running,
+      'r2:0': running
+    })
+  })
 })
 
 it('decodes legacy history and favors current attachment-only answers over the legacy field', () => {

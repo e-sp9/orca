@@ -2,13 +2,20 @@
 // the chat was on screen, and only once its turn is over. What a chat already had when it opened,
 // what a host snapshot brings back (a reload, a reconnect), older rows that land above the newest
 // row shown, and anything that finished while hands-free was off stay unread. While the bot is
-// still replying nothing is read: a row that finishes then is the bot's progress ("調べています。"),
-// not its answer, and the answer is the row that finishes as the turn ends (none when the turn
-// ends in NO_REPLY, which the chat never shows). A reply seen while it was still being written is
-// read when it finishes, even if a snapshot brings its end. Pure, so each rule is unit-tested.
+// still replying nothing is read. A turn is read by its answer alone: the journal's record of the
+// turn (`replyTurns`, taken before the chat hides NO_REPLY) names its last text row, so its
+// progress ("調べています。") is never read, and a turn that ended in NO_REPLY reads nothing, even
+// when its quiet words and its end come in the same update as that progress finishing. A reply
+// seen while it was still being written is read when it finishes, even if a snapshot brings its
+// end. Pure, so each rule is unit-tested.
 import { isQuietBotResult } from '../../../../src/shared/bot-quiet-result'
 import type { PodMessage, PodTextMessage, PodTranscript } from '../core/pod-chat-model'
 import { podSpeechText } from './pod-speech-text'
+import { podSpeechRowPart, type PodSpeechRowPart } from './pod-speech-turns'
+
+/** A turn's answer; a row whose turn isn't known (the demo host keeps none) is read as before, the
+ *  last to finish in an update. */
+const READ_ON_ITS_OWN: ReadonlySet<PodSpeechRowPart> = new Set(['answer', 'unknown'])
 
 export type PodSpeechAutoplay = {
   chatId: string | null
@@ -46,9 +53,8 @@ function finishedReply(message: PodMessage): message is PodTextMessage {
 }
 
 /**
- * One transcript update: the state to keep, and the reply to read now (at most one, the last to
- * finish in this update, since several finishing together are one turn's progress and its answer,
- * or a replay).
+ * One transcript update: the state to keep, and the reply to read now (at most one, the last answer
+ * to finish in this update, since several finishing together are a replay).
  */
 export function podSpeechAutoplayStep(
   state: PodSpeechAutoplay,
@@ -87,7 +93,13 @@ export function podSpeechAutoplayStep(
     }
     const arrived = !replaced && !base.shown.has(message.id) && index > tail
     const finishedNow = base.writing.has(message.id) || arrived
-    if (finishedNow && input.enabled && !transcript.replying && finishedReply(message)) {
+    if (
+      finishedNow &&
+      input.enabled &&
+      !transcript.replying &&
+      finishedReply(message) &&
+      READ_ON_ITS_OWN.has(podSpeechRowPart(message, transcript.replyTurns))
+    ) {
       answer = message
     }
   })

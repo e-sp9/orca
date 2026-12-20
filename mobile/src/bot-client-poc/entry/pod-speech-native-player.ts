@@ -1,6 +1,6 @@
 import { DeviceEventEmitter, NativeModules, Platform } from 'react-native'
 import type { PodSpeechBridgeClip } from '../speech/pod-speech-bridge'
-import type { PodSpeechPlayer } from '../speech/pod-speech-session'
+import type { PodSpeechPlayer } from '../speech/pod-speech-platform'
 
 type SaboSpeechPlayer = {
   play(

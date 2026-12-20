@@ -14,12 +14,27 @@ export const POD_SPEECH_SENTENCE_CHARS = 90
 /** A very long reply stops here, with a pointer to the screen. */
 export const POD_SPEECH_MAX_SENTENCES = 40
 const OPENERS = '「『（(【〈《“‘'
+/** Marks without words that may run past a piece's limit (a 。」 after its last word); more are
+ *  never said. */
+export const POD_SPEECH_TAIL_MARKS = 3
+/** A run of more than POD_SPEECH_TAIL_MARKS marks (！！！！, ？！？！, 。。。。): said as its first
+ *  few. Brackets aren't cut, so sentences still end where they close. */
+const MARK_RUN = /[^\p{L}\p{N}\s「『（(【〈《“‘」』）)】〉》"'”’]{4,}/gu
+
+/** At most POD_SPEECH_TAIL_MARKS of marks without words. */
+function tail(marks: string): string {
+  return [...marks].slice(0, POD_SPEECH_TAIL_MARKS).join('')
+}
+
+function fewerMarks(text: string): string {
+  return text.replace(MARK_RUN, (run) => tail(run))
+}
 
 /** Adds `piece` to `pieces`, or onto the last one when it has no words of its own (a lone 。 or 」).
- *  Such a tail runs one or two marks past the limit rather than leaving a piece the voice skips. */
+ *  Such a tail runs a few marks past the limit rather than leaving a piece the voice skips. */
 function pushPiece(pieces: string[], piece: string): void {
   if (pieces.length > 0 && !hasWords(piece)) {
-    pieces[pieces.length - 1] += piece
+    pieces[pieces.length - 1] += tail(piece)
   } else if (piece) {
     pieces.push(piece)
   }
@@ -56,12 +71,16 @@ function shorter(sentence: string, first: number, rest: number): string[] {
       close()
     }
     let at = 0
-    // A clause longer than the room left is cut by length; a tail without words stays on.
+    // A clause longer than the room left is cut by length; a few marks without words stay on.
     while (each.length - at > limit() - piece.length) {
       const room = limit() - piece.length
-      const cut = hasWords(each.slice(at + room).join('')) ? room : each.length - at
-      piece.push(...each.slice(at, at + cut))
-      at += cut
+      if (!hasWords(each.slice(at + room).join(''))) {
+        piece.push(...each.slice(at, at + room), ...tail(each.slice(at + room).join('')))
+        at = each.length
+        break
+      }
+      piece.push(...each.slice(at, at + room))
+      at += room
       close()
     }
     piece.push(...each.slice(at))
@@ -103,12 +122,13 @@ function splitSentences(text: string): string[] {
   const merged: string[] = []
   for (const part of parts) {
     if (merged.length > 0 && !hasWords(part)) {
-      merged[merged.length - 1] += part
+      merged[merged.length - 1] += tail(part)
     } else {
       merged.push(part)
     }
   }
-  return merged.filter(hasWords)
+  // Marks split off by spaces (`! ! !`) meet again here.
+  return merged.map(fewerMarks).filter(hasWords)
 }
 
 /**
@@ -118,7 +138,7 @@ function splitSentences(text: string): string[] {
  */
 export function podSpeechSentences(text: string): string[] {
   const out: string[] = []
-  for (const sentence of splitSentences(text)) {
+  for (const sentence of splitSentences(fewerMarks(text))) {
     for (const piece of shorter(
       sentence,
       out.length === 0 ? POD_SPEECH_FIRST_CHARS : POD_SPEECH_SENTENCE_CHARS,

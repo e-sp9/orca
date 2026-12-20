@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  createPodSpeechSession,
-  type PodSpeechClip,
-  type PodSpeechEngine,
-  type PodSpeechPlayer
-} from './pod-speech-session'
+import type { PodSpeechClip, PodSpeechEngine, PodSpeechPlayer } from './pod-speech-platform'
+import { createPodSpeechSession } from './pod-speech-session'
 
 type Clip = PodSpeechClip & { sentence: string; epoch: number }
 type Deferred<T> = {
@@ -329,6 +325,37 @@ describe('createPodSpeechSession', () => {
     h.session.speak('b1', 'B の返信です。', 'manual')
     await settle()
     expect(h.requests.map((each) => each.sentence)).toEqual(['B の返信です。'])
+  })
+
+  it('shows nothing in the chat moved to when a download asked for in another fails', async () => {
+    const h = harness({ prepare: 'later' })
+    h.session.setChat('a')
+    h.session.setHandsfree(true)
+    h.session.speak('a1', 'A の返信です。', 'manual')
+    await settle()
+    expect(h.session.getState()).toMatchObject({ model: 'preparing', current: { key: 'a1' } })
+    h.session.setChat('b')
+    h.preparing.reject(new Error('offline'))
+    await settle()
+    expect(h.session.getState()).toMatchObject({ model: 'cold', failure: null, current: null })
+    // Hands-free still reads here: the next reply prepares the model again.
+    h.session.speak('b1', 'B の返信です。', 'auto')
+    await settle()
+    expect(h.prepares()).toBe(2)
+    expect(h.requests.map((each) => each.sentence)).toEqual(['B の返信です。'])
+  })
+
+  it('shows a failed download in the chat that asked for it, even after a visit elsewhere', async () => {
+    const h = harness({ prepare: 'later' })
+    h.session.setChat('a')
+    h.session.speak('a1', 'A の返信です。', 'manual')
+    await settle()
+    h.session.setChat('b')
+    h.session.setChat('a')
+    h.preparing.reject(new Error('offline'))
+    await settle()
+    expect(h.session.getState().model).toBe('failed')
+    expect(h.session.getState().failure).toContain('取得できませんでした')
   })
 
   it('clears an earlier failure when a new reading starts, so its stop shows', async () => {

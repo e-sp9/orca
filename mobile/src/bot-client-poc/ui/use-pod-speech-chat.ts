@@ -72,13 +72,14 @@ export function usePodSpeechInterrupt(): () => void {
 /** The chat's finished bot turns a reply's speaker reads, by heading row; none without speech. */
 export function usePodSpeechTurns(
   entries: readonly PodTimelineEntry[],
-  replying: boolean
+  replying: boolean,
+  replyTurns: PodTranscript['replyTurns']
 ): ReadonlyMap<string, PodSpeechTurn> {
   const speaking = usePodSpeechSession() !== undefined
   const shown = useRef<ReadonlyMap<string, PodSpeechTurn>>(NO_TURNS)
   const turns = useMemo(
-    () => (speaking ? podSpeechTurns(entries, replying, shown.current) : NO_TURNS),
-    [speaking, entries, replying]
+    () => (speaking ? podSpeechTurns(entries, { replying, replyTurns }, shown.current) : NO_TURNS),
+    [speaking, entries, replying, replyTurns]
   )
   useLayoutEffect(() => {
     shown.current = turns

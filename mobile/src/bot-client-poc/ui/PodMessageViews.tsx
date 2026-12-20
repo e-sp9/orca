@@ -22,6 +22,7 @@ import type {
   PodImageMessage,
   PodMessage,
   PodTextMessage,
+  PodTranscript,
   PodVisualMessage
 } from '../core/pod-chat-model'
 import type { PodTimelineEntry, PodTimelineGap } from '../core/pod-timeline'
@@ -81,7 +82,8 @@ export function PodTimelineView({
   handlers,
   highlightId,
   onRowLayout,
-  replying = false
+  replying = false,
+  replyTurns
 }: {
   author?: Author
   arrival?: PodRevealArrival
@@ -89,6 +91,8 @@ export function PodTimelineView({
   handlers: PodMessageHandlers
   /** The bot is still replying: its running turn has no speaker yet. */
   replying?: boolean
+  /** Which turn each bot row is in, and how it ended: speakers go on finished turns only. */
+  replyTurns?: PodTranscript['replyTurns']
   /** The row a search inside the chat stopped on: a soft band behind it. */
   highlightId?: string | null
   /** Where each row sits in the scroll content (top and height): a waiting card is jumped back to,
@@ -113,7 +117,7 @@ export function PodTimelineView({
     [loadImage]
   )
   const prompts = useMemo(() => ({ ...actions, answers }), [actions, answers])
-  const turns = usePodSpeechTurns(entries, replying)
+  const turns = usePodSpeechTurns(entries, replying, replyTurns)
   const layout = useCallback(
     (id: string, top: number, height: number, waiting: boolean) =>
       latest.current.onRowLayout?.(id, top, height, waiting),
