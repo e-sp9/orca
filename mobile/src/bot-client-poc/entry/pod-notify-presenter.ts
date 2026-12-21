@@ -1,3 +1,4 @@
+import { chatJa } from '../locales/pod-chat-ja'
 import { startPodKeepAlive } from './pod-keepalive'
 import { notifyJa } from '../locales/pod-notify-ja'
 import { Linking, Platform } from 'react-native'
@@ -10,19 +11,24 @@ import { podAlertData, type PodAlertPresenter, type PodAlertTarget } from '../co
 import { podAlreadyViewing } from '../core/pod-notify-target'
 
 const presenting = new Set<Promise<string>>()
+const REPLIES_CHANNEL = 'sabo-replies'
 let channels: Promise<void> | undefined
 async function prepareChannels() {
   if (Platform.OS !== 'android') {
     return
   }
-  const importance = Notifications.AndroidImportance.HIGH
-  await Notifications.setNotificationChannelAsync('sabo-replies', {
+  const defaults = {
+    importance: Notifications.AndroidImportance.HIGH,
+    sound: 'default',
+    enableVibrate: true
+  }
+  await Notifications.setNotificationChannelAsync(REPLIES_CHANNEL, {
     name: notifyJa.replies,
-    importance
+    ...defaults
   })
   await Notifications.setNotificationChannelAsync('sabo-needs-you', {
     name: notifyJa.questions,
-    importance
+    ...defaults
   })
 }
 function ensureChannels() {
@@ -31,6 +37,28 @@ function ensureChannels() {
     throw error
   })
   return channels
+}
+
+async function schedule(
+  identifier: string,
+  channelId: string,
+  title: string,
+  body: string,
+  data: Record<string, unknown>
+) {
+  const delivery = ensureChannels().then(() =>
+    Notifications.scheduleNotificationAsync({
+      identifier,
+      content: { title, body, data, sound: 'default' },
+      trigger: Platform.OS === 'android' ? { channelId } : null
+    })
+  )
+  presenting.add(delivery)
+  try {
+    await delivery
+  } finally {
+    presenting.delete(delivery)
+  }
 }
 
 export const podNotifyPresenter: PodAlertPresenter = {
@@ -43,22 +71,23 @@ export const podNotifyPresenter: PodAlertPresenter = {
     return ensureNotificationPermissions()
   },
   openSettings: () => Linking.openSettings(),
+  async showTest() {
+    await ensureChannels()
+    if (Platform.OS === 'android') {
+      const channel = await Notifications.getNotificationChannelAsync?.(REPLIES_CHANNEL).catch(
+        () => null
+      )
+      if (channel?.importance === Notifications.AndroidImportance.NONE) {
+        return 'channel-disabled'
+      }
+    }
+    await schedule('sabo:test', REPLIES_CHANNEL, chatJa.brand, notifyJa.testBody, {})
+    return 'sent'
+  },
   async show({ identifier, data, title, body }) {
     const { kind } = data.sabo
-    const channelId = kind === 'item' || kind === 'blocked' ? 'sabo-needs-you' : 'sabo-replies'
-    const delivery = ensureChannels().then(() =>
-      Notifications.scheduleNotificationAsync({
-        identifier,
-        content: { title, body, data, sound: 'default' },
-        trigger: Platform.OS === 'android' ? { channelId } : null
-      })
-    )
-    presenting.add(delivery)
-    try {
-      await delivery
-    } finally {
-      presenting.delete(delivery)
-    }
+    const channelId = kind === 'item' || kind === 'blocked' ? 'sabo-needs-you' : REPLIES_CHANNEL
+    await schedule(identifier, channelId, title, body, data)
   },
   dismiss: (identifier) => Notifications.dismissNotificationAsync(identifier),
   async clearAll() {

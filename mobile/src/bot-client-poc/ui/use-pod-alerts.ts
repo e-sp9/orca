@@ -3,7 +3,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from 'react'
 import { AppState } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
-import type { PodAlertTarget, PodAlertPresenter, PodDemoAlert } from '../core/pod-notify-model'
+import type {
+  PodDiagnostics,
+  PodAlertTarget,
+  PodAlertPresenter,
+  PodDemoAlert
+} from '../core/pod-notify-model'
 import {
   POD_NOTIFY_DEFAULTS,
   podNotifySettings,
@@ -36,7 +41,7 @@ export function usePodAlerts(input: {
 }) {
   const { facade, presenter, botId, chatId, itemsChatId, settingsOpen, target, loaded } = input
   const { alerts, source } = facade
-  const { hostId, path } = facade.getHost()
+  const { hostId, path, state } = facade.getHost()
   const store = useMemo(() => podNotifySettings(AsyncStorage, source === 'mock'), [source])
   const saved = usePodStored<PodNotifySettings, Partial<PodNotifySettings>>(
     store,
@@ -45,6 +50,7 @@ export function usePodAlerts(input: {
   )
   const { value: settings } = saved
   const [permission, setPermission] = useState<'idle' | 'asking' | 'denied'>('idle')
+  const [diagnostics, report] = useState<PodDiagnostics>({ state: 'off', running: false })
   const view = botId ? { hostId, botId, chatId, itemsChatId } : null
   const watchPermission = settings.enabled || permission === 'denied'
   useEffect(() => {
@@ -83,7 +89,7 @@ export function usePodAlerts(input: {
       return
     }
     runtime.setForeground(AppState.currentState === 'active')
-    const unmount = runtime.mount({ facade, presenter, view: null })
+    const unmount = runtime.mount({ facade, presenter, report })
     const sub = AppState.addEventListener('change', (state) =>
       runtime.setForeground(state === 'active')
     )
@@ -92,24 +98,6 @@ export function usePodAlerts(input: {
       unmount()
     }
   }, [facade, alerts, presenter])
-
-  useLayoutEffect(() => {
-    runtime.setView(facade, botId ? { hostId, botId, chatId, itemsChatId } : null)
-  }, [facade, presenter, botId, hostId, chatId, itemsChatId])
-
-  useEffect(() => {
-    if (!botId || !presenter) {
-      return
-    }
-    const clear = () => {
-      if (AppState.currentState === 'active') {
-        void presenter.clearView({ hostId, botId, chatId, itemsChatId }).catch(() => {})
-      }
-    }
-    clear()
-    const sub = AppState.addEventListener('change', clear)
-    return () => sub.remove()
-  }, [botId, chatId, itemsChatId, hostId, presenter])
 
   const resolve = useEffectEvent((tap: PodAlertTarget, signal: AbortSignal) =>
     podAlertDestination(facade, input.bots, tap, signal)
@@ -153,10 +141,32 @@ export function usePodAlerts(input: {
     saved.change((previous) => ({ [key]: !previous[key] }), 'loaded')
   }
 
+  async function test() {
+    if (!presenter?.showTest) {
+      return notifyJa.testFailure
+    }
+    setPermission('asking')
+    try {
+      if (!(await presenter.requestPermission())) {
+        setPermission('denied')
+        return notifyJa.testDenied
+      }
+      const result = await presenter.showTest()
+      setPermission('idle')
+      return result === 'channel-disabled' ? notifyJa.testChannelDisabled : notifyJa.testSent
+    } catch {
+      setPermission('idle')
+      return notifyJa.testFailure
+    }
+  }
+
   return presenter
     ? {
         settings,
         path,
+        connected: state === 'connected',
+        diagnostics,
+        test: presenter.showTest ? test : undefined,
         keepAliveSupported: !!presenter.startKeepAlive,
         permission,
         disabled: saved.status !== 'loaded' || permission === 'asking',

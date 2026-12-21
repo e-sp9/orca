@@ -25,7 +25,7 @@ export function usePodChatNavigation(
     tidy: PodChatTidy
     showToast: PodShowToast
   },
-  selectBot: (botId: string) => void,
+  showBot: (botId: string) => void,
   resetSearch: () => void,
   backToList: () => void
 ) {
@@ -37,6 +37,18 @@ export function usePodChatNavigation(
   const { setSheet, openProfile, prepareSheet, closeMenu } = overlays
   const selectedBotId = bot?.id ?? null
 
+  const selectBot = (botId: string, picked?: Pick<PodThread, 'chatId' | 'itemsChatId'>) => {
+    const home = bots.find((each) => each.id === botId)?.homeChatId
+    void props.presenter
+      ?.clearView({
+        hostId: facade.getHost().hostId,
+        botId,
+        chatId: picked?.chatId ?? home ?? null,
+        itemsChatId: picked?.itemsChatId ?? null
+      })
+      .catch(() => {})
+    showBot(botId)
+  }
   const elsewhere = usePodNeedsElsewhere({
     facade,
     selectedBotId,
@@ -46,7 +58,7 @@ export function usePodChatNavigation(
     sheet: overlays.sheet,
     setSheet,
     showToast,
-    selectBot,
+    selectBot: showBot,
     refresh: () => {
       botList.reloadLive(selectedBotId)
       reloadThreads()
@@ -55,13 +67,13 @@ export function usePodChatNavigation(
   })
   const onElsewhere = (botId: string) => {
     if (botId !== selectedBotId) {
-      selectBot(botId)
+      showBot(botId)
     }
     setSheet({ kind: 'needs-elsewhere', botId })
   }
   const onCreated = (botId: string, created: string) => {
     reloadBots()
-    selectBot(botId)
+    showBot(botId)
     addCreated(botId, created)
     // Made here: it stays open as this phone's tab until it is closed, hidden or deleted.
     tidy.marks.keep(botId, [created])
@@ -93,7 +105,7 @@ export function usePodChatNavigation(
     setSheet(next)
   }
   const openBotProfile = (botId: string) => {
-    selectBot(botId)
+    showBot(botId)
     setSheet(null)
     openProfile(botId, overlays.sheetOrigin.current)
   }
@@ -101,7 +113,7 @@ export function usePodChatNavigation(
   /** Opens a chat. One from the history or the hidden ones becomes an open tab on this phone. */
   const pickThread = (botId: string, picked: PodThread, shelf: PodThreadShelf = 'open') => {
     tidy.markPicked(botId, picked, shelf)
-    selectBot(botId)
+    selectBot(botId, picked)
     pickChoice(botId, picked)
     setSheet(null)
   }
@@ -153,6 +165,7 @@ export function usePodChatNavigation(
   })
 
   return {
+    selectBot,
     elsewhere,
     onElsewhere,
     pickThread,

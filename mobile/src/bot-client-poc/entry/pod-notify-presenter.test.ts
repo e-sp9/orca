@@ -6,11 +6,12 @@ const native = vi.hoisted(() => ({
   addNotificationResponseReceivedListener: vi.fn(),
   getLastNotificationResponse: vi.fn(),
   setNotificationChannelAsync: vi.fn(),
+  getNotificationChannelAsync: vi.fn(),
   scheduleNotificationAsync: vi.fn(),
   getPresentedNotificationsAsync: vi.fn(),
   dismissNotificationAsync: vi.fn(),
   DEFAULT_ACTION_IDENTIFIER: 'tap',
-  AndroidImportance: { HIGH: 4 }
+  AndroidImportance: { HIGH: 4, NONE: 0 }
 }))
 vi.mock('expo-notifications', () => native)
 vi.mock('react-native', () => ({ Platform: { OS: 'android' } }))
@@ -84,4 +85,18 @@ it('clears Sabo alerts across hosts after an in-flight delivery finishes, leavin
   pending.resolve(request.identifier)
   await Promise.all([shown, cleared])
   expect(native.dismissNotificationAsync.mock.calls).toEqual([['sabo:other:2'], ['sabo:h:1']])
+})
+
+it('skips the Android test notification when the reply channel is disabled', async () => {
+  native.scheduleNotificationAsync.mockClear()
+  native.getNotificationChannelAsync.mockResolvedValueOnce({ importance: 0 })
+  await expect(podNotifyPresenter.showTest?.()).resolves.toBe('channel-disabled')
+  expect(native.getNotificationChannelAsync).toHaveBeenCalledWith('sabo-replies')
+  expect(native.scheduleNotificationAsync).not.toHaveBeenCalled()
+
+  native.getNotificationChannelAsync.mockRejectedValueOnce(new Error('Channel API unavailable'))
+  await expect(podNotifyPresenter.showTest?.()).resolves.toBe('sent')
+  expect(native.scheduleNotificationAsync).toHaveBeenCalledWith(
+    expect.objectContaining({ identifier: 'sabo:test', trigger: { channelId: 'sabo-replies' } })
+  )
 })

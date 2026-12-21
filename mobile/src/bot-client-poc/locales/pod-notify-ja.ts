@@ -1,6 +1,27 @@
+const subscriptionError = '購読エラー'
+
 export const notifyJa = {
   section: '通知',
   enabled: '通知を受け取る',
+  subscription: {
+    off: '購読停止',
+    connecting: '購読開始中',
+    subscribed: '購読中',
+    retrying: '再接続中',
+    unsupported: '購読未対応',
+    error: subscriptionError
+  },
+  route: { direct: 'Direct', relay: 'Relay', offline: '未接続' },
+  running: '常駐中',
+  stopped: '常駐停止',
+  authFailed: '接続先の認証に失敗しました',
+  test: 'テスト通知を送る',
+  testBody: 'この端末へのテスト通知です',
+  testSent: 'テスト通知を送信しました',
+  testDenied: '通知権限がオフです',
+  testChannelDisabled: '端末の設定で「返信の完了」の通知チャンネルがオフになっています',
+  testFailure: 'テスト通知を送信できませんでした',
+  local: 'この端末で通知の表示を確認できます。',
   keepAlive: '接続を保って通知を受け取る',
   direct:
     'LAN または Tailscale で接続を保つと、ほかのアプリを使っている間も通知が届きます。電池の消費が増えます。15分間つながらないと再接続を中断します。',

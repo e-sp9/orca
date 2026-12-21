@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import { fakeRpcClient } from './pod-fake-rpc-client.test-fixture'
 import { rpcPodAlerts } from './rpc-pod-alerts'
+import type { ConnectionState } from '../../transport/connection/connection-state'
 
 const ready = { type: 'ready', epoch: 'run', subscriptionId: 'stream' }
 const event = {
@@ -60,7 +61,7 @@ it('sends the epoch and last seen sequence, retaining valid siblings but rejecti
 })
 
 it.each(['end', 'error'])(
-  'reopens after %s only for accepted streams and never after close',
+  'recovers from %s before and after ready and never after close',
   (type) => {
     vi.useFakeTimers()
     try {
@@ -71,12 +72,15 @@ it.each(['end', 'error'])(
         return () => {}
       }
       const receive = vi.fn()
-      const close = rpcPodAlerts(client).subscribe(receive)
+      const states: string[] = []
+      const close = rpcPodAlerts(client).subscribe(receive, (value) => states.push(value.state))
       streams[0]({ type })
-      vi.runOnlyPendingTimers()
-      expect(streams).toHaveLength(1)
       reconnect()
+      vi.advanceTimersByTime(999)
+      expect(streams).toHaveLength(1)
+      vi.advanceTimersByTime(1)
       streams[1](ready)
+      expect(states).toEqual(['connecting', 'retrying', 'subscribed'])
       streams[1]({ type })
       streams[1](event)
       expect(streams).toHaveLength(2)
@@ -120,5 +124,84 @@ it('backs off across accepted but empty streams until a valid live event arrives
   } finally {
     close()
     vi.useRealTimers()
+  }
+})
+
+it.each([
+  ['method_not_found', 'unsupported'],
+  ['unauthorized', 'error'],
+  ['permission_denied', 'error']
+])('keeps a %s refusal even after the socket reconnects', (code, state) => {
+  vi.useFakeTimers()
+  const { client, streams } = fakeRpcClient({})
+  let reconnect = () => {}
+  client.onStateChange = (listen) => {
+    reconnect = () => listen('connected')
+    return () => {}
+  }
+  const states: unknown[] = []
+  const close = rpcPodAlerts(client).subscribe(
+    () => {},
+    (value) => states.push(value)
+  )
+  try {
+    streams[0]({ type: 'error', error: { code, message: 'No subscription' } })
+    reconnect()
+    vi.advanceTimersByTime(60_000)
+    expect(streams).toHaveLength(1)
+    expect(states.at(-1)).toEqual({ state, error: 'No subscription' })
+  } finally {
+    close()
+    vi.useRealTimers()
+  }
+})
+
+it('retries one subscription after the 30-second ready timeout and stops on close', () => {
+  vi.useFakeTimers()
+  const { client, streams } = fakeRpcClient({})
+  const status = vi.fn()
+  const close = rpcPodAlerts(client).subscribe(() => {}, status)
+  try {
+    vi.advanceTimersByTime(29_999)
+    expect(status).toHaveBeenLastCalledWith({ state: 'connecting' })
+    vi.advanceTimersByTime(1)
+    expect(status).toHaveBeenLastCalledWith({
+      state: 'retrying',
+      error: '通知の購読がタイムアウトしました'
+    })
+    expect(streams).toHaveLength(1)
+    vi.advanceTimersByTime(1000)
+    expect(streams).toHaveLength(2)
+    close()
+    vi.advanceTimersByTime(60_000)
+    expect(streams).toHaveLength(2)
+  } finally {
+    close()
+    vi.useRealTimers()
+  }
+})
+
+it('reports an authentication error during the first handshake', () => {
+  const { client, streams } = fakeRpcClient({})
+  let update = (_state: ConnectionState) => {}
+  client.getState = () => 'connecting'
+  client.onStateChange = (listen) => {
+    update = listen
+    return () => {}
+  }
+  const status = vi.fn()
+  const close = rpcPodAlerts(client).subscribe(() => {}, status)
+  try {
+    update('connecting')
+    update('handshaking')
+    expect(status.mock.calls.every(([value]) => value.state === 'connecting')).toBe(true)
+    expect(streams).toHaveLength(1)
+    update('auth-failed')
+    expect(status).toHaveBeenLastCalledWith({
+      state: 'error',
+      error: '接続先の認証に失敗しました'
+    })
+  } finally {
+    close()
   }
 })

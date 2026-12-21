@@ -7,8 +7,7 @@ import type { PodAlertEvent } from './pod-notify-model'
 
 const bot = { id: 'b', workspaceId: 'folder:f', homeChatId: 'home' }
 const settings = { ...POD_NOTIFY_DEFAULTS, enabled: true }
-const context = { hostId: 'mac', bots: [bot], view: null, settings }
-const view = { hostId: 'mac', botId: 'b', chatId: 'side', itemsChatId: 'original' }
+const context = { hostId: 'mac', bots: [bot], settings }
 const now = 1_000_000
 const event = (seq: number) =>
   ({
@@ -61,9 +60,6 @@ it('nests the only routing data, ignores ordinary terminals and sends unowned bl
     kind: 'blocked',
     chatId: null
   })
-  expect(
-    podAlertFor({ ...reply, paneKey: chatPaneKey('original') }, { ...context, view })
-  ).toBeNull()
   expect(podAlertFor({ ...reply, paneKey: 'terminal:1' }, context)).toBeNull()
   expect(podAlertFor({ ...reply, source: 'terminal-bell' }, context)).toBeNull()
   expect(podAlertFor({ ...item, notificationId: 'other' }, context)).toBeNull()
@@ -73,22 +69,17 @@ it('nests the only routing data, ignores ordinary terminals and sends unowned bl
   expect(podAlertId('phone', item)).toBe('sabo:phone:bot-item-ask:i:e')
 })
 
-it('applies independent switches, presence and the visible chat or whole bot for items', () => {
+it('applies independent switches, opt-in desktop presence filtering', () => {
   for (const e of [reply, blocked, item]) {
-    expect(podAlertFor(e, { ...context, view })).toBeNull()
-    expect(podAlertFor(e, { ...context, view: { ...view, hostId: 'other' } })).toBeTruthy()
     expect(podAlertFor(e, { ...context, settings: POD_NOTIFY_DEFAULTS })).toBeNull()
-    expect(podAlertFor({ ...e, desktopAway: false }, context)).toBeNull()
+    expect(podAlertFor({ ...e, desktopAway: false }, context)).toBeTruthy()
     expect(
       podAlertFor(
         { ...e, desktopAway: false },
-        { ...context, settings: { ...settings, awayOnly: false } }
+        { ...context, settings: { ...settings, awayOnly: true } }
       )
-    ).toBeTruthy()
+    ).toBeNull()
   }
-  const other = { ...context, view: { ...view, chatId: 'other' } }
-  expect(podAlertFor(item, other)).toBeNull()
-  expect(podAlertFor(blocked, other)).toBeTruthy()
   for (const e of [item, blocked]) {
     expect(podAlertFor(e, { ...context, settings: { ...settings, questions: false } })).toBeNull()
   }
@@ -107,7 +98,7 @@ it('takes only three latest eligible distinct alerts, after dismissals, and adva
     event(6),
     event(6),
     dismiss,
-    { ...event(8), desktopAway: false }
+    { ...event(8), desktopAllowed: false }
   ]
   const start = podCatchup(rows, null, 'run', context, now)
   expect(start.alerts).toEqual([])

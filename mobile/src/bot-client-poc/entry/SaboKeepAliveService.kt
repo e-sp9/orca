@@ -31,7 +31,7 @@ private const val RUN = "run"
 // Owned by the main thread. A late stop must never cancel a newer start.
 private class Request(val run: String) {
   var service: SaboKeepAliveService? = null
-  var reconnecting = false
+  var status = "connecting"
 }
 
 private var requested: Request? = null
@@ -72,11 +72,11 @@ class SaboKeepAliveModule(private val context: ReactApplicationContext) :
   }
 
   @ReactMethod
-  fun setReconnecting(run: String, reconnecting: Boolean) {
+  fun setStatus(run: String, status: String) {
     UiThreadUtil.runOnUiThread {
       val request = requested?.takeIf { it.run == run } ?: return@runOnUiThread
-      request.reconnecting = reconnecting
-      request.service?.updateNotification(reconnecting)
+      request.status = status
+      request.service?.updateNotification(status)
     }
   }
 
@@ -123,7 +123,7 @@ class SaboKeepAliveService : Service() {
         )
       }
       val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-      ServiceCompat.startForeground(this, 584, notification(request?.reconnecting == true), type)
+      ServiceCompat.startForeground(this, 584, notification(request?.status ?: "connecting"), type)
       if (request == null) {
         shutdown()
         return START_NOT_STICKY
@@ -142,10 +142,17 @@ class SaboKeepAliveService : Service() {
     return START_NOT_STICKY
   }
 
-  private fun notification(reconnecting: Boolean) = NotificationCompat.Builder(this, CHANNEL)
+  private fun notification(status: String) = NotificationCompat.Builder(this, CHANNEL)
     .setSmallIcon(R.drawable.notification_icon)
     .setContentTitle("Sabo")
-    .setContentText(if (reconnecting) "直接接続を再試行中" else "直接接続を保って通知を待機中")
+    .setContentText(when (status) {
+      "subscribed" -> "直接接続を保って通知を待機中"
+      "retrying" -> "通知の購読を再試行中"
+      "unsupported" -> "接続先が通知に未対応です"
+      "error" -> "通知の購読に失敗しました"
+      "off" -> "通知の購読を停止しました"
+      else -> "通知の購読を開始中"
+    })
     .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
     .setOngoing(true)
     .setSilent(true)
@@ -162,9 +169,9 @@ class SaboKeepAliveService : Service() {
     }
     .build()
 
-  fun updateNotification(reconnecting: Boolean) {
+  fun updateNotification(status: String) {
     try {
-      manager.notify(584, notification(reconnecting))
+      manager.notify(584, notification(status))
     } catch (_: RuntimeException) {
       shutdown()
     }

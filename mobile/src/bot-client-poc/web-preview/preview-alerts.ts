@@ -1,3 +1,5 @@
+import { chatJa } from '../locales/pod-chat-ja'
+import { notifyJa } from '../locales/pod-notify-ja'
 import type { PodAlert, PodAlertTarget, PodAlertPresenter } from '../core/pod-notify-model'
 import { podAlreadyViewing } from '../core/pod-notify-target'
 
@@ -8,7 +10,7 @@ export function previewAlerts(
   if (params.get('demo') !== '1') {
     return undefined
   }
-  const shown = new Map<string, PodAlert>()
+  const shown = new Map<string, PodAlert | { title: string; body: string; data: null }>()
   Object.assign(window, {
     podAlerts: {
       shown,
@@ -16,7 +18,9 @@ export function previewAlerts(
         const alert = shown.get(identifier)
         if (alert) {
           shown.delete(identifier)
-          open(alert.data.sabo)
+          if (alert.data) {
+            open(alert.data.sabo)
+          }
         }
       }
     }
@@ -28,6 +32,10 @@ export function previewAlerts(
     checkPermission: async () => params.get('permission') !== 'denied',
     requestPermission: async () => params.get('permission') !== 'denied',
     openSettings: async () => {},
+    async showTest() {
+      shown.set('sabo:test', { title: chatJa.brand, body: notifyJa.testBody, data: null })
+      return 'sent'
+    },
     async show(alert) {
       shown.set(alert.identifier, alert)
     },
@@ -36,7 +44,7 @@ export function previewAlerts(
     },
     async clearView(view) {
       for (const [id, alert] of shown) {
-        if (podAlreadyViewing(alert.data.sabo, view)) {
+        if (alert.data && podAlreadyViewing(alert.data.sabo, view)) {
           shown.delete(id)
         }
       }

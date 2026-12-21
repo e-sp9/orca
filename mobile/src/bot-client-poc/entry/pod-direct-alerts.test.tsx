@@ -86,7 +86,7 @@ async function checkHandoff(withSession: boolean) {
   const presenter: PodAlertPresenter = {
     startKeepAlive(ended) {
       end = () => ended('stopped')
-      return { stop: () => {}, setReconnecting: () => {} }
+      return { stop: () => {}, setStatus: () => {} }
     },
     checkPermission: async () => true,
     requestPermission: async () => true,

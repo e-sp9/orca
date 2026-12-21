@@ -44,9 +44,16 @@ export function PodGroupHeading({ children }: { children: string }) {
   )
 }
 
-export function PodGroupNote({ children }: { children: string }) {
+export function PodGroupNote({ children, live }: { children: string; live?: boolean }) {
   const theme = usePodTheme()
-  return <Text style={[styles.note, { color: theme.ink3 }]}>{children}</Text>
+  return (
+    <Text
+      accessibilityLiveRegion={live ? 'polite' : undefined}
+      style={[styles.note, { color: theme.ink3 }]}
+    >
+      {children}
+    </Text>
+  )
 }
 
 export function PodGroupRow({
@@ -266,6 +273,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
+    alignContent: 'center',
     justifyContent: 'flex-end',
     columnGap: 8,
     rowGap: 4,

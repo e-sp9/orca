@@ -44,9 +44,17 @@ export type PodDemoAlert =
   | 'delayed'
   | 'relay'
   | 'direct'
+export type PodSubscription = {
+  state: 'off' | 'connecting' | 'subscribed' | 'retrying' | 'unsupported' | 'error'
+  error?: string
+}
+export type PodDiagnostics = PodSubscription & { running: boolean }
 export type PodAlertSource = {
   demo?(action: PodDemoAlert, view: PodAlertView | null): void
-  subscribe(listener: (frame: PodAlertFrame) => void): () => void
+  subscribe(
+    listener: (frame: PodAlertFrame) => void,
+    status?: (value: PodSubscription) => void
+  ): () => void
   missed(
     since: PodWatermark,
     signal: AbortSignal
@@ -67,13 +75,17 @@ export type PodAlert = {
 }
 export type PodKeepAlive = {
   stop(): void
-  setReconnecting(reconnecting: boolean): void
+  setStatus(state: PodSubscription['state']): void
 }
 export type PodAlertPresenter = {
-  startKeepAlive?(ended: (reason: 'stopped' | 'deferred') => void): PodKeepAlive
+  startKeepAlive?(
+    ended: (reason: 'stopped' | 'deferred') => void,
+    started?: () => void
+  ): PodKeepAlive
   checkPermission(): Promise<boolean>
   requestPermission(): Promise<boolean>
   openSettings(): Promise<void>
+  showTest?(): Promise<'sent' | 'channel-disabled'>
   show(alert: PodAlert): Promise<void>
   dismiss(identifier: string): Promise<void>
   clearAll(): Promise<void>

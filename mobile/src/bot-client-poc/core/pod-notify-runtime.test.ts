@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
-import type { PodAlert, PodAlertPresenter } from './pod-notify-model'
+import type { PodAlert, PodAlertPresenter, PodDiagnostics } from './pod-notify-model'
 import { createPodAlertRuntime } from './pod-notify-runtime'
 import {
   POD_NOTIFY_DEFAULTS,
@@ -22,8 +22,9 @@ function phone() {
   const desktop = createMockPodChat({ demoAlerts: true })
   const shown: PodAlert[] = []
   let service: ((reason: 'stopped' | 'deferred') => void) | undefined
+  let started: (() => void) | undefined
   let held = false
-  const reconnecting: boolean[] = []
+  const states: string[] = []
   const getHost = desktop.getHost
   let connecting = false
   desktop.getHost = () => (connecting ? { ...getHost(), state: 'connecting' } : getHost())
@@ -41,17 +42,19 @@ function phone() {
     }
   }
   const presenter: PodAlertPresenter = {
-    startKeepAlive(stop) {
+    startKeepAlive(stop, onStarted) {
       if (service) {
         throw new Error('second service')
       }
       service = stop
+      started = onStarted
       return {
         stop: () => {
           service = undefined
+          started = undefined
         },
-        setReconnecting: (value) => {
-          reconnecting.push(value)
+        setStatus: (value) => {
+          states.push(value)
         }
       }
     },
@@ -69,12 +72,14 @@ function phone() {
     facade,
     runtime,
     shown,
-    reconnecting,
+    states,
     connect(value: boolean) {
       connecting = !value
       desktop.alerts?.demo?.('direct', null)
     },
-    mount: () => runtime.mount({ facade, presenter, view: null }),
+    mount: (report?: (diagnostics: PodDiagnostics) => void) =>
+      runtime.mount({ facade, presenter, report }),
+    started: () => started?.(),
     running: () => !!service,
     held: () => held,
     stop: () => service?.('stopped'),
@@ -82,6 +87,31 @@ function phone() {
     watermark: podNotifyWatermark(storage, 'mock')
   }
 }
+
+it('reports connection and service changes once each', async () => {
+  const app = phone()
+  const report = vi.fn()
+  app.runtime.setForeground(true)
+  const detach = app.mount(report)
+  try {
+    await vi.waitFor(() =>
+      expect(report).toHaveBeenLastCalledWith({ state: 'subscribed', running: false })
+    )
+    report.mockClear()
+    app.started()
+    app.connect(false)
+    app.connect(false)
+    app.connect(true)
+    app.connect(true)
+    expect(report.mock.calls).toEqual([
+      [{ state: 'subscribed', error: undefined, running: true }],
+      [{ state: 'retrying', error: undefined, running: true }],
+      [{ state: 'subscribed', error: undefined, running: true }]
+    ])
+  } finally {
+    detach()
+  }
+})
 
 it('never starts behind the screen or on Relay, and releases the direct-only owner on stop', async () => {
   const app = phone()
@@ -168,7 +198,7 @@ it('bounds one continuous outage across handoff without losing opt-in', async ()
     detach()
     app.connect(false)
     expect(app.held()).toBe(true)
-    expect(app.reconnecting).toEqual([true, false, true])
+    expect(app.states).toEqual(['subscribed', 'retrying', 'subscribed', 'retrying'])
     vi.advanceTimersByTime(5 * 60_000)
     expect(app.running()).toBe(false)
     expect(app.held()).toBe(false)

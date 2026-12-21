@@ -6,7 +6,7 @@ import { startPodKeepAlive } from './pod-keepalive'
 const native = vi.hoisted(() => ({
   start: vi.fn<(id: string) => Promise<string>>(),
   stop: vi.fn(),
-  setReconnecting: vi.fn(),
+  setStatus: vi.fn(),
   listeners: new Set<(id: string) => void>()
 }))
 vi.mock('./pod-chat-entry-flag', () => ({ POD_CHAT_ENTRY_ENABLED: true }))
@@ -60,7 +60,6 @@ it.each(['rejected', 'stopped'])(
     runtime.setForeground(true)
     const unmount = runtime.mount({
       facade,
-      view: null,
       presenter: {
         startKeepAlive: startPodKeepAlive,
         checkPermission: async () => true,

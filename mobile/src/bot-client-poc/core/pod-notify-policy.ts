@@ -1,12 +1,11 @@
-import type { PodAlert, PodAlertEvent, PodAlertView, PodWatermark } from './pod-notify-model'
+import type { PodAlert, PodAlertEvent, PodWatermark } from './pod-notify-model'
 import type { PodNotifySettings } from './pod-notify-settings'
-import { podAlertTarget, podAlreadyViewing, type PodNotifyBot } from './pod-notify-target'
+import { podAlertTarget, type PodNotifyBot } from './pod-notify-target'
 
 export type PodAlertContext = {
   hostId: string
   settings: PodNotifySettings
   bots: readonly PodNotifyBot[]
-  view: PodAlertView | null
 }
 
 export function podAlertId(hostId: string, event: PodAlertEvent): string {
@@ -15,7 +14,7 @@ export function podAlertId(hostId: string, event: PodAlertEvent): string {
 }
 
 export function podAlertFor(event: PodAlertEvent, context: PodAlertContext): PodAlert | null {
-  const { hostId, settings, bots, view } = context
+  const { hostId, settings, bots } = context
   if (
     event.type !== 'notification' ||
     !settings.enabled ||
@@ -25,7 +24,7 @@ export function podAlertFor(event: PodAlertEvent, context: PodAlertContext): Pod
     return null
   }
   const sabo = podAlertTarget(hostId, bots, event)
-  if (!sabo || podAlreadyViewing(sabo, view)) {
+  if (!sabo) {
     return null
   }
   const question = sabo.kind === 'item' || sabo.kind === 'blocked'

@@ -48,7 +48,8 @@ function mockPodAlerts(
   const publish = (frame: PodAlertFrame) => listeners.forEach((listener) => listener(frame))
   let seq = 0
   return {
-    subscribe(listener) {
+    subscribe(listener, status) {
+      status?.({ state: 'subscribed' })
       listeners.add(listener)
       listener(ready)
       return () => listeners.delete(listener)

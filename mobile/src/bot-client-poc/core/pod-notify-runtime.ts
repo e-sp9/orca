@@ -1,5 +1,10 @@
 import type { PodChatFacade } from './pod-chat-facade'
-import type { PodAlertPresenter, PodAlertView, PodKeepAlive } from './pod-notify-model'
+import type {
+  PodAlertPresenter,
+  PodDiagnostics,
+  PodSubscription,
+  PodKeepAlive
+} from './pod-notify-model'
 import {
   POD_NOTIFY_DEFAULTS,
   podNotifySettings,
@@ -15,7 +20,7 @@ const RECONNECT_LIMIT_MS = 15 * 60_000
 type Screen = {
   facade: PodChatFacade
   presenter: PodAlertPresenter
-  view: PodAlertView | null
+  report?: (value: PodDiagnostics) => void
 }
 
 export function createPodAlertRuntime(storage: PodKeyValueStorage) {
@@ -44,11 +49,38 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
     let unwatch = transport.subscribeHost(sync)
     let unsubscribe: (() => void) | undefined
 
+    let subscription: PodSubscription = { state: 'off' }
+    let running = false
+    let displayed: PodSubscription['state'] | undefined
+    let reported: PodDiagnostics | undefined
+
+    function report() {
+      if (closed) {
+        return
+      }
+      const { state, error } = subscription
+      const effective =
+        state === 'subscribed' && transport.getHost().state !== 'connected' ? 'retrying' : state
+      if (service && displayed !== effective) {
+        service.setStatus(effective)
+        displayed = effective
+      }
+      if (
+        mounted &&
+        screen.report &&
+        (reported?.state !== effective || reported.error !== error || reported.running !== running)
+      ) {
+        reported = { state: effective, error, running }
+        screen.report(reported)
+      }
+    }
+
     function closeStream() {
       if (stream) {
         const done = stream.close()
         flushed = Promise.all([flushed, done]).then(() => {})
         stream = undefined
+        subscription = { state: 'off' }
       }
     }
     function stopService() {
@@ -56,6 +88,8 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
       deadline = undefined
       service?.stop()
       service = undefined
+      running = false
+      displayed = undefined
     }
     function close() {
       if (closed) {
@@ -82,9 +116,9 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
         stopService()
       } else if (host.state === 'connecting') {
         if (service && deadline === undefined) {
-          service.setReconnecting(true)
           deadline = setTimeout(() => {
             stopService()
+            report()
             if (!mounted) {
               close()
             }
@@ -93,18 +127,23 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
       } else if (service && deadline !== undefined) {
         clearTimeout(deadline)
         deadline = undefined
-        service.setReconnecting(false)
       } else if (!service && mounted && foreground && deferredAt !== activation) {
         const attempt = activation
-        service = presenter.startKeepAlive?.((reason) => {
-          stopService()
-          if (reason === 'deferred') {
-            deferredAt = attempt
-            sync()
-          } else {
-            saved.change({ keepAlive: false }, 'loaded')
+        service = presenter.startKeepAlive?.(
+          (reason) => {
+            stopService()
+            if (reason === 'deferred') {
+              deferredAt = attempt
+              sync()
+            } else {
+              saved.change({ keepAlive: false }, 'loaded')
+            }
+          },
+          () => {
+            running = true
+            report()
           }
-        })
+        )
       }
       if (!mounted && !service) {
         close()
@@ -115,6 +154,7 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
       } else if (!stream && transport.alerts) {
         const mark = podNotifyWatermark(storage, hostId, settings.enabledAt)
         const previous = flushed
+        subscription = { state: 'connecting' }
         stream = subscribePodHost(
           transport,
           transport.alerts,
@@ -123,12 +163,14 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
             save: mark.save
           },
           presenter,
-          () => ({
-            settings: saved.snapshot.value,
-            view: foreground && mounted ? screen.view : null
-          })
+          () => saved.snapshot.value,
+          (value) => {
+            subscription = value
+            report()
+          }
         )
       }
+      report()
     }
     unsubscribe = saved.subscribe(sync)
     return {
@@ -140,7 +182,6 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
       },
       detach() {
         mounted = false
-        screen.view = null
         if (!service || foreground) {
           close()
           return
@@ -185,11 +226,6 @@ export function createPodAlertRuntime(storage: PodKeyValueStorage) {
       if (active) {
         activation++
         session?.resume()
-      }
-    },
-    setView(facade: PodChatFacade, view: PodAlertView | null) {
-      if (session?.screen.facade === facade) {
-        session.screen.view = view
       }
     }
   }

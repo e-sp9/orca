@@ -4,7 +4,7 @@ import type {
   PodAlertFrame,
   PodAlertPresenter,
   PodAlertSource,
-  PodAlertView,
+  PodSubscription,
   PodWatermark
 } from './pod-notify-model'
 import type { PodNotifySettings } from './pod-notify-settings'
@@ -17,7 +17,8 @@ export function subscribePodHost(
   alerts: PodAlertSource,
   store: PodStore<PodWatermark>,
   presenter: PodAlertPresenter,
-  current: () => { settings: PodNotifySettings; view: PodAlertView | null }
+  current: () => PodNotifySettings,
+  status: (value: PodSubscription) => void
 ) {
   const { hostId } = facade.getHost()
   const abort = new AbortController()
@@ -39,12 +40,12 @@ export function subscribePodHost(
           } else {
             waiting.push(frame)
           }
-        })
+        }, status)
       }
     },
     store,
     presenter,
-    () => ({ ...current(), hostId, bots: bots ?? [] })
+    () => ({ settings: current(), hostId, bots: bots ?? [] })
   )
 
   async function refresh() {

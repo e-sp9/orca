@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { notifyJa } from '../locales/pod-notify-ja'
 import { PodGroup, PodGroupHeading, PodGroupNote, PodGroupRow, PodSwitch } from './PodSettingsGroup'
 import { DesktopIcon, CheckIcon } from './PodIcons'
@@ -31,15 +32,25 @@ export function PodNotifySettings({
   controls: PodNotifyControls
   onClose: () => void
 }) {
-  const { settings, permission, demo, keepAliveSupported, path } = controls
+  const { settings, permission, demo, keepAliveSupported, path, connected, diagnostics, test } =
+    controls
+  const [result, setResult] = useState<string>()
+  const route =
+    notifyJa.route[connected && (path === 'direct' || path === 'relay') ? path : 'offline']
+  const summary = [route, notifyJa.subscription[diagnostics.state]]
+  if (keepAliveSupported) {
+    summary.push(diagnostics.running ? notifyJa.running : notifyJa.stopped)
+  }
   const note = !keepAliveSupported
     ? notifyJa.unsupported
     : path === 'relay'
       ? notifyJa.relay
-      : notifyJa.direct
+      : path === 'direct'
+        ? notifyJa.direct
+        : undefined
   return (
     <>
-      <PodGroupHeading>{notifyJa.section}</PodGroupHeading>
+      <PodGroupHeading>{[notifyJa.section, summary.join('  ·  ')].join('　')}</PodGroupHeading>
       <PodGroup>
         {rows.map(({ key, Icon }) =>
           key === 'enabled' || settings.enabled ? (
@@ -58,6 +69,20 @@ export function PodNotifySettings({
             />
           ) : null
         )}
+        {test ? (
+          <PodGroupRow
+            icon={(color) => <PulseIcon color={color} size={18} />}
+            label={notifyJa.test}
+            testID="pod-notify-test"
+            accessibilityRole="button"
+            accessibilityLabel={notifyJa.test}
+            disabled={controls.disabled}
+            onPress={() => {
+              setResult(undefined)
+              void test().then(setResult)
+            }}
+          />
+        ) : null}
         {permission === 'denied' ? (
           <PodGroupRow
             icon={(color) => <SettingsIcon color={color} size={18} />}
@@ -74,11 +99,13 @@ export function PodNotifySettings({
           />
         ) : null}
       </PodGroup>
+      {diagnostics.error ? <PodGroupNote>{diagnostics.error}</PodGroupNote> : null}
+      {test ? <PodGroupNote live>{result ?? notifyJa.local}</PodGroupNote> : null}
       {permission === 'denied' ? (
         <PodGroupNote>{settings.enabled ? notifyJa.revoked : notifyJa.denied}</PodGroupNote>
       ) : null}
       <PodGroupNote>{notifyJa.delivery}</PodGroupNote>
-      {settings.enabled ? <PodGroupNote>{note}</PodGroupNote> : null}
+      {settings.enabled && note ? <PodGroupNote>{note}</PodGroupNote> : null}
       {demo && settings.enabled ? (
         <>
           <PodGroupHeading>{notifyJa.demo.section}</PodGroupHeading>

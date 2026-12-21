@@ -4,8 +4,27 @@ import { startPodAlerts } from './pod-notify-stream'
 import type { PodAlertEvent, PodAlertFrame, PodAlertSource, PodWatermark } from './pod-notify-model'
 import { POD_NOTIFY_DEFAULTS, podNotifySettings, podNotifyWatermark } from './pod-notify-settings'
 import { createPodMemoryStore } from './pod-stored'
+import { storedEntry } from './pod-stored-entry'
 
 const ready = { type: 'ready', subscriptionId: 'a', epoch: 'e' } as const
+
+it('loads an enabled v1 setting even when the migration cannot be persisted', async () => {
+  const setItem = vi.fn(async (_key: string, _value: string) => {
+    throw new Error('Storage is read-only')
+  })
+  const entry = storedEntry(
+    podNotifySettings({
+      getItem: async () => '{"v":1,"enabled":true,"awayOnly":true}',
+      setItem
+    }),
+    POD_NOTIFY_DEFAULTS,
+    (previous, patch: Partial<typeof POD_NOTIFY_DEFAULTS>) => ({ ...previous, ...patch })
+  )
+  await vi.waitFor(() => expect(entry.snapshot.status).toBe('loaded'))
+  expect(entry.snapshot.value).toMatchObject({ enabled: true, awayOnly: false })
+  expect(setItem).toHaveBeenCalledOnce()
+  expect(JSON.parse(setItem.mock.calls[0][1])).toMatchObject({ v: 2, awayOnly: false })
+})
 const alert = (notificationSeq: number) =>
   ({
     type: 'notification',
@@ -42,8 +61,7 @@ function connect(missed: PodAlertSource['missed'], initial: PodWatermark | null 
   const stream = startPodAlerts(source, store, presenter, () => ({
     hostId: 'host',
     bots: [{ id: 'b', workspaceId: 'f', homeChatId: 'home' }],
-    settings: { ...POD_NOTIFY_DEFAULTS, enabled: true },
-    view: null
+    settings: { ...POD_NOTIFY_DEFAULTS, enabled: true }
   }))
   return { store, emit, stream, presenter }
 }
@@ -225,3 +243,28 @@ it('repairs a failed replay while still connected without displaying the live ov
     vi.useRealTimers()
   }
 })
+
+it.each([undefined, 1])(
+  'migrates awayOnly once from version %s and keeps a later opt-in',
+  async (v) => {
+    let raw = JSON.stringify({ v, enabled: true, enabledAt: 17, awayOnly: true, questions: false })
+    const storage = {
+      getItem: async () => raw,
+      setItem: async (_key: string, value: string) => {
+        raw = value
+      }
+    }
+    const store = podNotifySettings(storage)
+    const value = await store.load()
+    expect(JSON.parse(raw)).toMatchObject({
+      v: 2,
+      awayOnly: false,
+      enabled: true,
+      enabledAt: 17,
+      questions: false
+    })
+    expect(value?.awayOnly).toBe(false)
+    await store.save({ ...POD_NOTIFY_DEFAULTS, ...value, awayOnly: true })
+    expect((await podNotifySettings(storage).load())?.awayOnly).toBe(true)
+  }
+)

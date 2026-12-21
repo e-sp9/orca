@@ -119,7 +119,7 @@ function hostSession(hostId: string | undefined) {
       }
     },
     alerts: {
-      subscribe: (listener) => follow((next) => next.alerts.subscribe(listener)),
+      subscribe: (listener, status) => follow((next) => next.alerts.subscribe(listener, status)),
       missed: (since, signal) => read(signal, (source) => source.alerts.missed(since, signal))
     },
     subscribeBotChanges: (...args) => follow((next) => next.subscribeBotChanges(...args)),

@@ -8,7 +8,7 @@ const settings = z.object({
   keepAlive: z.boolean().default(false),
   replies: z.boolean().default(true),
   questions: z.boolean().default(true),
-  awayOnly: z.boolean().default(true)
+  awayOnly: z.boolean().default(false)
 })
 export type PodNotifySettings = z.infer<typeof settings>
 export const POD_NOTIFY_DEFAULTS = settings.parse({})
@@ -21,16 +21,37 @@ function read<T>(raw: string | null, schema: z.ZodType<T>): T | null {
   }
 }
 
+const storedSettings = settings.extend({ v: z.union([z.literal(1), z.literal(2)]).optional() })
+
 export function podNotifySettings(storage: PodKeyValueStorage, demo = false) {
-  return createPodJsonStore(
+  const store = createPodJsonStore(
     storage,
     demo ? 'podchat.notify.settings.v1.demo' : 'podchat.notify.settings.v1',
     {
-      parse: (raw) => read(raw, settings),
-      serialize: JSON.stringify
+      parse: (raw) => read(raw, storedSettings),
+      serialize: (value: PodNotifySettings) => JSON.stringify({ ...value, v: 2 })
     },
     { reportWriteFailure: true }
   )
+  return {
+    ...store,
+    async load(): Promise<PodNotifySettings | null> {
+      const saved = await store.load()
+      if (!saved) {
+        return null
+      }
+      const { v, ...value } = saved
+      if (v !== 2) {
+        value.awayOnly = false
+        try {
+          await store.save(value)
+        } catch {
+          // A failed migration write can be retried on the next load.
+        }
+      }
+      return value
+    }
+  }
 }
 
 export function podWatermarkKey(hostId: string) {

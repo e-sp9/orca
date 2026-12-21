@@ -170,7 +170,7 @@ export function PodChatShell(
   const workspaceId = bot?.workspaceId ?? null
   const loadImage = usePodImageLoader(facade, workspaceId, chatId)
 
-  const selectBot = (botId: string) => {
+  const showBot = (botId: string) => {
     closeMenu()
     setProfileBotId(null)
     if (showMobileList && !wide) {
@@ -182,6 +182,7 @@ export function PodChatShell(
   }
 
   const {
+    selectBot,
     elsewhere,
     onElsewhere,
     pickThread,
@@ -204,7 +205,7 @@ export function PodChatShell(
       tidy,
       showToast
     },
-    selectBot,
+    showBot,
     () => {
       setChatSearchScope(null)
       setSearchOpen(false)
@@ -313,8 +314,7 @@ export function PodChatShell(
           onDiscard: actions.discardFailed
         }
       }
-      onDraftText={actions.setDraftText}
-      onRemoveImage={actions.removeImage}
+      {...{ onDraftText: actions.setDraftText, onRemoveImage: actions.removeImage }}
       onSend={() => void actions.send()}
       onAttach={(event) => {
         overlays.sheetOrigin.current = podPressOrigin(event)
