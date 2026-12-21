@@ -17,7 +17,14 @@ export type PodMdSpan =
   | { type: 'text'; value: string }
   | { type: 'strong' | 'em' | 'del'; children: PodMdSpan[] }
   | { type: 'code'; value: string }
-  | { type: 'link'; target: PodLinkTarget; children: PodMdSpan[] }
+  | {
+      type: 'link'
+      target: PodLinkTarget
+      children: PodMdSpan[]
+      /** An address found in running text (linkify), not one written as `<…>` or `[…](…)`: it may
+       *  end short of the address as written, at a nested `)`. */
+      linkified?: true
+    }
   /** Where a still-streaming reply's caret goes. */
   | { type: 'caret' }
 

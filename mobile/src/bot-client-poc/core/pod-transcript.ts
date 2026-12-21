@@ -3,38 +3,37 @@ import { textAndVisuals } from './pod-transcript-visuals'
 import { isGeneratedImageOperation } from '../../../../src/shared/native-chat/transcript/images/native-chat-generated-image'
 import { podImageSource, podMediaTarget } from './pod-media'
 import { compareAgentJournalItems } from '../../../../src/shared/agent-session/journal/agent-session-journal-position'
-import type { AgentSessionSubscribeEvent } from '../../../../src/shared/agent-session/agent-session-wire'
 import type {
-  AgentJournalApprovalItem,
-  AgentJournalPromptOption,
-  AgentJournalQuestionItem,
-  AgentJournalRenderItem
-} from '../../../../src/shared/agent-session/journal/agent-session-journal-types'
-import { isPlanApprovalSubject } from '../../../../src/shared/agent-session/requests/prompts/agent-session-approval-subject'
-import {
-  agentSessionPromptQuestions,
-  legacyAgentSessionQuestionAnswers
-} from '../../../../src/shared/agent-session/requests/prompts/agent-session-question-answer'
+  AgentSessionLatestTurn,
+  AgentSessionSubscribeEvent
+} from '../../../../src/shared/agent-session/agent-session-wire'
+import { latestTurnAfterStructuredAgentSessionBatch } from '../../../../src/shared/agent-session/view/structured-agent-session-live-turn'
+import type { AgentJournalRenderItem } from '../../../../src/shared/agent-session/journal/agent-session-journal-types'
 import { podBotWords, podPersonBlocks } from './pod-transcript-noise'
-import type {
-  PodApprovalMessage,
-  PodAskMessage,
-  PodAskOption,
-  PodMessage,
-  PodPromptState,
-  PodTextMessage,
-  PodTranscript
-} from './pod-chat-model'
+import { NO_TURNS_SEEN, podReplyTurnRows, podTurnsSeen, type PodTurnsSeen } from './pod-reply-turns'
+import { approvalMessage, askMessage } from './pod-transcript-prompts'
+import type { PodMessage, PodTextMessage, PodTranscript } from './pod-chat-model'
 
 export type PodTranscriptState = {
   chatId: string
   fence: number | null
   items: ReadonlyMap<string, AgentJournalRenderItem>
+  /** The host's newest turn of the whole journal, whose record a long turn can leave off the page
+   *  its rows are on; absent from older hosts. */
+  latestTurn?: AgentSessionLatestTurn | null
+  /** What the chat saw of its replies' turns since it opened, kept across re-reads and resets. */
+  turnsSeen: PodTurnsSeen
   ended: boolean
 }
 
-export function emptyPodTranscriptState(chatId: string): PodTranscriptState {
-  return { chatId, fence: null, items: new Map(), ended: false }
+/** `before` is the last chat opened: the same chat opening its stream again (after a failed read, or
+ *  to settle an answer) keeps what it saw of its turns, and any other starts over. */
+export function emptyPodTranscriptState(
+  chatId: string,
+  before?: PodTranscriptState | null
+): PodTranscriptState {
+  const turnsSeen = before?.chatId === chatId ? before.turnsSeen : NO_TURNS_SEEN
+  return { chatId, fence: null, items: new Map(), turnsSeen, ended: false }
 }
 
 function withItems(
@@ -59,6 +58,16 @@ export function isPodTranscriptSnapshot(event: AgentSessionSubscribeEvent): bool
   return event.type === 'snapshot' || event.type === 'reset'
 }
 
+function withTurns(
+  state: PodTranscriptState,
+  fence: number | null,
+  items: ReadonlyMap<string, AgentJournalRenderItem>,
+  latestTurn: AgentSessionLatestTurn | null | undefined
+): PodTranscriptState {
+  const turnsSeen = podTurnsSeen(state.turnsSeen, items, latestTurn)
+  return { ...state, fence, items, latestTurn, turnsSeen }
+}
+
 export function reducePodTranscript(
   state: PodTranscriptState,
   event: AgentSessionSubscribeEvent
@@ -67,113 +76,23 @@ export function reducePodTranscript(
     case 'snapshot':
     case 'reset':
       return {
-        ...state,
-        fence: event.fence,
-        items: withItems(new Map(), event.page.items, event.page.removedItemIds),
+        ...withTurns(
+          state,
+          event.fence,
+          withItems(new Map(), event.page.items, event.page.removedItemIds),
+          event.page.latestTurn
+        ),
         ended: false
       }
     case 'batch':
-      return {
-        ...state,
-        fence: event.fence ?? state.fence,
-        items: withItems(state.items, event.batch.items, event.batch.removedItemIds)
-      }
+      return withTurns(
+        state,
+        event.fence ?? state.fence,
+        withItems(state.items, event.batch.items, event.batch.removedItemIds),
+        latestTurnAfterStructuredAgentSessionBatch(state.latestTurn, event)
+      )
     case 'end':
       return { ...state, ended: true }
-  }
-}
-
-const RECOMMENDED_MARK = /\s*[(（]\s*(?:recommended|推奨)\s*[)）]\s*/i
-
-function askOption(option: AgentJournalPromptOption): PodAskOption {
-  return {
-    id: option.id,
-    label: option.label.replace(RECOMMENDED_MARK, ' ').trim(),
-    description: option.description ?? null,
-    recommended: RECOMMENDED_MARK.test(option.label),
-    intent: 'neutral'
-  }
-}
-
-function promptState(state: 'pending' | 'resolved' | 'cancelled'): PodPromptState {
-  return state === 'resolved' ? 'answered' : state
-}
-
-function askMessage(item: AgentJournalRenderItem, body: AgentJournalQuestionItem): PodAskMessage {
-  const questions = agentSessionPromptQuestions(body)
-  const { answers, selectedOptionId: selected } = body.resolution
-  const rows = (answers ?? (selected && legacyAgentSessionQuestionAnswers(body, selected))) || []
-  const answered = Object.fromEntries(rows.map((row) => [row.questionId, row.optionIds]))
-  const answeredText: Record<string, string> = {}
-  const answeredAttachments: Record<string, readonly string[]> = {}
-  for (const { questionId, other, attachments } of rows) {
-    const input = questions.find((question) => question.id === questionId)?.freeTextInput
-    if (other !== undefined && (input?.allowEmpty || other.trim())) {
-      answeredText[questionId] = input?.allowEmpty ? other : other.trim()
-    }
-    if (attachments?.length) {
-      answeredAttachments[questionId] = attachments
-    }
-  }
-  return {
-    kind: 'ask',
-    id: item.itemId,
-    itemId: item.itemId,
-    revision: item.revision,
-    questions: questions.map((question) => ({
-      id: question.id,
-      question: question.question,
-      header: question.header ?? null,
-      options: question.options.map(askOption),
-      multiSelect: question.multiSelect,
-      allowsFreeText: question.freeTextQuestionId !== undefined,
-      ...(question.freeTextInput?.allowEmpty ? { allowEmpty: true } : {}),
-      skippable: question.skippable === true
-    })),
-    state: promptState(body.resolution.state),
-    answered,
-    ...(Object.keys(answeredText).length > 0 ? { answeredText } : {}),
-    ...(Object.keys(answeredAttachments).length ? { answeredAttachments } : {}),
-    at: item.observedAt
-  }
-}
-
-function approvalMessage(
-  item: AgentJournalRenderItem,
-  body: AgentJournalApprovalItem
-): PodApprovalMessage {
-  const plan = isPlanApprovalSubject(body.subject) ? body.subject : null
-  const detail = plan?.text ?? body.detail ?? null
-  let recommendedGiven = false
-  const options = body.options.map((option): PodAskOption => {
-    const intent =
-      option.intent === 'allow_once' || option.intent === 'allow_always'
-        ? 'allow'
-        : option.intent === 'reject_once' || option.intent === 'reject_always'
-          ? 'deny'
-          : 'neutral'
-    const recommended = intent === 'allow' && option.intent === 'allow_once' && !recommendedGiven
-    recommendedGiven ||= recommended
-    return { ...askOption(option), intent, recommended }
-  })
-  return {
-    kind: 'approval',
-    id: item.itemId,
-    itemId: item.itemId,
-    revision: item.revision,
-    title: body.displayName ?? body.title,
-    toolName: body.toolName ?? null,
-    ...(body.description && body.description !== plan?.text
-      ? { description: body.description }
-      : {}),
-    detail,
-    detailProse: plan !== null,
-    options,
-    declineTakesFeedback: body.declineFeedback === true,
-    state: promptState(body.resolution.state),
-    selectedOptionId: body.resolution.selectedOptionId,
-    ...(body.resolution.feedback?.trim() ? { feedback: body.resolution.feedback.trim() } : {}),
-    at: item.observedAt
   }
 }
 
@@ -260,11 +179,13 @@ function botReply(row: PodTextMessage, writing: boolean): PodTextMessage | null 
   return message
 }
 
-export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRenderItem>): {
-  messages: PodMessage[]
-  replying: boolean
-} {
+export function projectPodMessages(
+  items: ReadonlyMap<string, AgentJournalRenderItem>,
+  latestTurn?: AgentSessionLatestTurn | null,
+  turnsSeen?: PodTurnsSeen
+): Required<Pick<PodTranscript, 'messages' | 'replying' | 'replyTurns'>> {
   const rows: PodMessage[] = []
+  const turns = podReplyTurnRows(latestTurn, items, turnsSeen)
   const newestFirst = [...items.values()].sort(
     (a, b) => compareAgentJournalItems(b, a) || b.itemId.localeCompare(a.itemId)
   )
@@ -280,10 +201,12 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
     if (item.agentId !== undefined) {
       continue
     }
+    turns.item(item)
     if (item.body.kind === 'message' && item.body.role === 'user') {
       legacyWriting = -1
     }
     for (const row of itemRows(item)) {
+      turns.row(item, row, rows.length)
       if (runningTurn && row.kind === 'text' && row.role === 'assistant') {
         const scope = item.turnScope
         if (scope?.kind === 'turn' && scope.turnItemId === runningTurn.itemId) {
@@ -296,18 +219,17 @@ export function projectPodMessages(items: ReadonlyMap<string, AgentJournalRender
     }
   }
   const active = writing === -1 ? legacyWriting : writing
-  const messages: PodMessage[] = []
-  rows.forEach((row, index) => {
-    const visible =
-      row.kind === 'text' && row.role === 'assistant' ? botReply(row, index === active) : row
-    if (visible) {
-      messages.push(visible)
-    }
-  })
-  return { messages, replying: runningTurn !== null }
+  const shown = rows.map((row, index) =>
+    row.kind === 'text' && row.role === 'assistant' ? botReply(row, index === active) : row
+  )
+  return {
+    messages: shown.filter((message): message is PodMessage => message !== null),
+    replying: runningTurn !== null,
+    replyTurns: turns.turns(shown, runningTurn?.itemId ?? null)
+  }
 }
 
 export function podTranscriptView(state: PodTranscriptState): PodTranscript {
-  const { messages, replying } = projectPodMessages(state.items)
-  return { chatId: state.chatId, fence: state.fence, messages, replying, ended: state.ended }
+  const projected = projectPodMessages(state.items, state.latestTurn, state.turnsSeen)
+  return { chatId: state.chatId, fence: state.fence, ended: state.ended, ...projected }
 }

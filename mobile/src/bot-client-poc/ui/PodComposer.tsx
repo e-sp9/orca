@@ -6,7 +6,8 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ComponentProps
+  type ComponentProps,
+  type ReactNode
 } from 'react'
 import {
   Image,
@@ -22,6 +23,7 @@ import { useTextInputContentHeight } from '../../platform/text-input/text-input-
 import type { PodImageDraft, PodPickerState } from '../core/pod-chat-model'
 import type { PodDraft } from '../core/pod-outbox'
 import { ArrowUpIcon, CloseIcon, ImageIcon } from './PodIcons'
+import { usePodSpeechInterrupt } from './use-pod-speech-chat'
 import {
   POD_CHAT_MAX_WIDTH,
   POD_MIN_TAP_TARGET,
@@ -68,7 +70,18 @@ export function ChatComposer({
   ...props
 }: Omit<ComponentProps<typeof PodComposer>, 'draftText'> & { draftText: PodDraftText }) {
   const text = useSyncExternalStore(draftText.subscribe, draftText.current, draftText.current)
-  return <PodComposer {...props} draftText={text} />
+  // Typing (voice input too) stops a reply being read aloud; a send stops it in usePodChatActions.
+  const interrupt = usePodSpeechInterrupt()
+  return (
+    <PodComposer
+      {...props}
+      draftText={text}
+      onDraftText={(next) => {
+        interrupt()
+        props.onDraftText(next)
+      }}
+    />
+  )
 }
 
 export function PodComposer(props: {
@@ -85,6 +98,10 @@ export function PodComposer(props: {
   onFocus?: () => void
   onBlur?: () => void
   failed?: PodFailedSend | null
+  /** A control beside the send button (reading aloud's switch). */
+  accessory?: ReactNode
+  /** A bar above the field (reading aloud's state). */
+  notice?: ReactNode
 }) {
   const theme = usePodTheme()
   const styles = useMemo(() => createStyles(theme), [theme])
@@ -115,6 +132,7 @@ export function PodComposer(props: {
       {props.failed ? (
         <FailedBar failed={props.failed} styles={styles} theme={theme} attaching={attaching} />
       ) : null}
+      {props.notice}
       <View style={[styles.pill, podOutline(theme), focused && styles.focused]}>
         {props.draftImages.length > 0 ? (
           <ScrollView
@@ -194,6 +212,7 @@ export function PodComposer(props: {
               { height: Math.min(INPUT_MAX, Math.max(INPUT_LINE, webHeight ?? inputHeight)) }
             ]}
           />
+          {props.accessory}
           <Pressable
             testID="pod-send"
             accessibilityRole="button"

@@ -4,6 +4,7 @@ import type { PodBotsRead } from './use-pod-bots'
 import { usePodItemAsks, usePodTranscript } from './use-pod-chat-data'
 import { usePodLiveRefresh } from './use-pod-live-refresh'
 import { usePodNeedsYou } from './use-pod-needs-you'
+import { usePodSpeechChat } from './use-pod-speech-chat'
 
 export function usePodChatReads({
   facade,
@@ -13,7 +14,8 @@ export function usePodChatReads({
   bot,
   botList,
   reloadThreads,
-  connected
+  connected,
+  chatOnScreen
 }: {
   facade: PodChatFacade
   selectedBotId: string | null
@@ -24,6 +26,8 @@ export function usePodChatReads({
   /** The open bot's chats. */
   reloadThreads: (canRead: () => boolean) => void
   connected: boolean
+  /** The open chat is on screen (not the list alone): hands-free reads its new replies. */
+  chatOnScreen: boolean
 }) {
   const { bots } = botList
   // What the host announces besides the open chat: a worker starting or settling once the bot's
@@ -45,6 +49,7 @@ export function usePodChatReads({
     error: transcriptError,
     reload: reloadTranscript
   } = usePodTranscript(facade, selectedBotId, chatId)
+  usePodSpeechChat(chatOnScreen ? chatId : null, { transcript, transcriptRead })
   const {
     itemAsks,
     itemMedia,

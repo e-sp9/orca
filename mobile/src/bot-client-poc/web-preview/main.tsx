@@ -19,7 +19,8 @@
 // compare and switch, the same with a switch whose answer never comes, or whose list couldn't be
 // read again until 今すぐ更新, or a host that tells none)
 // &avatars=1 (a few bots whose look was picked by hand) &fontScale=1.35 (the phone's text size setting: text
-// grows, the layout's own reading of the scale stays 1).
+// grows, the layout's own reading of the scale stays 1). Reading aloud runs the real speech worker;
+// &speechLog=1 keeps its timings and audio on `window.podSpeechLog` for the headless audio check.
 // With any of pins / groups / avatars the three are kept in memory, so a preview never reads or
 // leaves anything in the browser's storage; without them they persist as the app's demo does.
 import { useState, useMemo } from 'react'
@@ -50,6 +51,8 @@ import { PodChatApp } from '../ui/PodChatApp'
 import { podTheme, PodThemeContext } from '../ui/pod-theme'
 import { previewFacade } from './preview-facade'
 import { previewAlerts } from './preview-alerts'
+import { previewSpeech } from './preview-speech'
+import { PodSpeechProvider } from '../ui/pod-speech-context'
 import type { PodAlertTarget } from '../core/pod-notify-model'
 
 const params = new URLSearchParams(window.location.search)
@@ -352,25 +355,28 @@ function Preview() {
   const presenter = useMemo(() => previewAlerts(params, setTarget), [])
   const organize = useMemo(() => previewOrganize(), [])
   const health = useMemo(() => previewHealth(params.get('health')), [])
+  const speech = useMemo(() => previewSpeech(params.get('speechLog') === '1'), [])
   const theme = params.get('theme')
   if (view === 'glyphs') {
     return <GlyphGallery dark={theme === 'dark'} />
   }
   return (
     <PodHealthProvider value={health ? { bridge: health } : undefined}>
-      <PodChatApp
-        facade={facade}
-        presenter={presenter}
-        alertTarget={target}
-        onAlertHandled={() => setTarget(null)}
-        onPairScan={() => console.info('[pod-preview] pair-scan')}
-        onPairPaste={() => console.info('[pod-preview] pair-paste')}
-        pickImages={pickDemoScreenshot}
-        initialThemeMode={theme === 'system' ? undefined : theme === 'dark' ? 'dark' : 'light'}
-        initialBotId={params.get('bot') ?? undefined}
-        initialView={view === 'chat' ? 'chat' : 'list'}
-        {...organize}
-      />
+      <PodSpeechProvider value={speech}>
+        <PodChatApp
+          facade={facade}
+          presenter={presenter}
+          alertTarget={target}
+          onAlertHandled={() => setTarget(null)}
+          onPairScan={() => console.info('[pod-preview] pair-scan')}
+          onPairPaste={() => console.info('[pod-preview] pair-paste')}
+          pickImages={pickDemoScreenshot}
+          initialThemeMode={theme === 'system' ? undefined : theme === 'dark' ? 'dark' : 'light'}
+          initialBotId={params.get('bot') ?? undefined}
+          initialView={view === 'chat' ? 'chat' : 'list'}
+          {...organize}
+        />
+      </PodSpeechProvider>
     </PodHealthProvider>
   )
 }

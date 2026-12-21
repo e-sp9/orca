@@ -42,6 +42,7 @@ import { podChatPaneStyles } from './pod-chat-pane-styles'
 import { PodWorking, usePodReplyMotion } from './PodWorking'
 import { PodWorkerBar, usePodWorkerDock } from './PodWorkerBar'
 import { PodJumpLatest } from './PodJumpLatest'
+import { PodSpeechBar, PodSpeechToggle } from './PodSpeechControls'
 
 export type PodChatPaneProps = {
   bot: PodBot | null
@@ -271,6 +272,8 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               author={author}
               handlers={{ ...props.handlers, onToggleDetail: follow.holdAtOffset }}
               highlightId={search.currentId}
+              replying={replying}
+              replyTurns={props.transcript?.replyTurns}
               onRowLayout={(id, top, height) => {
                 images.layout()
                 boxes.current.set(id, { top, height })
@@ -390,6 +393,8 @@ function ChatPane(props: PodChatPaneProps & { bot: PodBot; glyph: PodGlyph }) {
               onRemoveImage={props.onRemoveImage}
               onSend={props.onSend}
               onAttach={props.onAttach}
+              accessory={<PodSpeechToggle />}
+              notice={<PodSpeechBar />}
             />
           </View>
         </View>
