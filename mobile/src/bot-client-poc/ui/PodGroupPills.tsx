@@ -7,6 +7,7 @@ import { sectionsJa } from '../locales/pod-sections-ja'
 import { useLayoutEffect, useMemo, type Ref, type RefObject } from 'react'
 import {
   type GestureResponderEvent,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -121,8 +122,8 @@ export function PodGroupPills(props: {
           testID="pod-group-pill-all"
           disabled={disabled}
           accessibilityRole="button"
-          aria-selected={allActive}
-          accessibilityState={{ selected: allActive }}
+          accessibilityState={Platform.OS === 'web' ? undefined : { selected: allActive }}
+          aria-pressed={Platform.OS === 'web' ? allActive : undefined}
           accessibilityLabel={sectionsJa.all}
           hitSlop={6}
           onPress={() => props.onGroup(null)}
@@ -165,8 +166,8 @@ export function PodGroupPills(props: {
                     testID={`pod-group-pill-${pill.id}`}
                     accessibilityRole="button"
                     disabled={disabled}
-                    aria-selected={active}
-                    accessibilityState={{ selected: active }}
+                    accessibilityState={Platform.OS === 'web' ? undefined : { selected: active }}
+                    aria-pressed={Platform.OS === 'web' ? active : undefined}
                     accessibilityLabel={label(pill)}
                     hitSlop={6}
                     onPress={() => props.onGroup(pill.id)}

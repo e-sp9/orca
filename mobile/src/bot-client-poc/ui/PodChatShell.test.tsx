@@ -173,6 +173,57 @@ it('exposes the picked search filter chip as pressed', async () => {
   }
 })
 
+it('exposes the active talk group as pressed on Web', async () => {
+  dimensions.width = 390
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  try {
+    await act(async () =>
+      root.render(
+        <PodChatShell
+          facade={createMockPodChat()}
+          initialView="list"
+          initialGroups={podDemoGroups()}
+          insets={{ top: 0, bottom: 0 }}
+          mode="light"
+          followingSystem
+          onMode={ignore}
+          onPairScan={ignore}
+          onPairPaste={ignore}
+        />
+      )
+    )
+    const all = container.querySelector('button[data-testid="pod-group-pill-all"]')
+    const work = container.querySelector<HTMLButtonElement>(
+      'button[data-testid="pod-group-pill-demo-work"]'
+    )
+    if (!all || !work) {
+      throw new Error('Missing the All or Work group button')
+    }
+    const states = () =>
+      [all, work].map((button) => [
+        button.getAttribute('aria-pressed'),
+        button.getAttribute('aria-selected')
+      ])
+    const initial = states()
+    await act(async () => work.click())
+    expect([initial, states()]).toEqual([
+      [
+        ['true', null],
+        ['false', null]
+      ],
+      [
+        ['false', null],
+        ['true', null]
+      ]
+    ])
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+  }
+})
+
 it.each([840, 320])('switches bots and creates a chat at width %i', async (width) => {
   dimensions.width = width
   const mock = createMockPodChat()
