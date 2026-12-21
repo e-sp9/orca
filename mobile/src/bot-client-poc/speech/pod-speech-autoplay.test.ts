@@ -9,7 +9,7 @@ import type {
   AgentJournalItemBody,
   AgentJournalRenderItem
 } from '../../../../src/shared/agent-session/journal/agent-session-journal-types'
-import type { PodMessage, PodTranscript } from '../core/pod-chat-model'
+import type { PodMessage, PodReplyTurn, PodTranscript } from '../core/pod-chat-model'
 import {
   emptyPodTranscriptState,
   isPodTranscriptSnapshot,
@@ -41,12 +41,18 @@ const mine = (id: string): PodMessage => ({
   at: null,
   streaming: false
 })
-const transcript = (chatId: string, messages: PodMessage[], replying = false): PodTranscript => ({
+const transcript = (
+  chatId: string,
+  messages: PodMessage[],
+  replying = false,
+  turns?: Record<string, PodReplyTurn>
+): PodTranscript => ({
   chatId,
   fence: 1,
   messages,
   replying,
-  ended: false
+  ended: false,
+  ...(turns ? { replyTurns: new Map(Object.entries(turns)) } : {})
 })
 
 /** Feeds updates the way the chat screen does: `snapshot` is a new object for each host snapshot. */
@@ -55,7 +61,13 @@ function feeder(chatId = 'c1') {
   let snapshot: object = {}
   const step = (
     messages: PodMessage[],
-    options: { snapshot?: boolean; enabled?: boolean; chat?: string; replying?: boolean } = {}
+    options: {
+      snapshot?: boolean
+      enabled?: boolean
+      chat?: string
+      replying?: boolean
+      turns?: Record<string, PodReplyTurn>
+    } = {}
   ) => {
     if (options.snapshot) {
       snapshot = {}
@@ -63,7 +75,7 @@ function feeder(chatId = 'c1') {
     const chat = options.chat ?? chatId
     const result = podSpeechAutoplayStep(state, {
       chatId: chat,
-      transcript: transcript(chat, messages, options.replying),
+      transcript: transcript(chat, messages, options.replying, options.turns),
       snapshot,
       enabled: options.enabled ?? true
     })
@@ -205,6 +217,33 @@ describe('podSpeechAutoplayStep', () => {
     expect(step([reply('a')], { snapshot: true })).toEqual([])
     expect(step([reply('a'), reply('w', '書いて', true), mine('u2')])).toEqual([])
     expect(step([reply('a'), reply('w', '書き終えました。'), mine('u2')])).toEqual(['w'])
+  })
+
+  it('reads a row seen in a running turn only as the answer its turn’s record names', () => {
+    const turn = (end: PodReplyTurn['end'], answerId: string | null = null): PodReplyTurn => ({
+      id: 't1',
+      end,
+      answerId
+    })
+    const rows = [mine('u1'), reply('p1', '調べています。'), reply('p2', '晴れです。')]
+    const running = { p1: turn('running'), p2: turn('running') }
+    const answered = { p1: turn('answered', 'p2'), p2: turn('answered', 'p2') }
+    const guessed: PodReplyTurn = { ...turn('answered', 'p2'), guessed: true }
+    const ENDS: [string, { snapshot?: boolean; turns?: Record<string, PodReplyTurn> }, string[]][] =
+      [
+        ['its record says it answered', { turns: answered }, ['p2']],
+        ['a re-read whose record says it answered', { snapshot: true, turns: answered }, ['p2']],
+        // The chat lost track of the turn: its rows name none, or its rows alone judge it.
+        ['its rows turn unknown', {}, []],
+        ['a re-read where its rows turn unknown', { snapshot: true }, []],
+        ['a re-read where its rows alone judge it', { snapshot: true, turns: { p2: guessed } }, []]
+      ]
+    for (const [, ending, read] of ENDS) {
+      const step = feeder()
+      expect(step([mine('u1')], { snapshot: true })).toEqual([])
+      expect(step(rows, { turns: running })).toEqual([])
+      expect(step(rows, ending)).toEqual(read)
+    }
   })
 })
 

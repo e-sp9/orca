@@ -544,6 +544,83 @@ describe('reducePodTranscript', () => {
     expect(ends(answered)).toEqual({ 'r0:0': 'answered', 'r1:0': 'answered', 'r2:0': 'answered' })
     expect(podTranscriptView(answered).replyTurns?.get('r0:0')?.answerId).toBe('r2:0')
   })
+
+  it('keeps what the chat saw of its turns across re-reads and resets, for the rows still loaded', () => {
+    const latest = (
+      itemId: string,
+      lifecycle: Pick<AgentJournalTurnLifecycle, 'state' | 'outcome'>
+    ): AgentSessionLatestTurn => ({
+      itemId,
+      observedAt: 1000,
+      turn: { turnId: itemId, ...lifecycle }
+    })
+    const reread = (
+      items: AgentJournalRenderItem[],
+      latestTurn: AgentSessionLatestTurn,
+      kind: 'snapshot' | 'reset'
+    ): AgentSessionSubscribeEvent => {
+      const event = snapshot(items)
+      if (event.type !== 'snapshot') {
+        throw new Error('not a snapshot')
+      }
+      const page = { ...event.page, latestTurn }
+      return kind === 'snapshot'
+        ? { ...event, page }
+        : { type: 'reset', sessionId: 's', reset: 'journal_gap', fence: 5, page }
+    }
+    const reply = (itemId: string, sequence: number, text: string, turnItemId?: string) => ({
+      ...item(itemId, sequence, say('assistant', text)),
+      turnScope: turnItemId ? { kind: 'turn' as const, turnItemId } : { kind: 'unknown' as const }
+    })
+    const seen = (state: PodTranscriptState) => ({
+      rows: Object.fromEntries(state.turnsSeen.rows),
+      ends: Object.fromEntries([...state.turnsSeen.ends].map(([id, end]) => [id, end.state]))
+    })
+    const shown = (state: PodTranscriptState) =>
+      Object.fromEntries(
+        [...(podTranscriptView(state).replyTurns ?? [])].map(([row, turn]) => [
+          row,
+          turn.guessed ? `${turn.end}?` : turn.end
+        ])
+      )
+    const progress = [reply('p1', 10, '調べています。'), reply('p2', 11, 'まだです。', 't1')]
+    const nextTurn = [
+      item('u2', 12, say('user', '明日は？')),
+      { ...item('t2', 13, { kind: 'turn', turnId: 't2', state: 'completed', outcome: 'success' }) },
+      reply('a2', 14, '晴れです。', 't2')
+    ]
+    for (const kind of ['snapshot', 'reset'] as const) {
+      // Turn t1's record is off the page; the host names it running.
+      const running = run(reread(progress, latest('t1', { state: 'running' }), kind))
+      expect(seen(running)).toEqual({ rows: { p1: 't1' }, ends: { t1: 'running' } })
+      // Re-read after the next turn: t1 is neither on the page nor the host's newest any more.
+      const after = reducePodTranscript(
+        running,
+        reread(
+          [...progress, ...nextTurn],
+          latest('t2', { state: 'completed', outcome: 'success' }),
+          kind
+        )
+      )
+      expect(seen(after)).toEqual({ rows: { p1: 't1' }, ends: { t1: 'running', t2: 'completed' } })
+      expect(shown(after)).toEqual({ 'p1:0': 'stopped', 'p2:0': 'stopped', 'a2:0': 'answered' })
+      // Rows that leave the page take their turns with them.
+      const gone = reducePodTranscript(after, batch([], ['p1', 'p2']))
+      expect(seen(gone)).toEqual({ rows: {}, ends: { t2: 'completed' } })
+      // The same chat opening its stream again keeps what it saw; another chat starts over.
+      expect(emptyPodTranscriptState('s', after).turnsSeen).toBe(after.turnsSeen)
+      expect(seen(emptyPodTranscriptState('other', after))).toEqual({ rows: {}, ends: {} })
+      // A chat that never saw t1 judges its rows by themselves.
+      const opened = run(
+        reread(
+          [...progress, ...nextTurn],
+          latest('t2', { state: 'completed', outcome: 'success' }),
+          kind
+        )
+      )
+      expect(shown(opened)).toEqual({ 'p2:0': 'answered?', 'a2:0': 'answered' })
+    }
+  })
 })
 
 it('decodes legacy history and favors current attachment-only answers over the legacy field', () => {

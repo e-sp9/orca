@@ -9,8 +9,11 @@
 // come in the same update as that progress finishing. A reply seen while it was still being
 // written, or while its turn was still running, is read when that turn ends with it as its answer,
 // even if a snapshot brings the end, and even when the row itself was drawn finished an update
-// before (the journal named the progress row as the turn's, the answer as `unknown`). Pure, so
-// each rule is unit-tested.
+// before (the journal named the progress row as the turn's, the answer as `unknown`). A row seen in
+// a running turn is read only as that turn's answer, by what its record or the host says: never when
+// the chat loses track of the turn (the row turns `unknown`, or its turn is judged by its rows alone),
+// since the turn may have stopped short where the chat couldn't see. Pure, so each rule is
+// unit-tested.
 import { isQuietBotResult } from '../../../../src/shared/bot-quiet-result'
 import type { PodMessage, PodTextMessage, PodTranscript } from '../core/pod-chat-model'
 import { podSpeechText } from './pod-speech-text'
@@ -30,6 +33,8 @@ export type PodSpeechAutoplay = {
   /** Replies seen while they were still being written or their turn was still running, until
    *  they finish. */
   writing: ReadonlySet<string>
+  /** Of those, the ones seen in a running turn. */
+  held: ReadonlySet<string>
   /** The host's latest whole-chat snapshot, by identity. */
   snapshot: unknown
 }
@@ -39,7 +44,16 @@ export const POD_SPEECH_AUTOPLAY_START: PodSpeechAutoplay = {
   primed: false,
   shown: new Set(),
   writing: new Set(),
+  held: new Set(),
   snapshot: null
+}
+
+function isRunning(message: PodMessage, replyTurns: PodTranscript['replyTurns']): boolean {
+  return (
+    message.kind === 'text' &&
+    message.role === 'assistant' &&
+    podSpeechRowPart(message, replyTurns) === 'running'
+  )
 }
 
 /** A bot row still being written, or one of the turn still running, whatever the row shows. */
@@ -47,8 +61,21 @@ function isWriting(message: PodMessage, replyTurns: PodTranscript['replyTurns'])
   return (
     message.kind === 'text' &&
     message.role === 'assistant' &&
-    (message.streaming || podSpeechRowPart(message, replyTurns) === 'running')
+    (message.streaming || isRunning(message, replyTurns))
   )
+}
+
+/** A finished reply hands-free may read; one seen in a running turn (`held`) only as the answer its
+ *  turn's record or the host says it ended with. */
+function readsOnItsOwn(
+  message: PodTextMessage,
+  replyTurns: PodTranscript['replyTurns'],
+  held: boolean
+): boolean {
+  const part = podSpeechRowPart(message, replyTurns)
+  return held
+    ? part === 'answer' && replyTurns?.get(message.id)?.guessed !== true
+    : READ_ON_ITS_OWN.has(part)
 }
 
 function finishedReply(message: PodMessage): message is PodTextMessage {
@@ -93,11 +120,15 @@ export function podSpeechAutoplayStep(
   })
   const shown = new Set<string>()
   const writing = new Set<string>()
+  const held = new Set<string>()
   let answer: PodTextMessage | null = null
   messages.forEach((message, index) => {
     shown.add(message.id)
     if (isWriting(message, transcript.replyTurns)) {
       writing.add(message.id)
+      if (base.held.has(message.id) || isRunning(message, transcript.replyTurns)) {
+        held.add(message.id)
+      }
       return
     }
     const arrived = !replaced && !base.shown.has(message.id) && index > tail
@@ -107,13 +138,13 @@ export function podSpeechAutoplayStep(
       input.enabled &&
       !transcript.replying &&
       finishedReply(message) &&
-      READ_ON_ITS_OWN.has(podSpeechRowPart(message, transcript.replyTurns))
+      readsOnItsOwn(message, transcript.replyTurns, base.held.has(message.id))
     ) {
       answer = message
     }
   })
   return {
-    state: { chatId: base.chatId, primed: true, shown, writing, snapshot: input.snapshot },
+    state: { chatId: base.chatId, primed: true, shown, writing, held, snapshot: input.snapshot },
     replies: answer ? [answer] : []
   }
 }

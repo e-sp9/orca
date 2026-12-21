@@ -12,6 +12,7 @@ import type {
 } from '../core/pod-chat-model'
 import { nextPodSequence, type PodHostCardRead } from '../core/pod-answer-state'
 import { podReplyArrival } from '../core/pod-reply-arrival'
+import { samePodReplyTurns } from '../core/pod-reply-turns'
 import { podLinkRenewed } from '../core/pod-read-recovery'
 import {
   beginPodRead,
@@ -81,6 +82,8 @@ export function usePodTranscript(
           setState((previous) => {
             const prior = previous?.target === target ? previous : null
             const last = prior?.transcript
+            // A turn can end without a row changing (its record is off a long chat's page), and
+            // what it ended with decides what is read aloud.
             if (
               !snapshot &&
               prior &&
@@ -90,7 +93,8 @@ export function usePodTranscript(
               last.ended === transcript.ended &&
               last.replying === transcript.replying &&
               last.messages.length === transcript.messages.length &&
-              last.messages.every((message, index) => message === transcript.messages[index])
+              last.messages.every((message, index) => message === transcript.messages[index]) &&
+              samePodReplyTurns(last.replyTurns, transcript.replyTurns)
             ) {
               return previous
             }

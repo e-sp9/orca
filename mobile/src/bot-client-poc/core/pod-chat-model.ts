@@ -305,11 +305,14 @@ export type PodMessage =
  *  still `running`; `answered` by its last text row (`answerId`); `quiet` when that last row is
  *  one the chat never shows (NO_REPLY), so the turn said nothing; or `stopped` when the turn ended
  *  short (interrupted, unverifiable, or completed as cancelled, failed or superseded), so what it
- *  said was progress toward an answer it never gave. */
+ *  said was progress toward an answer it never gave. `guessed` when no record of the turn, no word
+ *  from the host and nothing the chat saw tells how it ended, so its rows alone do (history opened
+ *  with the turn's record off the page). */
 export type PodReplyTurn = {
   id: string
   end: 'running' | 'answered' | 'quiet' | 'stopped'
   answerId: string | null
+  guessed?: true
 }
 
 export type PodTranscript = {

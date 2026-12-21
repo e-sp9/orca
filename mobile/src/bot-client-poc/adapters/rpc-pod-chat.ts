@@ -115,6 +115,8 @@ export function createRpcPodChat(deps: {
   const capabilities = deps.capabilities ?? (() => [])
   // The latest state of each open chat: writes need its runtime fence.
   const open = new Map<string, PodTranscriptState>()
+  // The last chat opened: opening it again keeps what it saw of its turns.
+  let lastOpened: PodTranscriptState | null = null
   const delaysMs = deps.retryDelaysMs
   const seenPreviews = new Map<string, SeenPodPreview>()
   const lists = createRpcPodChatLists(client, delaysMs, seenPreviews)
@@ -169,7 +171,8 @@ export function createRpcPodChat(deps: {
       const held = callAgentSession(client, 'agentSession.hold', { sessionId: chatId, holderId })
       let ended = false
       let unsubscribe: () => void = () => {}
-      let state = emptyPodTranscriptState(chatId)
+      let state = emptyPodTranscriptState(chatId, lastOpened)
+      lastOpened = state
       open.set(chatId, state)
       void subscribeTranscriptAfterHold(client, held, () => ended)(
         { sessionId: chatId },
@@ -178,6 +181,7 @@ export function createRpcPodChat(deps: {
             return
           }
           state = reducePodTranscript(state, event)
+          lastOpened = state
           open.set(chatId, state)
           const transcript = podTranscriptView(state)
           rememberPodTranscriptPreview(seenPreviews, chatId, transcript.messages, state.items)

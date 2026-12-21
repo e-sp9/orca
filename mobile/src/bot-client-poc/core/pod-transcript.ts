@@ -10,7 +10,7 @@ import type {
 import { latestTurnAfterStructuredAgentSessionBatch } from '../../../../src/shared/agent-session/view/structured-agent-session-live-turn'
 import type { AgentJournalRenderItem } from '../../../../src/shared/agent-session/journal/agent-session-journal-types'
 import { podBotWords, podPersonBlocks } from './pod-transcript-noise'
-import { podReplyTurnRows } from './pod-reply-turns'
+import { NO_TURNS_SEEN, podReplyTurnRows, podTurnsSeen, type PodTurnsSeen } from './pod-reply-turns'
 import { approvalMessage, askMessage } from './pod-transcript-prompts'
 import type { PodMessage, PodTextMessage, PodTranscript } from './pod-chat-model'
 
@@ -21,11 +21,19 @@ export type PodTranscriptState = {
   /** The host's newest turn of the whole journal, whose record a long turn can leave off the page
    *  its rows are on; absent from older hosts. */
   latestTurn?: AgentSessionLatestTurn | null
+  /** What the chat saw of its replies' turns since it opened, kept across re-reads and resets. */
+  turnsSeen: PodTurnsSeen
   ended: boolean
 }
 
-export function emptyPodTranscriptState(chatId: string): PodTranscriptState {
-  return { chatId, fence: null, items: new Map(), ended: false }
+/** `before` is the last chat opened: the same chat opening its stream again (after a failed read, or
+ *  to settle an answer) keeps what it saw of its turns, and any other starts over. */
+export function emptyPodTranscriptState(
+  chatId: string,
+  before?: PodTranscriptState | null
+): PodTranscriptState {
+  const turnsSeen = before?.chatId === chatId ? before.turnsSeen : NO_TURNS_SEEN
+  return { chatId, fence: null, items: new Map(), turnsSeen, ended: false }
 }
 
 function withItems(
@@ -50,6 +58,16 @@ export function isPodTranscriptSnapshot(event: AgentSessionSubscribeEvent): bool
   return event.type === 'snapshot' || event.type === 'reset'
 }
 
+function withTurns(
+  state: PodTranscriptState,
+  fence: number | null,
+  items: ReadonlyMap<string, AgentJournalRenderItem>,
+  latestTurn: AgentSessionLatestTurn | null | undefined
+): PodTranscriptState {
+  const turnsSeen = podTurnsSeen(state.turnsSeen, items, latestTurn)
+  return { ...state, fence, items, latestTurn, turnsSeen }
+}
+
 export function reducePodTranscript(
   state: PodTranscriptState,
   event: AgentSessionSubscribeEvent
@@ -58,19 +76,21 @@ export function reducePodTranscript(
     case 'snapshot':
     case 'reset':
       return {
-        ...state,
-        fence: event.fence,
-        items: withItems(new Map(), event.page.items, event.page.removedItemIds),
-        latestTurn: event.page.latestTurn,
+        ...withTurns(
+          state,
+          event.fence,
+          withItems(new Map(), event.page.items, event.page.removedItemIds),
+          event.page.latestTurn
+        ),
         ended: false
       }
     case 'batch':
-      return {
-        ...state,
-        fence: event.fence ?? state.fence,
-        items: withItems(state.items, event.batch.items, event.batch.removedItemIds),
-        latestTurn: latestTurnAfterStructuredAgentSessionBatch(state.latestTurn, event)
-      }
+      return withTurns(
+        state,
+        event.fence ?? state.fence,
+        withItems(state.items, event.batch.items, event.batch.removedItemIds),
+        latestTurnAfterStructuredAgentSessionBatch(state.latestTurn, event)
+      )
     case 'end':
       return { ...state, ended: true }
   }
@@ -161,10 +181,11 @@ function botReply(row: PodTextMessage, writing: boolean): PodTextMessage | null 
 
 export function projectPodMessages(
   items: ReadonlyMap<string, AgentJournalRenderItem>,
-  latestTurn?: AgentSessionLatestTurn | null
+  latestTurn?: AgentSessionLatestTurn | null,
+  turnsSeen?: PodTurnsSeen
 ): Required<Pick<PodTranscript, 'messages' | 'replying' | 'replyTurns'>> {
   const rows: PodMessage[] = []
-  const turns = podReplyTurnRows(latestTurn, items)
+  const turns = podReplyTurnRows(latestTurn, items, turnsSeen)
   const newestFirst = [...items.values()].sort(
     (a, b) => compareAgentJournalItems(b, a) || b.itemId.localeCompare(a.itemId)
   )
@@ -209,6 +230,6 @@ export function projectPodMessages(
 }
 
 export function podTranscriptView(state: PodTranscriptState): PodTranscript {
-  const projected = projectPodMessages(state.items, state.latestTurn)
+  const projected = projectPodMessages(state.items, state.latestTurn, state.turnsSeen)
   return { chatId: state.chatId, fence: state.fence, ended: state.ended, ...projected }
 }
