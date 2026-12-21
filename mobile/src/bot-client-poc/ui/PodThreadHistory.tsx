@@ -5,8 +5,8 @@
 import { needsJa } from '../locales/pod-needs-ja'
 import { podNeedsElsewhere } from '../core/pod-needs-elsewhere'
 import { threadsJa } from '../locales/pod-threads-ja'
-import { useEffect, useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useEffect, useRef, useState, type ComponentRef } from 'react'
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { PodChatFacade } from '../core/pod-chat-facade'
 import type { PodBot, PodThread, PodNeedsYouRow } from '../core/pod-chat-model'
 import {
@@ -26,7 +26,7 @@ import {
 } from '../core/pod-thread-switch'
 import { CloseIcon, SearchIcon } from './PodIcons'
 import { ComposeIcon } from './PodMenuIcons'
-import type { PodFocusTarget } from './PodOverlay'
+import { podFocus, type PodFocusTarget } from './PodOverlay'
 import { PodSheet, PodSheetRow } from './PodSheet'
 import { SweepIcon } from './PodThreadIcons'
 import { PodThreadRow, podThreadRowBadge } from './PodThreadRow'
@@ -111,6 +111,13 @@ export function PodThreadHistory(props: {
   )
   const [choice, setChoice] = useState<PodThreadFilter>('open')
   const [query, setQuery] = useState('')
+  const searchInput = useRef<ComponentRef<typeof TextInput>>(null)
+  const clearSearch = () => {
+    setQuery('')
+    if (Platform.OS === 'web') {
+      podFocus(searchInput.current)
+    }
+  }
   const tabs: PodThreadFilter[] = ['open']
   if (shelves.past.length > 0) {
     tabs.push('past')
@@ -151,6 +158,7 @@ export function PodThreadHistory(props: {
           <View style={[styles.search, { backgroundColor: theme.surfaceSoft }]}>
             <SearchIcon size={15} color={theme.ink3} />
             <TextInput
+              ref={searchInput}
               testID="pod-thread-search"
               accessibilityLabel={threadsJa.search}
               placeholder={threadsJa.search}
@@ -164,7 +172,7 @@ export function PodThreadHistory(props: {
                 testID="pod-thread-clear"
                 accessibilityRole="button"
                 accessibilityLabel={threadsJa.clearSearch}
-                onPress={() => setQuery('')}
+                onPress={clearSearch}
                 style={styles.clear}
               >
                 <CloseIcon size={13} color={theme.ink2} />
