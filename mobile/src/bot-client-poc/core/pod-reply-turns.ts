@@ -1,6 +1,7 @@
 // Which journal turn each bot text row belongs to, and how that turn ended, taken while
 // projectPodMessages lays the rows out: before it hides quiet rows (NO_REPLY), which would leave a
 // turn's progress looking like its answer. Pure, so the rules are tested with the projection.
+import type { AgentSessionLatestTurn } from '../../../../src/shared/agent-session/agent-session-wire'
 import type { AgentJournalRenderItem } from '../../../../src/shared/agent-session/journal/agent-session-journal-types'
 import type { AgentJournalTurnLifecycle } from '../../../../src/shared/agent-session/journal/agent-journal-turn-lifecycle'
 import type { PodMessage, PodReplyTurn } from './pod-chat-model'
@@ -15,13 +16,22 @@ function endedWell(turn: Pick<AgentJournalTurnLifecycle, 'state' | 'outcome'>): 
   return turn.state === 'completed' && (turn.outcome === undefined || turn.outcome === 'success')
 }
 
-export function podReplyTurnRows() {
+/**
+ * `newest` is the host's newest turn of the whole journal (`latestTurn`, absent from older hosts).
+ * What it says of that turn outranks the record loaded for it, and stands in for a record the page
+ * left out: a long turn's record falls off a re-read page that still holds its rows, and a row that
+ * names no turn there falls in it, the one turn started before every item loaded.
+ */
+export function podReplyTurnRows(
+  newest: AgentSessionLatestTurn | null | undefined,
+  items: ReadonlyMap<string, AgentJournalRenderItem>
+) {
   /** The journal turn of each bot text row, by its index among the rows laid out. */
   const rowTurns = new Map<number, string>()
   /** Whether each turn the journal holds finished well, by its item id. */
   const finished = new Map<string, boolean>()
   // A row that doesn't name its turn falls in the latest turn started before it.
-  let latest: string | null = null
+  let latest: string | null = newest && !items.has(newest.itemId) ? newest.itemId : null
   return {
     /** Each of the session's own items, oldest first. */
     item(item: AgentJournalRenderItem): void {
@@ -43,13 +53,18 @@ export function podReplyTurnRows() {
       }
     },
     /** By the id of each row shown: its turn, with its end read from the turn's record and its last
-     *  text row in `shown` (null where the row is hidden). Only `running` (the turn under way) is
-     *  running; a turn that stopped short is `stopped`, whatever its rows say; a turn the journal
-     *  holds no record of is judged by its rows alone. */
+     *  text row in `shown` (null where the row is hidden). Only `running` (the turn under way), or
+     *  the host's newest turn while it runs, is running; a turn that stopped short is `stopped`,
+     *  whatever its rows say; a turn neither the journal loaded nor the host names is judged by its
+     *  rows alone. */
     turns(
       shown: readonly (PodMessage | null)[],
       running: string | null
     ): ReadonlyMap<string, PodReplyTurn> {
+      if (newest) {
+        finished.set(newest.itemId, endedWell(newest.turn))
+      }
+      const hostRunning = newest?.turn.state === 'running' ? newest.itemId : null
       const lastRow = new Map<string, number>()
       for (const [index, turnId] of rowTurns) {
         lastRow.set(turnId, index)
@@ -57,7 +72,7 @@ export function podReplyTurnRows() {
       const turns = new Map<string, PodReplyTurn>()
       for (const [turnId, index] of lastRow) {
         const end: PodReplyTurn['end'] =
-          turnId === running
+          turnId === running || turnId === hostRunning
             ? 'running'
             : finished.get(turnId) === false
               ? 'stopped'

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentSessionSubscribeEvent } from '../../../../src/shared/agent-session/agent-session-wire'
+import {
+  AGENT_SESSION_INITIAL_HISTORY_LIMIT,
+  type AgentSessionLatestTurn,
+  type AgentSessionSubscribeEvent
+} from '../../../../src/shared/agent-session/agent-session-wire'
+import { latestStructuredAgentSessionTurn } from '../../../../src/shared/agent-session/view/structured-agent-session-live-turn'
 import type {
   AgentJournalItemBody,
   AgentJournalRenderItem
@@ -7,6 +12,7 @@ import type {
 import type { PodMessage, PodTranscript } from '../core/pod-chat-model'
 import {
   emptyPodTranscriptState,
+  isPodTranscriptSnapshot,
   podTranscriptView,
   reducePodTranscript,
   type PodTranscriptState
@@ -332,32 +338,42 @@ describe("hands-free and the reply speaker judge the host's turns alike", () => 
   })
   const inTurn = (turnItemId: string): Scope => ({ kind: 'turn', turnItemId })
   const UNKNOWN: Scope = { kind: 'unknown' }
-  // Only what podTranscriptView reads; the page's other fields don't matter here.
-  const snapshotEvent = (items: AgentJournalRenderItem[]): AgentSessionSubscribeEvent =>
+  // Only what podTranscriptView reads; the page's other fields don't matter here. `latestTurn` is
+  // the host's newest turn, left out as an older host does when not given.
+  const snapshotEvent = (
+    items: AgentJournalRenderItem[],
+    latestTurn?: AgentSessionLatestTurn | null
+  ): AgentSessionSubscribeEvent =>
     JSON.parse(
       JSON.stringify({
         type: 'snapshot',
         sessionId: 's',
         fence: 1,
-        page: { items, removedItemIds: [] }
+        page: { items, removedItemIds: [], latestTurn }
       })
     )
-  const batchEvent = (items: AgentJournalRenderItem[]): AgentSessionSubscribeEvent =>
+  const batchEvent = (
+    items: AgentJournalRenderItem[],
+    latestTurn?: AgentSessionLatestTurn | null
+  ): AgentSessionSubscribeEvent =>
     JSON.parse(
       JSON.stringify({
         type: 'batch',
         sessionId: 's',
-        batch: { items, removedItemIds: [], submissions: [] }
+        batch: { items, removedItemIds: [], submissions: [] },
+        latestTurn
       })
     )
 
-  /** The chat as the screen sees it: what hands-free reads and the speakers each update shows. */
+  /** The chat as the screen sees it: what hands-free reads and the speakers each update shows. A
+   *  host snapshot is a new whole-chat read, as on screen. */
   function chat() {
     let host: PodTranscriptState = emptyPodTranscriptState('c1')
     let state: PodSpeechAutoplay = POD_SPEECH_AUTOPLAY_START
-    const snapshot = { read: 'snapshot' }
+    let snapshot = {}
     return (event: AgentSessionSubscribeEvent) => {
       host = reducePodTranscript(host, event)
+      snapshot = isPodTranscriptSnapshot(event) ? {} : snapshot
       const view = podTranscriptView(host)
       const result = podSpeechAutoplayStep(state, {
         chatId: 'c1',
@@ -544,6 +560,109 @@ describe("hands-free and the reply speaker judge the host's turns alike", () => 
         expect(apply(snapshotEvent([...ASKED, progress, answer, completed]))).toEqual({
           read: [],
           speakers: spoken
+        })
+      })
+    })
+  }
+
+  // A long chat read again (a reconnect, a reopen): the host's page is the journal's last 75 items,
+  // as buildAgentSessionHistoryPage reads it, and names the newest turn of the whole journal
+  // (`latestTurn`), whose record 74 tool rows after its progress pushed off that page.
+  const tools = (from: number, count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      entry(`s${from + index}`, from + index, { kind: 'status', text: 'ツールを実行しました。' })
+    )
+  const newest = (journal: AgentJournalRenderItem[]) => latestStructuredAgentSessionTurn(journal)
+  const reread = (journal: AgentJournalRenderItem[]) =>
+    snapshotEvent(journal.slice(-AGENT_SESSION_INITIAL_HISTORY_LIMIT), newest(journal))
+  const LONG: Record<string, Lifecycle> = { ...STOPPED, 'still running': { state: 'running' } }
+  for (const [how, lifecycle] of Object.entries(LONG)) {
+    for (const scope of [inTurn('t1'), UNKNOWN]) {
+      const named = scope === UNKNOWN ? 'unknown' : 'to it'
+      describe(`a long chat whose turn is ${how} off its page, rows scoped ${named}`, () => {
+        const progress = entry('p1', 6, say('assistant', '調べています。'), { scope })
+        const end = entry('t1', 5, ended('t1', lifecycle), { revision: 2 })
+        const live = [...ASKED, progress, ...tools(7, 74)]
+        const journal = [...ASKED.slice(0, -1), end, progress, ...tools(7, 74)]
+
+        it('reads nothing of the progress left on the page, and gives it no speaker', () => {
+          const apply = chat()
+          expect(apply(snapshotEvent(ASKED, newest(ASKED)))).toEqual({
+            read: [],
+            speakers: DONE_BEFORE
+          })
+          expect(apply(batchEvent([progress], newest(live)))).toEqual({
+            read: [],
+            speakers: DONE_BEFORE
+          })
+          expect(apply(batchEvent(tools(7, 74), newest(live)))).toEqual({
+            read: [],
+            speakers: DONE_BEFORE
+          })
+          // The progress opens the page; the turn's record is left out.
+          const onPage = journal.slice(-AGENT_SESSION_INITIAL_HISTORY_LIMIT)
+          expect([onPage[0]?.itemId, onPage.some((item) => item.itemId === 't1')]).toEqual([
+            'p1',
+            false
+          ])
+          expect(apply(reread(journal))).toEqual({ read: [], speakers: [] })
+        })
+
+        it('reads nothing when the host tells the end in an update after a re-read', () => {
+          const apply = chat()
+          expect(apply(reread(live))).toEqual({ read: [], speakers: [] })
+          const more = entry('p2', 81, say('assistant', 'まだ調べています。'), { scope })
+          expect(apply(batchEvent([more], newest(live)))).toEqual({ read: [], speakers: [] })
+          const after = [...journal, more, ...tools(82, 1)]
+          expect(apply(batchEvent(tools(82, 1), newest(after)))).toEqual({
+            read: [],
+            speakers: []
+          })
+        })
+      })
+    }
+  }
+
+  for (const scope of [inTurn('t1'), UNKNOWN]) {
+    describe(`a long chat whose turn succeeded off its page, rows scoped ${scope === UNKNOWN ? 'unknown' : 'to it'}`, () => {
+      const progress = entry('p1', 6, say('assistant', '調べています。'), { scope })
+      const answer = entry('p2', 7, say('assistant', '晴れです。'), { scope })
+      const success = entry('t1', 5, ended('t1', { state: 'completed', outcome: 'success' }), {
+        revision: 2
+      })
+      const live = [...ASKED, progress, answer, ...tools(8, 73)]
+      const journal = [...ASKED.slice(0, -1), success, progress, answer, ...tools(8, 73)]
+
+      it('reads only the answer when the chat re-reads it', () => {
+        const apply = chat()
+        expect(apply(snapshotEvent(ASKED, newest(ASKED)))).toEqual({
+          read: [],
+          speakers: DONE_BEFORE
+        })
+        expect(apply(batchEvent([progress, answer], newest(live)))).toEqual({
+          read: [],
+          speakers: DONE_BEFORE
+        })
+        expect(apply(batchEvent(tools(8, 73), newest(live)))).toEqual({
+          read: [],
+          speakers: DONE_BEFORE
+        })
+        expect(apply(reread(journal))).toEqual({
+          read: ['晴れです。'],
+          speakers: [['調べています。', '晴れです。']]
+        })
+      })
+
+      it('reads only the answer when the host tells the end in an update after a re-read', () => {
+        const apply = chat()
+        const asked = [...ASKED, progress, ...tools(8, 74)]
+        expect(apply(reread(asked))).toEqual({ read: [], speakers: [] })
+        const late = entry('p3', 82, say('assistant', '晴れです。'), { scope })
+        expect(apply(batchEvent([late], newest(asked)))).toEqual({ read: [], speakers: [] })
+        const done = [...ASKED.slice(0, -1), success, progress, ...tools(8, 74), late]
+        expect(apply(batchEvent(tools(83, 1), newest(done)))).toEqual({
+          read: ['晴れです。'],
+          speakers: [['調べています。', '晴れです。']]
         })
       })
     })

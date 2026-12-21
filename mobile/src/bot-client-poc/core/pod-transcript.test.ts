@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { podSettledSummary } from './pod-prompt-summary'
-import type { AgentSessionSubscribeEvent } from '../../../../src/shared/agent-session/agent-session-wire'
+import type {
+  AgentSessionLatestTurn,
+  AgentSessionSubscribeEvent
+} from '../../../../src/shared/agent-session/agent-session-wire'
+import type { AgentJournalTurnLifecycle } from '../../../../src/shared/agent-session/journal/agent-journal-turn-lifecycle'
 import type {
   AgentJournalApprovalItem,
   AgentJournalItemBody,
@@ -485,6 +489,60 @@ describe('reducePodTranscript', () => {
     })
     expect(view.replyTurns?.get('failed-row:0')?.answerId).toBeNull()
     expect(view.replyTurns?.get('succeeded-row:0')?.answerId).toBe('succeeded-row:0')
+  })
+
+  it('judges rows whose turn record is off the page by the host’s newest turn, kept across updates', () => {
+    const progress = (itemId: string, sequence: number, scoped = true): AgentJournalRenderItem => ({
+      ...item(itemId, sequence, say('assistant', '調べています。')),
+      ...(scoped ? { turnScope: { kind: 'turn', turnItemId: 'tx' } } : {})
+    })
+    const newest = (
+      lifecycle: Pick<AgentJournalTurnLifecycle, 'state' | 'outcome'>
+    ): AgentSessionLatestTurn => ({
+      itemId: 'tx',
+      observedAt: 1001,
+      turn: { turnId: 'tx', ...lifecycle }
+    })
+    const told = (
+      event: AgentSessionSubscribeEvent,
+      latestTurn: AgentSessionLatestTurn
+    ): AgentSessionSubscribeEvent =>
+      event.type === 'snapshot'
+        ? { ...event, page: { ...event.page, latestTurn } }
+        : event.type === 'batch'
+          ? { ...event, latestTurn }
+          : event
+    const ends = (state: PodTranscriptState) =>
+      Object.fromEntries(
+        [...(podTranscriptView(state).replyTurns ?? [])].map(([row, turn]) => [row, turn.end])
+      )
+    const running = newest({ state: 'running' })
+    // The record of turn `tx` is not on the page; a row that names no turn falls in it.
+    const reread = run(told(snapshot([progress('r0', 50, false), progress('r1', 51)]), running))
+    expect(reread.latestTurn).toEqual(running)
+    expect(ends(reread)).toEqual({ 'r0:0': 'running', 'r1:0': 'running' })
+    const grown = reducePodTranscript(reread, told(batch([progress('r2', 52)]), running))
+    expect(ends(grown)).toEqual({ 'r0:0': 'running', 'r1:0': 'running', 'r2:0': 'running' })
+    // A batch with no rows restates nothing, so the host's word stands.
+    expect(reducePodTranscript(grown, batch([])).latestTurn).toEqual(running)
+    const tool = item('s1', 53, { kind: 'status', text: 'ツールを実行しました。' })
+    const stops: Pick<AgentJournalTurnLifecycle, 'state' | 'outcome'>[] = [
+      { state: 'interrupted' },
+      { state: 'unverifiable' },
+      { state: 'completed', outcome: 'failure' },
+      { state: 'completed', outcome: 'cancellation' },
+      { state: 'completed', outcome: 'superseded' }
+    ]
+    for (const lifecycle of stops) {
+      const stopped = reducePodTranscript(grown, told(batch([tool]), newest(lifecycle)))
+      expect(ends(stopped)).toEqual({ 'r0:0': 'stopped', 'r1:0': 'stopped', 'r2:0': 'stopped' })
+    }
+    const answered = reducePodTranscript(
+      grown,
+      told(batch([tool]), newest({ state: 'completed', outcome: 'success' }))
+    )
+    expect(ends(answered)).toEqual({ 'r0:0': 'answered', 'r1:0': 'answered', 'r2:0': 'answered' })
+    expect(podTranscriptView(answered).replyTurns?.get('r0:0')?.answerId).toBe('r2:0')
   })
 })
 

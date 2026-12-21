@@ -26,12 +26,10 @@ const EMOJI = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]|\u{FE0F}|
  *  punctuation ends it. */
 const URL_TEXT =
   /(?:https?:\/\/|www\.)(?:[^\s<>()（）「」『』、。]|\((?:[^\s()<>]|\([^\s()<>]*\))*\))+/gi
-/** What an address linkify found in running text leaves in the text after it where it ended the
- *  link early, at a nested `)` (`…/foo_(bar(baz))?user=田中&token=abc`): address marks, and words
- *  in any script right after a `=`, `/`, `?`, `&` or `#` (a query's value, a folder), up to a space
- *  or prose punctuation. Japanese right after the address (`…(baz))を見て`) is the reply's own. */
-const ADDRESS_TAIL =
-  /^(?:[\w\-.~:/?#[\]@!$&()*+,;=%]*[=/?&#][^ -~\p{P}\p{S}\p{Z}\p{C}]+)*[\w\-.~:/?#[\]@!$&()*+,;=%]*/u
+/** Marks that carry an address on: its path, query or fragment. */
+const ADDRESS_GOES_ON = /[/?&#=]/
+/** What ends an address in running text: a space, Japanese punctuation and brackets, `<` or `>`. */
+const ADDRESS_STOP = /[\s。、！？「」『』（）【】<>]/
 /** Prose punctuation that ends a sentence right after an address, not part of it. */
 const ADDRESS_END = /[.:?!,;]+$/
 /** Words that say the hex after them is a commit, so even one of letters alone (`deadbeef`) goes. */
@@ -117,10 +115,46 @@ function isAddress(span: Link): boolean {
   )
 }
 
-/** The text after an address linkify found, without what is left of that address. */
-function afterAddress(text: string): string {
-  const rest = (ADDRESS_TAIL.exec(text)?.[0] ?? '').replace(ADDRESS_END, '')
-  return text.slice(rest.length)
+/**
+ * The text after an address linkify found, without what is left of that address. Linkify ends a
+ * bare address at a nested `)` (`…/foo_(bar(baz))?user=田中2号&token=abc`), leaving a `(` of it
+ * open as written: the text goes on with the address until that `(` closes, and further only where
+ * a path, query or fragment mark comes right after, up to a space, Japanese punctuation or a `)` it
+ * never opened, whatever letters it is in. Japanese right after the closed address (`…(baz))を見て`)
+ * and a `)` after one with nothing open (`(https://example.com)NGなら中止。`) are the reply's own.
+ */
+function afterAddress(address: string, text: string): string {
+  let open = 0
+  for (const mark of address) {
+    open = Math.max(0, open + bracketStep(mark))
+  }
+  let end = 0
+  // Up to a space, Japanese punctuation or a `)` the address never opened; with `closing`, only
+  // until what it left open is closed.
+  const take = (closing: boolean) => {
+    while (end < text.length) {
+      const mark = text[end] ?? ''
+      if (ADDRESS_STOP.test(mark) || (mark === ')' && open === 0)) {
+        return
+      }
+      open += bracketStep(mark)
+      end += 1
+      if (closing && open === 0) {
+        return
+      }
+    }
+  }
+  if (open > 0) {
+    take(true)
+  }
+  if (open === 0 && ADDRESS_GOES_ON.test(text[end] ?? '')) {
+    take(false)
+  }
+  return text.slice(text.slice(0, end).replace(ADDRESS_END, '').length)
+}
+
+function bracketStep(mark: string): number {
+  return mark === '(' ? 1 : mark === ')' ? -1 : 0
 }
 
 /** A link reads its name; one that only shows its own address is "リンク". */
@@ -133,17 +167,23 @@ function spokenLink(span: Link, before: Before): string {
 
 function spokenSpans(spans: readonly PodMdSpan[], before: Before = () => ''): string {
   let out = ''
-  let address = false
+  let address: string | null = null
   for (const span of spans) {
     const said = out
     const context = () => `${before()}${said}`.slice(-CONTEXT_CHARS)
     const followsAddress = address
     // Only linkify ends an address early; `<…>` and `[…](…)` end where they are closed.
-    address = span.type === 'link' && span.linkified === true && isAddress(span)
+    address =
+      span.type === 'link' && span.linkified === true && isAddress(span)
+        ? podSpansText(span.children)
+        : null
     switch (span.type) {
       case 'text':
         // The rest of an address the link before it ended early goes with it.
-        out += spokenText(followsAddress ? afterAddress(span.value) : span.value, context)
+        out += spokenText(
+          followsAddress === null ? span.value : afterAddress(followsAddress, span.value),
+          context
+        )
         break
       case 'code':
         out += ` ${spokenCode(span.value, context)} `

@@ -130,7 +130,9 @@ describe('podSpeechText', () => {
       'この手順は資料会議メモにあります。'
     )
     expect(podSpeechText('2026年資料/会議メモ.md を開く')).toBe('2026年資料会議メモを開く。')
-    expect(podSpeechText('開くのは 2026年資料/会議メモ.md です')).toBe('開くのは会議メモです。')
+    expect(podSpeechText('開くのは 2026年資料/会議メモ.md です')).toBe(
+      '開くのは 2026年資料会議メモです。'
+    )
     expect(podSpeechText('おしらせ/予定.md を見て')).toBe('おしらせ予定を見て。')
     expect(podSpeechText('メモは /Users/me/資料/会議メモ.md に保存しました')).toBe(
       'メモは会議メモに保存しました。'
@@ -163,15 +165,35 @@ describe('podSpeechText', () => {
       '承認後会議メモを削除します。'
     )
     expect(podSpeechText('`/Users/me/資料/会議メモ.md`')).toBe('会議メモ。')
-    // A folder set apart by a space or a bracket, or Latin letters after Japanese, is a folder.
-    expect(podSpeechText('承認後に バックアップ/old.sql を削除します。')).toBe(
-      '承認後に old を削除します。'
+    // Japanese before the first `/` is said even after a space or a bracket, where it may be a
+    // folder too: before a path from the root it is never part of the path.
+    expect(podSpeechText('必ず 承認後/資料/会議メモ.mdを削除します。')).toBe(
+      '必ず承認後会議メモを削除します。'
     )
-    expect(podSpeechText('「資料/会議メモ.md」を開いて')).toBe('「会議メモ」を開いて。')
+    expect(podSpeechText('必ず /資料/会議メモ.md を削除します。')).toBe(
+      '必ず会議メモを削除します。'
+    )
+    expect(podSpeechText('必ず 承認後退避/old.sqlを削除します。')).toBe(
+      '必ず承認後退避 old を削除します。'
+    )
+    expect(podSpeechText('はい 承認後/old.sql を削除します。')).toBe(
+      'はい承認後 old を削除します。'
+    )
+    expect(podSpeechText('承認後に バックアップ/old.sql を削除します。')).toBe(
+      '承認後にバックアップ old を削除します。'
+    )
+    expect(podSpeechText('「資料/会議メモ.md」を開いて')).toBe('「資料会議メモ」を開いて。')
+    // Latin letters before the `/`, alone or after Japanese, are a folder; so is a path in code.
     expect(podSpeechText('この手順は本番以外でのみsrc/server.tsを更新します。')).toBe(
       'この手順は本番以外でのみ server を更新します。'
     )
     expect(podSpeechText('承認後src/server.tsを更新します。')).toBe('承認後 server を更新します。')
+    expect(podSpeechText('mobile/src/core/pod-transcript.ts を直しました')).toBe(
+      'pod transcript を直しました。'
+    )
+    expect(podSpeechText('確認後に ./scripts/build.sh を実行')).toBe('確認後に build を実行。')
+    expect(podSpeechText('確認後に ../docs/readme.md を見て')).toBe('確認後に readme を見て。')
+    expect(podSpeechText('`資料/会議メモ.md` を開いて')).toBe('会議メモを開いて。')
   })
 
   it('drops the whole of a URL with parentheses inside parentheses', () => {
@@ -209,6 +231,33 @@ describe('podSpeechText', () => {
     expect(podSpeechText('[資料](https://example.com/foo_(bar))NGなら中止。')).toBe(
       '資料NGなら中止。'
     )
+  })
+
+  it('drops a cut-short URL whose query changes script, and no `)` after a closed one', () => {
+    // A query goes on through kanji, digits, `&` and Latin letters to a space or the line's end.
+    expect(podSpeechText('https://example.com/foo_(bar(baz))?user=田中2号&token=abc')).toBe(
+      'リンク。'
+    )
+    expect(
+      podSpeechText('詳細は https://example.com/foo_(bar(baz))?user=田中2号&token=abc にあります')
+    ).toBe('詳細はリンクにあります。')
+    expect(podSpeechText('https://example.com/foo_(bar(baz))/資料/2号?a=1#frag にあります')).toBe(
+      'リンクにあります。'
+    )
+    expect(podSpeechText('「https://example.com/foo_(bar(baz))?a=1」を見て')).toBe(
+      '「リンク」を見て。'
+    )
+    expect(podSpeechText('https://example.com/foo_(bar(baz))を見て')).toBe('リンクを見て。')
+    // An address whose brackets are closed ends there: the `)` after it is the reply's own.
+    expect(podSpeechText('(https://example.com)NGなら中止。')).toBe('( リンク )NGなら中止。')
+    expect(podSpeechText('(https://example.com/a_(b))NGなら中止。')).toBe('( リンク )NGなら中止。')
+    expect(podSpeechText('(https://example.com/a_(b)?x=1)NGなら中止。')).toBe(
+      '( リンク )NGなら中止。'
+    )
+    expect(podSpeechText('(https://example.com/foo_(bar(baz)))NGなら中止。')).toBe(
+      '( リンク )NGなら中止。'
+    )
+    expect(podSpeechText('<https://example.com>NGなら中止。')).toBe('リンク NGなら中止。')
   })
 
   it('keeps the lines after a struck-out passage that spans lines', () => {

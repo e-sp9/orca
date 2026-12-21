@@ -7,21 +7,12 @@ import { speechJa } from '../locales/pod-speech-ja'
 const ROOTED_PATH =
   /(^|[\s(（「『【、。:：])((?:~|\.{1,2})?\/[^\s/<>()（）「」『』【】、。,]+(?:\/[^\s/<>()（）「」『』【】、。,]*)*)/g
 /** A relative path with any letters that ends in a known file type (`資料/会議メモ.md`): what
- *  sets it apart before it, its first folder, then the rest. Whether that first part is a folder
- *  at all is decided apart (folderStart). */
+ *  sets it apart before it, the words up to its first `/`, then the rest. Only the Latin letters
+ *  that end those words are surely a folder (folderStart). */
 const NAMED_PATH =
   /(^|[\s(（「『【、。:：])([^\s/<>()（）「」『』【】、。,]+)((?:\/[^\s/<>()（）「」『』【】、。,]+)+\.([A-Za-z0-9]{1,6}))(?![A-Za-z0-9])/g
 /** Letters a Latin folder is named in. */
 const LATIN_LETTER = /[A-Za-z0-9_.~@+-]/
-/** A Japanese folder name of one kind of letters: kanji, or katakana (digits allowed in both). */
-const JAPANESE_FOLDER =
-  /^(?:[0-9\uff10-\uff19\u3400-\u4dbf\u4e00-\u9fff\u3005-\u3007]+|[0-9\uff10-\uff19\u30a0-\u30ff\uff66-\uff9f]+)$/
-/** What sets a word apart in Japanese, which runs its words together: a space or an opening
- *  bracket. A line's start and 、。： aren't enough, since the reply's own words go on after them. */
-const SET_APART = /^[\s(（「『【]$/
-/** A path from the root right after the words before it (`承認後/Users/me/…`): a Latin folder
- *  between its first two slashes. */
-const FROM_ROOT = /^\/[A-Za-z0-9_.~@+-]+\//
 /** File types whose extension is dropped when a file is named aloud. */
 const FILE_TYPES = new Set(
   'md mdx txt ts tsx mts cts js jsx mjs cjs json jsonc yaml yml toml html htm css scss py rb rs go kt kts java swift sh zsh bash ps1 sql csv tsv log lock png jpg jpeg gif svg webp pdf zip apk aab gguf wasm xml plist gradle env ini conf'.split(
@@ -63,29 +54,16 @@ export function podFileName(token: string): string {
 
 /**
  * Where a relative path's first folder starts in `first`, everything before its first `/` back to
- * `lead`; `first.length` when none of it is a folder for sure, so it is all said. Japanese runs
- * into a path without a space, and nothing tells where its words end and a Japanese folder starts
- * (`承認後バックアップ/old.sql`), so only what is surely a folder goes:
- * - Latin letters before the `/`, alone (`src/server.ts`) or right after Japanese
- *   (`本番以外でのみsrc/server.ts`): the words before them stay.
- * - A Japanese folder of one kind of letters set apart by a space or a bracket
- *   (`承認後に バックアップ/old.sql`, `「資料/会議メモ.md」`).
- * Japanese right before a path from the root (`承認後/Users/me/…`) is never part of it.
+ * the space, bracket or line start before it; `first.length` when none of it is surely a folder,
+ * so it is all said. Only Latin letters right before the `/` go, alone (`src/server.ts`) or after
+ * Japanese (`本番以外でのみsrc/server.ts`). Japanese runs into a path without a space, and nothing
+ * tells its words from a Japanese folder (`承認後バックアップ/old.sql`, `必ず 承認後/資料/会議メモ.md`
+ * with a path from the root), so Japanese there is always said. A path in backquotes is code, read
+ * whole as a path (pod-speech-text.ts).
  */
-function folderStart(lead: string, first: string, rest: string): number {
-  const latin = runStart(first, LATIN_LETTER)
-  if (latin < first.length) {
-    return latin
-  }
-  return SET_APART.test(lead) && JAPANESE_FOLDER.test(first) && !FROM_ROOT.test(rest)
-    ? 0
-    : first.length
-}
-
-/** Where the run of `letter` that ends `text` starts (its length when none does). */
-function runStart(text: string, letter: RegExp): number {
-  let start = text.length
-  while (start > 0 && letter.test(text[start - 1] ?? '')) {
+function folderStart(first: string): number {
+  let start = first.length
+  while (start > 0 && LATIN_LETTER.test(first[start - 1] ?? '')) {
     start -= 1
   }
   return start
@@ -114,7 +92,7 @@ export function podSpokenPaths(text: string): string {
         if (!podIsFileType(type)) {
           return whole
         }
-        const start = folderStart(lead, first, rest)
+        const start = folderStart(first)
         return `${lead}${first.slice(0, start)}${spokenPath(`${first.slice(start)}${rest}`)}`
       }
     )
