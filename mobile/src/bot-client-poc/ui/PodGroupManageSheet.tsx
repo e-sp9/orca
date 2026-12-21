@@ -4,7 +4,7 @@
 // are made at the bottom, by name or from a suggested one. While a name is being edited, no row
 // can be dragged.
 import { sectionsJa } from '../locales/pod-sections-ja'
-import { useMemo, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import {
   podGroupInputName,
@@ -18,7 +18,7 @@ import type { PodBot } from '../core/pod-chat-model'
 import { PodGroupCreate } from './PodGroupCreate'
 import { CheckIcon, CloseIcon, PencilIcon } from './PodIcons'
 import { ArrowDownIcon, ArrowUpSmallIcon, TrashIcon } from './PodOrganizeIcons'
-import type { PodFocusTarget } from './PodOverlay'
+import { podFocus, type PodFocusTarget, type PodView } from './PodOverlay'
 import { PodSheet } from './PodSheet'
 import { PodSortHandleRow } from './PodSortHandleRow'
 import { usePodTheme, type PodTheme } from './pod-theme'
@@ -42,6 +42,11 @@ export function PodGroupManageSheet(props: {
   const [editing, setEditing] = useState<{ id: string; name: string; deleting: boolean } | null>(
     null
   )
+  const pendingRenameFocus = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    // A removed row has no edit button to consume the request in this commit.
+    pendingRenameFocus.current = null
+  }, [editing])
   const { groups } = props.groups
   const ids = useMemo(() => groups.map((group) => group.id), [groups])
   const context = JSON.stringify([editing?.id, groups.map(({ id, name }) => [id, name])])
@@ -56,10 +61,16 @@ export function PodGroupManageSheet(props: {
   const count = (group: PodBotGroup) =>
     props.bots.filter((bot) => props.groups.memberOf.get(bot.id) === group.id).length
   const problem = editing ? podGroupNameProblem(props.groups, editing.name, editing.id) : null
+  const finishEditing = (groupId: string) => {
+    if (Platform.OS === 'web') {
+      pendingRenameFocus.current = groupId
+    }
+    setEditing(null)
+  }
   const save = () => {
     if (editing && problem === null) {
       props.onChange({ kind: 'rename', groupId: editing.id, name: editing.name })
-      setEditing(null)
+      finishEditing(editing.id)
     }
   }
   const button = (
@@ -67,9 +78,11 @@ export function PodGroupManageSheet(props: {
     label: string,
     icon: (color: string) => ReactNode,
     onPress: () => void,
-    disabled = false
+    disabled = false,
+    ref?: (node: PodView | null) => void
   ) => (
     <Pressable
+      ref={ref}
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -110,6 +123,7 @@ export function PodGroupManageSheet(props: {
                   value={editing.name}
                   onChangeText={(name) => setEditing({ ...editing, name: podGroupInputName(name) })}
                   onSubmitEditing={save}
+                  blurOnSubmit={Platform.OS === 'web' ? false : undefined}
                   returnKeyType="done"
                   style={styles.input}
                 />
@@ -129,7 +143,7 @@ export function PodGroupManageSheet(props: {
                 (color) => (
                   <CloseIcon color={color} size={15} />
                 ),
-                () => setEditing(null)
+                () => finishEditing(group.id)
               )}
             </View>
             {problem !== null ? (
@@ -213,7 +227,19 @@ export function PodGroupManageSheet(props: {
               (color) => (
                 <PencilIcon color={color} size={15} />
               ),
-              () => setEditing({ id: group.id, name: group.name, deleting: false })
+              () => {
+                pendingRenameFocus.current = null
+                setEditing({ id: group.id, name: group.name, deleting: false })
+              },
+              false,
+              Platform.OS === 'web'
+                ? (node) => {
+                    if (node && pendingRenameFocus.current === group.id) {
+                      pendingRenameFocus.current = null
+                      podFocus(node)
+                    }
+                  }
+                : undefined
             )}
           </PodSortHandleRow>
         )
