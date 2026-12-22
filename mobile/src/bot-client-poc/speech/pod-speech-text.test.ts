@@ -62,6 +62,33 @@ describe('podSpeechText', () => {
     )
   })
 
+  it.each([
+    ['次に C:\\work\\report.mdを更新します。', '次に report を更新します。'],
+    ['C:\\work\\app.tsxを確認して', 'app を確認して。'],
+    ['C:\\work\\report.test.tsの修正', 'report test の修正。'],
+    ['C:\\作業.md資料\\報告書.mdを確認', '報告書を確認。'],
+    ['C:\\作業\\報告書.MDを確認！', '報告書を確認！'],
+    ['C:\\work\\report.mdを確認、次へ。', 'report を確認、次へ。']
+  ])('keeps the Japanese prose immediately after %s', (input, spoken) => {
+    expect(podSpeechText(input)).toBe(spoken)
+  })
+
+  it.each([
+    ['C:\\work\\report.md を確認。', 'report を確認。'],
+    ['C:\\work\\report.md、次へ。', 'report、次へ。'],
+    ['C:\\work\\report.md。', 'report。'],
+    ['（C:\\work\\report.md）を確認。', '（report md）を確認。'],
+    ['C:\\work\\report を更新。', 'report を更新。'],
+    ['C:\\work\\report.customを更新。', 'report customを更新。'],
+    ['C:\\work\\file.md資料.zzz を更新。', 'file md資料 zzz を更新。'],
+    ['C:\\work\\file.md-backup を更新。', 'file md backup を更新。'],
+    ['C:\\work\\a.b.ts の修正。', 'a b の修正。'],
+    ['次に \\\\server\\share\\report.md を確認。', '次に server share report を確認。'],
+    ['`\\\\server\\share\\report.md`を確認。', 'report を確認。']
+  ])('preserves existing Windows path readings for %s', (input, spoken) => {
+    expect(podSpeechText(input)).toBe(spoken)
+  })
+
   it('keeps words that only look like hashes or emphasis marks', () => {
     expect(podSpeechText('decade と 1234567 と snake_case_name')).toBe(
       'decade と 1234567 と snake_case_name。'
