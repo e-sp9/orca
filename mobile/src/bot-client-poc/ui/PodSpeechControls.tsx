@@ -2,12 +2,13 @@
 // switch beside the composer's send button, the bar above the composer while a reply is read (or the
 // model is fetched, or failed), and the speaker on each bot reply's heading.
 import { useMemo, useSyncExternalStore } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import Svg, { Path, Rect } from 'react-native-svg'
 import { speechJa } from '../locales/pod-speech-ja'
 import { podSpeechBarContent } from '../speech/pod-speech-bar'
 import { podSpeechTurnText, type PodSpeechTurn } from '../speech/pod-speech-turns'
 import { CloseIcon } from './PodIcons'
+import { podPressKeys } from './pod-press-keys'
 import { usePodSpeech, usePodSpeechSession } from './pod-speech-context'
 import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
 
@@ -78,19 +79,23 @@ export function PodSpeechToggle() {
     return null
   }
   const on = speech.state.handsfree
+  const web = Platform.OS === 'web'
+  const toggle = () => {
+    if (!on) {
+      speech.unlock?.()
+    }
+    speech.session.setHandsfree(!on)
+  }
   return (
     <Pressable
+      {...(web ? podPressKeys(toggle, 'switch') : undefined)}
       testID="pod-speech-toggle"
       accessibilityRole="switch"
       accessibilityLabel={speechJa.handsfree}
       accessibilityHint={speechJa.handsfreeHint}
-      accessibilityState={{ checked: on }}
-      onPress={() => {
-        if (!on) {
-          speech.unlock?.()
-        }
-        speech.session.setHandsfree(!on)
-      }}
+      accessibilityState={web ? undefined : { checked: on }}
+      aria-checked={web ? on : undefined}
+      onPress={toggle}
       style={styles.roundTarget}
     >
       {({ pressed }) => (

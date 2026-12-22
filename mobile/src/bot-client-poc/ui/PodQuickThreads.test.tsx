@@ -9,7 +9,7 @@ import { PodQuickThreads } from './PodQuickThreads'
 vi.mock('react-native', async () => vi.importActual('react-native-web'))
 vi.mock('react-native-svg', () => import('../web-preview/react-native-svg-preview-shim'))
 vi.mock('./pod-context-menu', () => vi.importActual('./pod-context-menu.web'))
-vi.mock('./pod-tab-space', () => vi.importActual('./pod-tab-space.web'))
+vi.mock('./pod-press-keys', () => vi.importActual('./pod-press-keys.web'))
 
 const threads = demoReleaseThreads(0).map(({ thread }) => thread)
 const notes = threads.find(({ chatId }) => chatId === 'release:notes')
