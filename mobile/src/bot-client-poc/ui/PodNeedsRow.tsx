@@ -1,7 +1,9 @@
+import type { Ref } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { chatJa } from '../locales/pod-chat-ja'
 import { needsJa } from '../locales/pod-needs-ja'
 import { ChevronRightIcon } from './PodMenuIcons'
+import type { PodView } from './PodOverlay'
 import { Diamond } from './PodVector'
 import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
 
@@ -13,11 +15,13 @@ export function PodNeedsRow(props: {
   direction: 'up' | 'right'
   onPress: () => void
   testID: string
+  buttonRef?: Ref<PodView>
 }) {
   const { label, count, preview, action, direction } = props
   const theme = usePodTheme()
   return (
     <Pressable
+      ref={props.buttonRef}
       accessibilityRole="button"
       accessibilityLiveRegion="polite"
       accessibilityLabel={needsJa.announce(label, count, preview, action)}
@@ -45,12 +49,14 @@ export function PodNeedsHeader({
   index,
   count,
   onPick,
-  onFold
+  onFold,
+  foldButtonRef
 }: {
   index: number
   count: number
   onPick: (index: number) => void
   onFold?: () => void
+  foldButtonRef?: Ref<PodView>
 }) {
   const theme = usePodTheme()
   const arrow = (by: -1 | 1) => {
@@ -90,6 +96,7 @@ export function PodNeedsHeader({
       ) : null}
       {onFold ? (
         <Pressable
+          ref={foldButtonRef}
           testID="pod-waiting-toggle"
           accessibilityRole="button"
           accessibilityLabel={`${chatJa.needsYou} を${needsJa.fold}`}

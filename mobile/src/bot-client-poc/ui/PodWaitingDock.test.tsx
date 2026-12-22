@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, Fragment } from 'react'
+import { createRoot } from 'react-dom/client'
+import { create, type ReactTestRenderer } from 'react-test-renderer'
 import { Pressable, TextInput, Text } from 'react-native'
 import { afterEach, expect, it, vi } from 'vitest'
 import { demoCardsBot } from '../adapters/mock-pod-chat-demo-cards'
@@ -28,8 +30,12 @@ const button = (id: string) =>
   tree?.root.findAllByType(Pressable).find((n) => n.props.testID === id)
 const press = (id: string) => act(() => button(id)!.props.onPress())
 const expanded = () => button(toggle)?.props.accessibilityState.expanded
-function render(messages: PodMessage[], searchId: string | null = null, answers?: PodLocalAnswers) {
-  const dock = (
+function waitingDock(
+  messages: PodMessage[],
+  searchId: string | null = null,
+  answers?: PodLocalAnswers
+) {
+  return (
     <PodWaitingDock
       messages={messages}
       handlers={{
@@ -47,6 +53,9 @@ function render(messages: PodMessage[], searchId: string | null = null, answers?
       elsewhere={{ count: 2, preview: 'Elsewhere', onPress: () => {} }}
     />
   )
+}
+function render(messages: PodMessage[], searchId: string | null = null, answers?: PodLocalAnswers) {
+  const dock = waitingDock(messages, searchId, answers)
   act(() => {
     if (tree) {
       tree.update(dock)
@@ -55,6 +64,71 @@ function render(messages: PodMessage[], searchId: string | null = null, answers?
     }
   })
 }
+
+function mountWebDock() {
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  return {
+    render: (messages: PodMessage[], chat = 'home', searchId: string | null = null) =>
+      act(() =>
+        root.render(
+          <>
+            <button type="button">Chat control</button>
+            <Fragment key={chat}>{waitingDock(messages, searchId)}</Fragment>
+          </>
+        )
+      ),
+    toggle: () => container.querySelector<HTMLButtonElement>(`[data-testid="${toggle}"]`)!,
+    chatControl: () => container.querySelector('button')!,
+    unmount: () => {
+      act(() => root.unmount())
+      container.remove()
+    }
+  }
+}
+
+it.each(['fold', 'unfold'])('moves Web focus to the replacement button after %s', (action) => {
+  const dock = mountWebDock()
+  try {
+    dock.render([ask])
+    if (action === 'unfold') {
+      act(() => dock.toggle().click())
+    }
+    const before = dock.toggle()
+    act(() => {
+      before.focus()
+      before.click()
+    })
+    expect(before.isConnected).toBe(false)
+    expect(document.activeElement).toBe(dock.toggle())
+  } finally {
+    dock.unmount()
+  }
+})
+
+it('keeps Web focus outside the dock when it mounts, switches chats or changes cards', () => {
+  const dock = mountWebDock()
+  try {
+    dock.render([ask])
+    expect(document.activeElement).toBe(document.body)
+    const chatControl = dock.chatControl()
+    chatControl.focus()
+    dock.render([approval], 'other')
+    expect(document.activeElement).toBe(chatControl)
+
+    act(() => dock.toggle().click())
+    chatControl.focus()
+    dock.render([approval, ask], 'other')
+    expect(document.activeElement).toBe(chatControl)
+    dock.render([ask], 'other', ask.id)
+    expect(document.activeElement).toBe(chatControl)
+    expect(dock.toggle().getAttribute('aria-label')).toMatch(/たたむ$/)
+  } finally {
+    dock.unmount()
+  }
+})
+
 it('keeps choices and text while folded and selects a new question without expanding', () => {
   render([ask])
   expect(expanded()).toBe(true)
