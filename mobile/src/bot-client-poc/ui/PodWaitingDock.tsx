@@ -1,5 +1,12 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { Keyboard, ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import {
+  Keyboard,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+  type ScrollViewInstance
+} from 'react-native'
 import type { PodMessage } from '../core/pod-chat-model'
 import { podDistanceFromEnd, POD_SCROLL_ROUNDING } from '../core/pod-chat-scroll'
 import { chatJa } from '../locales/pod-chat-ja'
@@ -8,6 +15,7 @@ import { PodMessageView, type PodMessageHandlers } from './PodMessageViews'
 import { PodImageViewportContext, usePodImageViewport } from './use-pod-image-viewport'
 import { PodMediaContext } from './PodMediaCards'
 import { PodNeedsHeader, PodNeedsRow } from './PodNeedsRow'
+import { podFocus, type PodView } from './PodOverlay'
 import { needsJa } from '../locales/pod-needs-ja'
 import { podPromptPreview } from '../core/pod-prompt-preview'
 import { POD_CHAT_MAX_WIDTH, usePodTheme } from './pod-theme'
@@ -74,6 +82,21 @@ function WaitingCards({ messages, handlers, searchId, searchQuery, searchStep }:
   const theme = usePodTheme()
   const [chosen, setChosen] = useState<string | null>(null)
   const [folded, setFolded] = useState(false)
+  const pendingToggleFocus = useRef(false)
+  const focusToggle = useCallback((node: PodView | null) => {
+    if (node && pendingToggleFocus.current) {
+      pendingToggleFocus.current = false
+      podFocus(node)
+    }
+  }, [])
+  const toggleButtonRef = Platform.OS === 'web' ? focusToggle : undefined
+  const toggleFolded = (next: boolean) => {
+    if (next) {
+      Keyboard.dismiss()
+    }
+    pendingToggleFocus.current = Platform.OS === 'web'
+    setFolded(next)
+  }
   const hit = messages.find((m) => m.id === searchId)?.id
   const seen = useRef(new Set(messages.map((m) => m.id)))
   const lastProblem = useRef(0)
@@ -116,17 +139,16 @@ function WaitingCards({ messages, handlers, searchId, searchQuery, searchStep }:
           action={needsJa.unfold}
           direction="up"
           testID="pod-waiting-toggle"
-          onPress={() => setFolded(false)}
+          buttonRef={toggleButtonRef}
+          onPress={() => toggleFolded(false)}
         />
       ) : (
         <PodNeedsHeader
           count={messages.length}
           index={index}
           onPick={(i) => setChosen(messages[i].id)}
-          onFold={() => {
-            Keyboard.dismiss()
-            setFolded(true)
-          }}
+          foldButtonRef={toggleButtonRef}
+          onFold={() => toggleFolded(true)}
         />
       )}
       <PodMediaContext.Provider value={handlers}>
