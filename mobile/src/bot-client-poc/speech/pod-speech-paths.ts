@@ -81,10 +81,24 @@ function spokenPath(path: string): string {
   return ` ${podFileName(path)} `
 }
 
+function spokenWindowsPath(path: string): string {
+  // A separator or an internal dot after the Japanese can still be part of the path.
+  const match =
+    /[^\\/]\.([A-Za-z0-9]{1,6})(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}][^./\\]*\.*$)/u.exec(
+      path
+    )
+  const extension = match?.[1]
+  if (match && extension && podIsFileType(extension)) {
+    const end = match.index + match[0].length
+    return ` ${podFileName(path.slice(0, end))} ${path.slice(end)}`
+  }
+  return ` ${podFileName(path)} `
+}
+
 /** Windows, rooted and relative paths in running text, each said as its file. */
 export function podSpokenPaths(text: string): string {
   return text
-    .replace(/(?:[A-Za-z]:\\|\\\\)[^\s、。]+/g, (token) => ` ${podFileName(token)} `)
+    .replace(/(?:[A-Za-z]:\\|\\\\)[^\s、。]+/g, spokenWindowsPath)
     .replace(ROOTED_PATH, (_, lead: string, path: string) => `${lead}${spokenPath(path)}`)
     .replace(
       NAMED_PATH,
