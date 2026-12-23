@@ -14,7 +14,9 @@ const NAMED_PATH =
 /** Letters a Latin folder is named in. */
 const LATIN_LETTER = /[A-Za-z0-9_.~@+-]/
 const WINDOWS_PATH_RUN = /(?:[A-Za-z]:\\|\\\\)[^\s、。]+/g
-const WINDOWS_PATH = /(?:[A-Za-z]:\\|\\\\)(?:(?![A-Za-z]:\\|\\\\)[^\s、。])+/g
+const WINDOWS_ROOT = /[A-Za-z]:\\+|\\{2,}/g
+const UNC_ROOT =
+  /\\{2}(?:\\{2})?[\p{L}\p{N}_.-]+\\{1,2}[^\\/\s、。:*?"<>|]+\\{1,2}(?=[^\\/\s、。:*?"<>|])/uy
 const WINDOWS_PROSE_MARK = /[！？．，：；（）「」『』【】〈〉《》［］｛｝・…]/
 const JAPANESE_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
 /** File types whose extension is dropped when a file is named aloud. */
@@ -85,8 +87,7 @@ function spokenPath(path: string): string {
   return ` ${podFileName(path)} `
 }
 
-function spokenWindowsPath(path: string): string {
-  const name = path.slice(Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) + 1)
+function windowsExtensionEnd(name: string): number {
   const dots = /\.([A-Za-z0-9]*)/g
   let end = 0
   for (let match = dots.exec(name); match; match = dots.exec(name)) {
@@ -101,6 +102,12 @@ function spokenWindowsPath(path: string): string {
     }
     end = match.index > 0 && podIsFileType(extension) ? dots.lastIndex : 0
   }
+  return end
+}
+
+function spokenWindowsPath(path: string): string {
+  const name = path.slice(Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) + 1)
+  const end = windowsExtensionEnd(name)
   const next = name[end] ?? ''
   if (end > 0 && WINDOWS_PROSE_MARK.test(next)) {
     return ` ${podFileName(name.slice(0, end))}${name.slice(end)}`
@@ -111,20 +118,57 @@ function spokenWindowsPath(path: string): string {
   return ` ${podFileName(path)} `
 }
 
+function isUncRoot(run: string, offset: number): boolean {
+  UNC_ROOT.lastIndex = offset
+  return UNC_ROOT.test(run)
+}
+
+function windowsPaths(run: string): string[] {
+  const paths: string[] = []
+  let start = 0
+  for (const { 0: root, index } of run.matchAll(WINDOWS_ROOT)) {
+    if (index === 0 || index + root.length === run.length) {
+      continue
+    }
+    if (root.startsWith('\\')) {
+      // A doubled separator inside a path is valid Markdown. Require a file before a new UNC root.
+      const before = run.slice(run.lastIndexOf('\\', index - 1) + 1, index)
+      const name = before.slice(before.lastIndexOf('/') + 1)
+      const end = windowsExtensionEnd(name)
+      const next = name[end] ?? ''
+      if (
+        end === 0 ||
+        (next && !JAPANESE_LETTER.test(next) && !WINDOWS_PROSE_MARK.test(next)) ||
+        !isUncRoot(run, index)
+      ) {
+        continue
+      }
+    }
+    paths.push(run.slice(start, index))
+    start = index
+  }
+  paths.push(run.slice(start))
+  return paths
+}
+
 /** Keep adjacent UNC roots distinct through Markdown's backslash unescaping. */
 export function escapeJoinedUncPaths(source: string): string {
   return source.replace(WINDOWS_PATH_RUN, (run) => {
-    if ((run.match(WINDOWS_PATH)?.length ?? 0) < 2) {
+    if (run.startsWith('\\\\') && !isUncRoot(run, 0)) {
       return run
     }
-    return run.replace(WINDOWS_PATH, (path) => (path.startsWith('\\\\') ? `\\\\${path}` : path))
+    const paths = windowsPaths(run)
+    if (paths.length < 2) {
+      return run
+    }
+    return paths.map((path) => (/^\\{2}(?!\\)/.test(path) ? `\\\\${path}` : path)).join('')
   })
 }
 
 /** Windows, rooted and relative paths in running text, each said as its file. */
 export function podSpokenPaths(text: string): string {
   return text
-    .replace(WINDOWS_PATH, spokenWindowsPath)
+    .replace(WINDOWS_PATH_RUN, (run) => windowsPaths(run).map(spokenWindowsPath).join(''))
     .replace(ROOTED_PATH, (_, lead: string, path: string) => `${lead}${spokenPath(path)}`)
     .replace(
       NAMED_PATH,

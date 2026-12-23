@@ -90,6 +90,35 @@ describe('podSpeechText', () => {
   })
 
   it.each([
+    [String.raw`C:\\work\\report.md を確認`, 'report を確認。'],
+    [String.raw`C:\\Users\\me\\notes.txt にあります`, 'notes にあります。'],
+    [String.raw`D:\\backup\\2026\\log.zip を削除しました`, 'log を削除しました。'],
+    [String.raw`\\\\server\\share\\a.mdを確認`, 'a を確認。'],
+    [String.raw`C:\work\\report.mdを確認`, 'report を確認。'],
+    [String.raw`C:\work\\archive\2026\report.mdを確認`, 'report を確認。'],
+    [String.raw`C:\\work\\a.mdとC:\\work\\b.tsを確認`, 'a と b を確認。'],
+    [String.raw`\\\\server\\share\\a.mdと\\\\server\\share\\b.tsを確認`, 'a と b を確認。'],
+    [String.raw`\\\\server\\share\\a.mdと\\other\share\b.tsを確認`, 'a と b を確認。'],
+    [String.raw`C:\\work\\a.mdと\\other\share\b.tsを確認`, 'a と b を確認。']
+  ])('reads Windows paths with Markdown-escaped separators in %s', (input, spoken) => {
+    expect(podSpeechText(input)).toBe(spoken)
+  })
+
+  it.each([
+    [String.raw`正規表現\\d+\\.\\d+を使う`, '正規表現 d+ . d+を使う。'],
+    [String.raw`\\a\\\*b\*\\c`, 'a b c。'],
+    [String.raw`\*b\* と \[x\] を使う`, 'b と [x] を使う。'],
+    ['単独 \\ を残す', '単独を残す。'],
+    ['`C:\\\\work\\\\report.md`を確認', 'report を確認。'],
+    [
+      '```text\nC:\\\\work\\\\a.mdとC:\\\\work\\\\b.ts\n```\n確認します',
+      'コードは画面で確認してください。\n確認します。'
+    ]
+  ])('preserves Markdown escape and code readings in %s', (input, spoken) => {
+    expect(podSpeechText(input)).toBe(spoken)
+  })
+
+  it.each([
     ['C:\\work\\report.md！', 'report！'],
     ['C:\\work\\report.md？', 'report？'],
     ['C:\\work\\report.md（旧版）を確認', 'report（旧版）を確認。'],
