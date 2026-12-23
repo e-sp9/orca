@@ -121,7 +121,7 @@ it('ignores same-frame taps until cancellation and then accepts the next tap', a
   await act(async () => cancel())
   expect(button('enabled').disabled).toBe(false)
   await press('enabled')
-  expect(button('enabled').accessibilityState.checked).toBe(true)
+  expect(button('enabled')['aria-checked']).toBe(true)
 })
 
 it('keeps a foreground sync result when the initial status arrives late', async () => {
@@ -142,5 +142,5 @@ it('keeps a foreground sync result when the initial status arrives late', async 
   })
   await act(async () => receive(await bridge.enable()))
   await act(async () => finish(stale))
-  expect(button('enabled').accessibilityState.checked).toBe(true)
+  expect(button('enabled')['aria-checked']).toBe(true)
 })
