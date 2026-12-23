@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { Pressable, Text, TextInput } from 'react-native'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockPodChat } from '../adapters/mock-pod-chat'
 import type { PodBotNotice, PodChatFacade } from '../core/pod-chat-facade'
 import type { PodThread, PodThreadDeletion } from '../core/pod-chat-model'
 import { PodChatShell } from './PodChatShell'
+import { PodThreadActionSheet } from './PodThreadActionSheet'
 import { podThreadDeletion } from '../adapters/rpc-pod-chat-sessions'
 import { AGENT_SESSION_PHONE_DELETE_RUNTIME_CAPABILITY } from '../../../../src/shared/agent-session/chat-deletion/orca-chat-delete'
 
@@ -136,6 +139,60 @@ describe('the bot list counts only open chats', () => {
 })
 
 describe('tidying chats from a long press', () => {
+  it('moves Web focus to Cancel on confirmation and back to Delete after canceling', async () => {
+    const mock = createMockPodChat()
+    const bot = (await mock.listBots()).find((entry) => entry.id === 'release')!
+    const thread = (await mock.listThreads(bot.id)).find(
+      (entry) => entry.itemsChatId === 'release:t2'
+    )!
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    const button = (action: string) =>
+      container.querySelector<HTMLElement>(`[data-testid="pod-thread-actions-${action}"]`)!
+    const click = (target: HTMLElement) =>
+      act(async () => {
+        target.focus()
+        target.click()
+      })
+    try {
+      await act(async () =>
+        root.render(
+          <PodThreadActionSheet
+            bot={bot}
+            target={{ botId: bot.id, thread, shelf: 'open', closable: true }}
+            needs={0}
+            now={thread.lastActiveAt}
+            deletion="available"
+            creatingThread={false}
+            topInset={0}
+            bottomInset={0}
+            origin={null}
+            onClose={ignore}
+            onCloseTab={async () => {}}
+            onHide={ignore}
+            onUnhide={ignore}
+            onDelete={async () => null}
+            onNewThread={ignore}
+            onOpenHistory={ignore}
+          />
+        )
+      )
+
+      await click(button('delete'))
+      const cancel = button('cancel')
+      expect.soft(document.activeElement?.getAttribute('data-testid')).toBe(cancel.dataset.testid)
+
+      await click(cancel)
+      expect(document.activeElement?.getAttribute('data-testid')).toBe(
+        button('delete').dataset.testid
+      )
+    } finally {
+      await act(async () => root.unmount())
+      container.remove()
+    }
+  })
+
   it("deletes a tab's chat in two taps and moves to Home when it was the chat shown", async () => {
     const mock = createMockPodChat({ streamDelayMs: 0 })
     const deleted: string[] = []

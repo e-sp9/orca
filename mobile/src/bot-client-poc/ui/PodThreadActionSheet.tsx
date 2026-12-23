@@ -5,8 +5,8 @@
 // taps and says it can't be undone. Home is the bot's main conversation: its sheet says so and
 // leads to a new chat or the history instead.
 import { threadsJa } from '../locales/pod-threads-ja'
-import { useMemo, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { podRelativeTime } from '../core/pod-bot-list'
 import type { PodBot, PodThread, PodThreadDeletion } from '../core/pod-chat-model'
 import {
@@ -19,7 +19,7 @@ import { podThreadTitle } from '../core/pod-thread-switch'
 import { podThreadWorkerNotice, podThreadWorkers } from '../core/pod-workers'
 import { ComposeIcon, SwitchIcon } from './PodMenuIcons'
 import { TrashIcon } from './PodOrganizeIcons'
-import type { PodFocusTarget } from './PodOverlay'
+import { podFocus, type PodFocusTarget, type PodView } from './PodOverlay'
 import { PodSheet, PodSheetRow } from './PodSheet'
 import { HideIcon, ShowIcon, TabCloseIcon } from './PodThreadIcons'
 import { POD_MIN_TAP_TARGET, usePodTheme, type PodTheme } from './pod-theme'
@@ -62,6 +62,19 @@ export function PodThreadActionSheet(props: {
   const styles = useMemo(() => sheetStyles(theme), [theme])
   const { thread, shelf } = props.target
   const [confirming, setConfirming] = useState(false)
+  const pendingToggleFocus = useRef(false)
+  const toggleButton = useRef<PodView>(null)
+  const toggleButtonRef = Platform.OS === 'web' ? toggleButton : undefined
+  useLayoutEffect(() => {
+    if (pendingToggleFocus.current) {
+      pendingToggleFocus.current = false
+      podFocus(toggleButton.current)
+    }
+  }, [confirming])
+  const toggleConfirmation = (next: boolean) => {
+    pendingToggleFocus.current = Platform.OS === 'web'
+    setConfirming(next)
+  }
   const [deleting, setDeleting] = useState(false)
   const [closingTab, setClosingTab] = useState(false)
   const busy = deleting || closingTab
@@ -207,13 +220,14 @@ export function PodThreadActionSheet(props: {
           )}
           {offersDelete && !confirming ? (
             <Pressable
+              ref={toggleButtonRef}
               testID="pod-thread-actions-delete"
               accessibilityRole="button"
               accessibilityState={{ disabled: deleteDisabled }}
               disabled={deleteDisabled}
               onPress={() => {
                 setProblem(null)
-                setConfirming(true)
+                toggleConfirmation(true)
               }}
               style={({ pressed }) => [
                 styles.delete,
@@ -242,10 +256,11 @@ export function PodThreadActionSheet(props: {
               </Text>
               <View style={styles.confirmRow}>
                 <Pressable
+                  ref={toggleButtonRef}
                   testID="pod-thread-actions-cancel"
                   accessibilityRole="button"
                   disabled={deleting}
-                  onPress={() => setConfirming(false)}
+                  onPress={() => toggleConfirmation(false)}
                   style={[styles.cancel, deleting && styles.dimmed]}
                 >
                   <Text style={styles.cancelLabel}>{threadsJa.cancel}</Text>
