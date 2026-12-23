@@ -90,6 +90,11 @@ describe('podSpeechText', () => {
   })
 
   it.each([
+    [String.raw`C:\\repos\\next.js\\packages\\next\\index.ts を確認`, 'index を確認。'],
+    [String.raw`D:\\src\\node.js\\lib\\internal\\fs.js を確認`, 'fs を確認。'],
+    [String.raw`\\\\server\\share\\three.js\\examples\\jsm\\loader.js を確認`, 'loader を確認。'],
+    [String.raw`C:\\dump\\app.zip\\data\\logs\\error.log を確認`, 'error を確認。'],
+    [String.raw`C:\\案件\\仕様.md資料\\2026\\12月\\報告.md を確認`, '報告を確認。'],
     [String.raw`C:\\work\\report.md を確認`, 'report を確認。'],
     [String.raw`C:\\Users\\me\\notes.txt にあります`, 'notes にあります。'],
     [String.raw`D:\\backup\\2026\\log.zip を削除しました`, 'log を削除しました。'],

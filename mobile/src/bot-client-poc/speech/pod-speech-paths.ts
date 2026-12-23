@@ -15,8 +15,8 @@ const NAMED_PATH =
 const LATIN_LETTER = /[A-Za-z0-9_.~@+-]/
 const WINDOWS_PATH_RUN = /(?:[A-Za-z]:\\|\\\\)[^\s、。]+/g
 const WINDOWS_ROOT = /[A-Za-z]:\\+|\\{2,}/g
-const UNC_ROOT =
-  /\\{2}(?:\\{2})?[\p{L}\p{N}_.-]+\\{1,2}[^\\/\s、。:*?"<>|]+\\{1,2}(?=[^\\/\s、。:*?"<>|])/uy
+const UNC_ROOT = uncRootPattern(2, 1)
+const ESCAPED_UNC_ROOT = uncRootPattern(4, 2)
 const WINDOWS_PROSE_MARK = /[！？．，：；（）「」『』【】〈〉《》［］｛｝・…]/
 const JAPANESE_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
 /** File types whose extension is dropped when a file is named aloud. */
@@ -118,9 +118,19 @@ function spokenWindowsPath(path: string): string {
   return ` ${podFileName(path)} `
 }
 
+function uncRootPattern(prefix: number, maxSeparator: number): RegExp {
+  const separator = String.raw`\\{1,${maxSeparator}}`
+  const part = String.raw`[^\\/\s、。:*?"<>|]`
+  return new RegExp(
+    String.raw`\\{${prefix}}[\p{L}\p{N}_.-]+${separator}${part}+${separator}(?=${part})`,
+    'uy'
+  )
+}
+
 function isUncRoot(run: string, offset: number): boolean {
-  UNC_ROOT.lastIndex = offset
-  return UNC_ROOT.test(run)
+  const root = run.startsWith(String.raw`\\\\`, offset) ? ESCAPED_UNC_ROOT : UNC_ROOT
+  root.lastIndex = offset
+  return root.test(run)
 }
 
 function windowsPaths(run: string): string[] {
@@ -138,7 +148,8 @@ function windowsPaths(run: string): string[] {
       const next = name[end] ?? ''
       if (
         end === 0 ||
-        (next && !JAPANESE_LETTER.test(next) && !WINDOWS_PROSE_MARK.test(next)) ||
+        !next ||
+        (!JAPANESE_LETTER.test(next) && !WINDOWS_PROSE_MARK.test(next)) ||
         !isUncRoot(run, index)
       ) {
         continue
