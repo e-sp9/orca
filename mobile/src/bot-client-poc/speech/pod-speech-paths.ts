@@ -13,6 +13,10 @@ const NAMED_PATH =
   /(^|[\s(（「『【、。:：])([^\s/<>()（）「」『』【】、。,]+)((?:\/[^\s/<>()（）「」『』【】、。,]+)+\.([A-Za-z0-9]{1,6}))(?![A-Za-z0-9])/g
 /** Letters a Latin folder is named in. */
 const LATIN_LETTER = /[A-Za-z0-9_.~@+-]/
+const WINDOWS_PATH_RUN = /(?:[A-Za-z]:\\|\\\\)[^\s、。]+/g
+const WINDOWS_PATH = /(?:[A-Za-z]:\\|\\\\)(?:(?![A-Za-z]:\\|\\\\)[^\s、。])+/g
+const WINDOWS_PROSE_MARK = /[！？．，：；（）「」『』【】〈〉《》［］｛｝・…]/
+const JAPANESE_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u
 /** File types whose extension is dropped when a file is named aloud. */
 const FILE_TYPES = new Set(
   'md mdx txt ts tsx mts cts js jsx mjs cjs json jsonc yaml yml toml html htm css scss py rb rs go kt kts java swift sh zsh bash ps1 sql csv tsv log lock png jpg jpeg gif svg webp pdf zip apk aab gguf wasm xml plist gradle env ini conf'.split(
@@ -82,23 +86,45 @@ function spokenPath(path: string): string {
 }
 
 function spokenWindowsPath(path: string): string {
-  // A separator or an internal dot after the Japanese can still be part of the path.
-  const match =
-    /[^\\/]\.([A-Za-z0-9]{1,6})(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}][^./\\]*\.*$)/u.exec(
-      path
-    )
-  const extension = match?.[1]
-  if (match && extension && podIsFileType(extension)) {
-    const end = match.index + match[0].length
-    return ` ${podFileName(path.slice(0, end))} ${path.slice(end)}`
+  const name = path.slice(Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/')) + 1)
+  const dots = /\.([A-Za-z0-9]*)/g
+  let end = 0
+  for (let match = dots.exec(name); match; match = dots.exec(name)) {
+    const extension = match[1] ?? ''
+    // Decimal dots in prose do not compete with the filename's extension.
+    if (/^\d+$/.test(extension) && /\d/.test(name[match.index - 1] ?? '')) {
+      continue
+    }
+    const next = name[dots.lastIndex] ?? ''
+    if (!extension && (!next || next === '.')) {
+      continue
+    }
+    end = match.index > 0 && podIsFileType(extension) ? dots.lastIndex : 0
+  }
+  const next = name[end] ?? ''
+  if (end > 0 && WINDOWS_PROSE_MARK.test(next)) {
+    return ` ${podFileName(name.slice(0, end))}${name.slice(end)}`
+  }
+  if (end > 0 && JAPANESE_LETTER.test(next)) {
+    return ` ${podFileName(name.slice(0, end))} ${name.slice(end)}`
   }
   return ` ${podFileName(path)} `
+}
+
+/** Keep adjacent UNC roots distinct through Markdown's backslash unescaping. */
+export function escapeJoinedUncPaths(source: string): string {
+  return source.replace(WINDOWS_PATH_RUN, (run) => {
+    if ((run.match(WINDOWS_PATH)?.length ?? 0) < 2) {
+      return run
+    }
+    return run.replace(WINDOWS_PATH, (path) => (path.startsWith('\\\\') ? `\\\\${path}` : path))
+  })
 }
 
 /** Windows, rooted and relative paths in running text, each said as its file. */
 export function podSpokenPaths(text: string): string {
   return text
-    .replace(/(?:[A-Za-z]:\\|\\\\)[^\s、。]+/g, spokenWindowsPath)
+    .replace(WINDOWS_PATH, spokenWindowsPath)
     .replace(ROOTED_PATH, (_, lead: string, path: string) => `${lead}${spokenPath(path)}`)
     .replace(
       NAMED_PATH,

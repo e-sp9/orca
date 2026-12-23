@@ -77,7 +77,7 @@ describe('podSpeechText', () => {
     ['C:\\work\\report.md を確認。', 'report を確認。'],
     ['C:\\work\\report.md、次へ。', 'report、次へ。'],
     ['C:\\work\\report.md。', 'report。'],
-    ['（C:\\work\\report.md）を確認。', '（report md）を確認。'],
+    ['（C:\\work\\report.md）を確認。', '（report）を確認。'],
     ['C:\\work\\report を更新。', 'report を更新。'],
     ['C:\\work\\report.customを更新。', 'report customを更新。'],
     ['C:\\work\\file.md資料.zzz を更新。', 'file md資料 zzz を更新。'],
@@ -86,6 +86,34 @@ describe('podSpeechText', () => {
     ['次に \\\\server\\share\\report.md を確認。', '次に server share report を確認。'],
     ['`\\\\server\\share\\report.md`を確認。', 'report を確認。']
   ])('preserves existing Windows path readings for %s', (input, spoken) => {
+    expect(podSpeechText(input)).toBe(spoken)
+  })
+
+  it.each([
+    ['C:\\work\\report.md！', 'report！'],
+    ['C:\\work\\report.md？', 'report？'],
+    ['C:\\work\\report.md（旧版）を確認', 'report（旧版）を確認。'],
+    ['C:\\work\\report.md「メモ」', 'report「メモ」。'],
+    ['C:\\work\\report.md【要確認】', 'report【要確認】。'],
+    ['C:\\work\\report.md：補足', 'report：補足。'],
+    ['C:\\work\\report.mdをv1.2へ更新', 'report をv1.2へ更新。'],
+    ['C:\\work\\report.md（v2.0）を確認', 'report（v2.0）を確認。'],
+    ['C:\\work\\a.mdとC:\\work\\b.tsを確認', 'a と b を確認。'],
+    ['C:\\work\\a.md・C:\\work\\b.ts・C:\\work\\c.json', 'a・ b・ c。'],
+    ['\\\\server\\share\\a.mdと\\\\server\\share\\b.tsを確認', 'a と b を確認。'],
+    ['C:\\work\\a.mdと\\\\other\\share\\b.tsを確認', 'a と b を確認。'],
+    ['C:\\work\\report.md日本語.txt', 'report md日本語。'],
+    ['C:\\work\\report.md日本語.txtを確認', 'report md日本語を確認。'],
+    ['C:\\work\\report.md（案）.txt', 'report md（案）。'],
+    ['C:\\work\\a.md.bakを確認', 'a md bakを確認。'],
+    ['C:\\work\\report.mdfoo', 'report mdfoo。'],
+    ['C:\\作業（2026）\\report.mdを確認', 'report を確認。'],
+    ['C:\\work\\報告（案）.md！', '報告（案）！'],
+    ['C:\\作業.md資料\\報告書.mdを確認', '報告書を確認。'],
+    ['C:\\work\\report', 'report。'],
+    ['C:\\work\\clip.mp4', 'clip mp4。'],
+    ['C:\\work\\run.PS1を確認', 'run を確認。']
+  ])('finds the Windows filename and keeps the text around %s', (input, spoken) => {
     expect(podSpeechText(input)).toBe(spoken)
   })
 
