@@ -6,6 +6,7 @@ import { chatJa } from '../locales/pod-chat-ja'
 import { useState, type ReactNode } from 'react'
 import {
   type GestureResponderEvent,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -14,6 +15,7 @@ import {
 } from 'react-native'
 import { POD_THEME_CHOICES, type PodThemeChoice } from '../core/pod-bot-profile'
 import { ChevronRightIcon } from './PodMenuIcons'
+import { podPressKeys } from './pod-press-keys'
 import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
 
 /**
@@ -66,7 +68,7 @@ export function PodGroupRow({
   stacked,
   first,
   onPress,
-  accessibilityRole = 'button',
+  accessibilityRole,
   accessibilityState,
   accessibilityLabel,
   testID,
@@ -86,13 +88,21 @@ export function PodGroupRow({
   stacked?: boolean
   /** The group's first row has no line above it. */
   first?: boolean
-  onPress?: (event: GestureResponderEvent) => void
   disabled?: boolean
-  accessibilityRole?: 'button' | 'switch'
-  accessibilityState?: { checked?: boolean }
   accessibilityLabel?: string
   testID?: string
-}) {
+} & (
+  | {
+      accessibilityRole: 'switch'
+      accessibilityState: { checked: boolean }
+      onPress: () => void
+    }
+  | {
+      accessibilityRole?: 'button'
+      accessibilityState?: never
+      onPress?: (event: GestureResponderEvent) => void
+    }
+)) {
   const theme = usePodTheme()
   const content = (
     <>
@@ -142,14 +152,16 @@ export function PodGroupRow({
       </View>
     )
   }
+  const webSwitch = Platform.OS === 'web' && accessibilityRole === 'switch'
   return (
     <Pressable
+      {...(webSwitch && !disabled ? podPressKeys(onPress, 'switch') : undefined)}
       testID={testID}
       onPress={onPress}
-      accessibilityRole={accessibilityRole}
-      aria-checked={accessibilityState?.checked}
+      accessibilityRole={accessibilityRole ?? 'button'}
+      aria-checked={webSwitch ? accessibilityState.checked : undefined}
       disabled={disabled}
-      accessibilityState={{ ...accessibilityState, disabled }}
+      accessibilityState={webSwitch ? undefined : { ...accessibilityState, disabled }}
       accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [
         styles.row,
