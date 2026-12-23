@@ -3,6 +3,7 @@
 import { podParseMarkdown } from '../core/pod-markdown'
 import type { PodMdBlock, PodMdSpan } from '../core/pod-markdown-model'
 import { podPushText } from '../core/pod-markdown-model'
+import { escapeJoinedUncPaths } from './pod-speech-paths'
 
 /** A fence line: opening or closing a code block, inside quotes and lists nested in any order
  *  (`- > ```sh`, `> 1. ```, `> - > ~~~`). Each mark is one character, so the spaces after it are
@@ -81,8 +82,9 @@ function plainBlocks(source: string): PodMdBlock[] {
 /** The reply in blocks, as the chat draws it; one the parser gave back as written (a lone plain
  *  paragraph of the whole reply) is read without its code. */
 export function podSpeechBlocks(source: string): readonly PodMdBlock[] {
-  const blocks = podParseMarkdown(source)
+  const escaped = escapeJoinedUncPaths(source)
+  const blocks = podParseMarkdown(escaped)
   const only = blocks.length === 1 ? blocks[0] : undefined
   const span = only?.type === 'paragraph' && only.spans.length === 1 ? only.spans[0] : undefined
-  return span?.type === 'text' && span.value === source ? plainBlocks(source) : blocks
+  return span?.type === 'text' && span.value === escaped ? plainBlocks(source) : blocks
 }
