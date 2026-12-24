@@ -1,4 +1,6 @@
 import { createElement, useLayoutEffect, useRef, useState } from 'react'
+import { podPressKeys } from './pod-press-keys'
+
 export type PodViewerProps = {
   uri: string
   name: string
@@ -29,8 +31,9 @@ export function PodImageViewer({ uri, name, onLoad, onError }: PodViewerProps) {
       role: 'button',
       'aria-label': zoom ? '元のサイズに戻す' : 'さらに拡大',
       onClick: toggle,
+      ...podPressKeys(toggle, 'button'),
       onKeyDown: (event: React.KeyboardEvent) => {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if (event.key === 'Enter') {
           toggle()
         }
       },
