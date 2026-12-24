@@ -5,6 +5,9 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Pressable, Text, View, type StyleProp, type TextStyle } from 'react-native'
 import type { PodPromptMessage } from '../core/pod-chat-model'
+import { podParseMarkdown } from '../core/pod-markdown'
+import { podInlineSpans } from '../core/pod-markdown-layout'
+import { podSpansText } from '../core/pod-markdown-model'
 import {
   POD_SETTLED_LABEL,
   podSettledSummary,
@@ -19,6 +22,10 @@ import { usePodTheme } from './pod-theme'
 const SUMMARY_LINES = 2
 /** Between the choices and typed words of one answer. */
 const BETWEEN = '、'
+
+function settledSpokenText({ text, markdown }: PodSettledText): string {
+  return markdown ? podSpansText(podInlineSpans(podParseMarkdown(text))) : text
+}
 
 function SettledText({
   value,
@@ -102,11 +109,12 @@ export function PodSettledCard({
       <Pressable
         testID={`pod-settled-toggle-${message.id}`}
         accessibilityRole="button"
+        aria-expanded={open}
         accessibilityState={{ expanded: open }}
         accessibilityLabel={[
-          summary.heading.text,
+          settledSpokenText(summary.heading),
           label,
-          ...lines.map((line) => line.map((part) => part.text).join(BETWEEN)),
+          ...lines.map((line) => line.map(settledSpokenText).join(BETWEEN)),
           open ? '詳細を閉じる' : '詳細を開く'
         ].join('、')}
         onPress={() => {
