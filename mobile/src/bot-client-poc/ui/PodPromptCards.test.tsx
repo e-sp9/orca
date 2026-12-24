@@ -15,10 +15,65 @@ import {
 } from '../core/pod-answer-state'
 import { podChatRows } from '../core/pod-timeline'
 import { PodApprovalCard, PodAskCard, type PodAskCardHandlers } from './PodPromptCards'
+import { PodSettledCard } from './PodSettledCard'
 
 vi.mock('react-native', async () => vi.importActual('react-native-web'))
 vi.mock('react-native-svg', () => import('../web-preview/react-native-svg-preview-shim'))
 vi.mock('expo-clipboard', () => ({}))
+
+it('announces the settled card as displayed and exposes its expanded state on the web', () => {
+  const message: PodAskMessage = {
+    kind: 'ask',
+    id: 'venue',
+    itemId: 'venue',
+    revision: 1,
+    at: null,
+    state: 'answered',
+    answered: { venue: ['lake'] },
+    answeredText: { venue: '**別館**も' },
+    questions: [
+      {
+        id: 'venue',
+        question: '**会場**はどこにしますか？',
+        header: null,
+        multiSelect: false,
+        allowsFreeText: true,
+        skippable: false,
+        options: [
+          { id: 'lake', label: '`湖畔`', description: null, recommended: false, intent: 'neutral' }
+        ]
+      }
+    ]
+  }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+
+  try {
+    act(() =>
+      root.render(
+        <PodSettledCard message={message} testID="settled-venue">
+          <Text>詳細</Text>
+        </PodSettledCard>
+      )
+    )
+    const button = container.querySelector<HTMLElement>('[role="button"]')
+    if (!button) {
+      throw new Error('Expected the settled card toggle')
+    }
+    expect
+      .soft(button.getAttribute('aria-label'))
+      .toBe('会場はどこにしますか？、回答済み、A 湖畔、**別館**も、詳細を開く')
+    expect.soft(button.getAttribute('aria-expanded')).toBe('false')
+    act(() => button.click())
+    expect.soft(button.getAttribute('aria-expanded')).toBe('true')
+    act(() => button.click())
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+  } finally {
+    act(() => root.unmount())
+    container.remove()
+  }
+})
 
 it('exposes checked choices while answering and in the expanded receipt', () => {
   const options: PodAskOption[] = [
@@ -143,8 +198,10 @@ it('enables blank submission and shows its receipt both folded and expanded', ()
     act(() => tree?.update(<PodAskCard message={receipt} handlers={handlers} />))
     const toggle = pressable('pod-settled-toggle-q')
     expect(toggle?.props.accessibilityLabel).toContain('回答済み、空の回答')
+    expect(toggle?.props.accessibilityState).toEqual({ expanded: false })
     expect(emptyLabels()).toHaveLength(0)
     act(() => toggle?.props.onPress())
+    expect(pressable('pod-settled-toggle-q')?.props.accessibilityState).toEqual({ expanded: true })
     expect(emptyLabels()).toHaveLength(1)
   } finally {
     act(() => tree?.unmount())
