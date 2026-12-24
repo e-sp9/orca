@@ -1,5 +1,5 @@
-export type PodPressRole = 'tab' | 'switch' | 'button'
+export type PodPressRole = 'tab' | 'radio' | 'switch' | 'button'
 
-export function podPressKeys(_press: () => void, _role: PodPressRole): object {
+export function podPressKeys(_press: (element: HTMLElement) => void, _role: PodPressRole): object {
   return {}
 }

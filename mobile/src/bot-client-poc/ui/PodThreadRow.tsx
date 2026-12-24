@@ -12,6 +12,7 @@ import { CheckIcon, MoreIcon } from './PodIcons'
 import { ChatIcon, HomeIcon, PulseIcon } from './PodMenuIcons'
 import { podPressOrigin, type PodFocusTarget } from './PodOverlay'
 import { podContextMenu } from './pod-context-menu'
+import { podPressKeys } from './pod-press-keys'
 import { POD_MIN_TAP_TARGET, usePodTheme } from './pod-theme'
 
 /** A row's mark, left off where the filter already says it (過去 under 過去の履歴). */
@@ -73,6 +74,7 @@ export function PodThreadRow({
         delayLongPress={380}
         onLongPress={onActions ? (event) => onActions(podPressOrigin(event)) : undefined}
         {...(onActions ? podContextMenu(onActions) : {})}
+        {...podPressKeys((row) => row.click(), 'radio')}
         style={({ pressed }) => [
           styles.row,
           (pressed || current) && { backgroundColor: theme.surfaceSoft }

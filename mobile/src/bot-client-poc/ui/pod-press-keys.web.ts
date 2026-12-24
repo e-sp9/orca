@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from 'react'
 import type { PodPressRole } from './pod-press-keys'
 
-export function podPressKeys(press: () => void, role: PodPressRole) {
+export function podPressKeys(press: (element: HTMLElement) => void, role: PodPressRole) {
   return {
     onKeyDownCapture: (event: KeyboardEvent<HTMLElement>) => {
       const space = event.key === ' '
@@ -24,13 +24,13 @@ export function podPressKeys(press: () => void, role: PodPressRole) {
         }
         return
       }
-      if (ignored || (event.repeat && role === 'tab')) {
+      if (ignored || (event.repeat && (role === 'tab' || role === 'radio'))) {
         return
       }
       event.preventDefault()
       event.stopPropagation()
       if (!event.repeat) {
-        press()
+        press(event.currentTarget)
       }
     }
   }
