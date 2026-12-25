@@ -25,6 +25,7 @@ export function PodNeedsRow(props: {
       accessibilityRole="button"
       accessibilityLiveRegion="polite"
       accessibilityLabel={needsJa.announce(label, count, preview, action)}
+      aria-expanded={direction === 'up' ? false : undefined}
       accessibilityState={direction === 'up' ? { expanded: false } : undefined}
       onPress={props.onPress}
       testID={props.testID}
@@ -100,6 +101,7 @@ export function PodNeedsHeader({
           testID="pod-waiting-toggle"
           accessibilityRole="button"
           accessibilityLabel={`${chatJa.needsYou} を${needsJa.fold}`}
+          aria-expanded={true}
           accessibilityState={{ expanded: true }}
           onPress={onFold}
           style={styles.target}
