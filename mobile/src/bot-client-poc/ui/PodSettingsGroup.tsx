@@ -233,6 +233,7 @@ export function PodThemeSegments({
     >
       {POD_THEME_CHOICES.map((each) => {
         const selected = each.choice === choice
+        const pick = () => onChoice(each.choice)
         return (
           <Pressable
             key={each.choice}
@@ -241,7 +242,8 @@ export function PodThemeSegments({
             aria-checked={selected}
             accessibilityState={{ checked: selected }}
             accessibilityLabel={chatJa.appearanceNamed(each.label)}
-            onPress={() => onChoice(each.choice)}
+            onPress={pick}
+            {...podPressKeys(pick, 'radio')}
             onLayout={(event) => {
               if (!column && event.nativeEvent.layout.y > SEGMENTS_PADDING + 2) {
                 setWrapped(windowKey)
