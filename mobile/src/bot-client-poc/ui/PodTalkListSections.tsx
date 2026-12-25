@@ -123,6 +123,7 @@ export function PodTalkListSections(props: {
               <Pressable
                 testID={`pod-section-${section.id}`}
                 accessibilityRole="button"
+                aria-expanded={!section.collapsed}
                 accessibilityState={{ expanded: !section.collapsed }}
                 accessibilityLabel={listJa.groupLabel(
                   section.name,
