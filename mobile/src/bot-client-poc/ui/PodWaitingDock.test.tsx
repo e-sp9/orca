@@ -80,6 +80,7 @@ function mountWebDock() {
         )
       ),
     toggle: () => container.querySelector<HTMLButtonElement>(`[data-testid="${toggle}"]`)!,
+    elsewhere: () => container.querySelector('[data-testid="pod-needs-elsewhere"]')!,
     chatControl: () => container.querySelector('button')!,
     unmount: () => {
       act(() => root.unmount())
@@ -87,6 +88,23 @@ function mountWebDock() {
     }
   }
 }
+
+it('exposes the dock expansion on the Web and leaves the sheet opener without that state', () => {
+  const dock = mountWebDock()
+  try {
+    dock.render([ask])
+    expect.soft(dock.toggle().getAttribute('aria-expanded')).toBe('true')
+
+    act(() => dock.toggle().click())
+    expect.soft(dock.toggle().getAttribute('aria-expanded')).toBe('false')
+
+    act(() => dock.toggle().click())
+    expect.soft(dock.toggle().getAttribute('aria-expanded')).toBe('true')
+    expect(dock.elsewhere().hasAttribute('aria-expanded')).toBe(false)
+  } finally {
+    dock.unmount()
+  }
+})
 
 it.each(['fold', 'unfold'])('moves Web focus to the replacement button after %s', (action) => {
   const dock = mountWebDock()
